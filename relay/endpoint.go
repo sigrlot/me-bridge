@@ -11,6 +11,10 @@ type Endpoint interface {
 	GetPerOutState() (uint64, uint64) // 返回 (sequence, height)
 	// GetBatchOutState 获取批量跨出状态信息
 	GetBatchOutState() (uint64, uint64) // 返回 (sequence, height)
+	// Start 启动终端
+	Start() error
+	// Stop 停止终端
+	Stop() error
 }
 
 // InEndpoint 代表跨链桥的跨入端
