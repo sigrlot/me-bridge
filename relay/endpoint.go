@@ -1,46 +1,45 @@
 package relay
 
-import "context"
+type Endpoint interface {
+	// LatestHeight 获取最新高度
+	LatestHeight() uint64
+	// GetNonce 获取指定地址的 nonce
+	GetNonce(address string) uint64
+	// GetInState 获取跨入状态信息
+	GetInState() (uint64, uint64) // 返回 (sequence, height)
+	// GetPerOutState 获取预跨出状态信息
+	GetPerOutState() (uint64, uint64) // 返回 (sequence, height)
+	// GetBatchOutState 获取批量跨出状态信息
+	GetBatchOutState() (uint64, uint64) // 返回 (sequence, height)
+}
 
 // InEndpoint 代表跨链桥的跨入端
 type InEndpoint interface {
-	InWatcher
-	OutProcessor
-}
-
-// Watcher 订阅跨链消息
-type InWatcher interface {
+	// FilterInMsgs 获取历史跨入消息
 	FilterInMsgs(fromHeight, toHeight uint64) ([]InMsg, error)
 	// SubscribeToInMsgs 订阅跨入消息，消息通过通道发送
 	SubscribeToInMsgs(msgs chan InMsg) error
-}
+	// ProcessBatchOutMsgs 处理批量跨出消息
+	ProcessBatchOutMsgs(msgs <-chan BatchOutMsg) error
 
-// Processor 处理跨链消息
-type OutProcessor interface {
-	ProcessOutMsgs(msgs <-chan OutMsg) error
+	// 组装Endpoint接口
+	Endpoint
 }
 
 type OutEndpoint interface {
-	InProcessor
-	OutWatcher
-
-	// 状态同步方法
-	GetSequence() (uint64, uint64)  // 返回 (sequence, height)
-	GetNonce(address string) uint64 // 获取 nonce
-}
-
-// Processor 处理跨链消息
-type InProcessor interface {
-	// ProcessInMsgs 处理跨链消息
+	// ProcessInMsgs 处理跨入消息
 	ProcessInMsgs(msgs <-chan InMsg) error
+	// FilterPerOutMsgs 获取历史预跨出消息
+	FilterPerOutMsgs(fromHeight, toHeight uint64) ([]PerOutMsg, error)
+	// SubscribeToPerOutMsgs 订阅预跨出消息，消息通过通道发送
+	SubscribeToPerOutMsgs(msgs chan PerOutMsg) error
+	// ProcessPerOutMsgs 处理预跨出消息
+	ProcessPerOutMsgs(msgs <-chan PerOutMsg) error
+	// FilterBatchOutMsgs 获取历史批量跨出消息
+	FilterBatchOutMsgs(fromHeight, toHeight uint64) ([]BatchOutMsg, error)
+	// SubscribeToBatchOutMsgs 订阅批量跨出消息，返回消息通道
+	SubscribeToBatchOutMsgs(msgs chan BatchOutMsg) error
 
-	// HandleError 处理端点级别的错误
-	HandleError(ctx context.Context, err error, metadata map[string]interface{}) error
-}
-
-// Watcher 订阅跨链消息
-type OutWatcher interface {
-	SubscribeToOutMsgs(msgs chan OutMsg) error
-	ConfirmOutMsgs(msgs []OutMsg) error
-	SubscribeToBatchMsgs() (<-chan *BatchMsg, error)
+	// 组装Endpoint接口
+	Endpoint
 }

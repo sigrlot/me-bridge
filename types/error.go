@@ -1,5 +1,7 @@
 package types
 
+import "context"
+
 type ErrorHandler interface {
-	HandleError(err error, metadata map[string]interface{}) error
+	HandleError(ctx context.Context, err error, metadata map[string]interface{}) error
 }
