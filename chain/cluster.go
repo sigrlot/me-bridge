@@ -2,95 +2,99 @@ package chain
 
 import (
 	"context"
-	"fmt"
 	"sync"
 	"time"
 
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/relay"
+	"github.com/st-chain/me-bridge/signer"
+	"github.com/st-chain/me-bridge/types"
 )
 
-// Cluster manages a set of blockchain clients and provides the "best" current client.
-// T must implement Client (LatestHeight). Concrete endpoints will additionally
-// constrain T to relay.InEndpoint or relay.OutEndpoint via type aliases in endpoint.go.
-type Cluster[T Client] struct {
-	mu              sync.RWMutex
-	clients         []T
-	current         T
+// Cluster 管理一组区块链客户端，并提供"最佳"的当前客户端
+type Cluster struct {
+	mu      sync.RWMutex
+	current relay.Endpoint
+
+	endpoints       []relay.Endpoint
 	monitorInterval time.Duration
 	stopCh          chan struct{}
-	logger          *log.Logger
-	errorHandler    *relay.ErrorHandler
+
+	errorHandler types.ErrorHandler
+	logger       *log.Logger
 }
 
-// NewCluster creates a new cluster with given clients and monitor interval.
-// It picks an initial current client based on the highest LatestHeight.
-func NewCluster[T Client](clients []T, monitorInterval time.Duration) *Cluster[T] {
-	c := &Cluster[T]{
-		clients:         append([]T(nil), clients...),
+// NewCluster 使用给定的客户端和监控间隔创建新的集群
+func NewCluster(endpoints []relay.Endpoint, monitorInterval time.Duration) *Cluster {
+	c := &Cluster{
+		endpoints:       endpoints,
 		monitorInterval: monitorInterval,
 		stopCh:          make(chan struct{}),
 		logger:          log.WithComponent("cluster"),
-		errorHandler: &relay.ErrorHandler{
-			Level:      relay.LevelCluster,
-			MaxRetries: 3,
-			RetryDelay: time.Second * 2,
-		},
+		errorHandler:    nil,
 	}
 	c.recomputeBest()
 	return c
 }
 
-// Current returns the current best client.
-func (c *Cluster[T]) Current() T {
+// Current 返回当前最佳客户端
+func (c *Cluster) Current() relay.Endpoint {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	return c.current
 }
 
-// Clients returns a copy of the current client list.
-func (c *Cluster[T]) Clients() []T {
+// Endpoints 返回当前客户端列表的副本
+func (c *Cluster) Endpoints() []relay.Endpoint {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	out := make([]T, len(c.clients))
-	copy(out, c.clients)
+	out := make([]relay.Endpoint, len(c.endpoints))
+	copy(out, c.endpoints)
 	return out
 }
 
-// SetClients replaces the client set and recomputes the best current client.
-func (c *Cluster[T]) SetClients(clients []T) {
+// SetEndpoints 替换客户端集合并重新计算最佳当前客户端
+func (c *Cluster) SetEndpoints(clients []relay.Endpoint) {
 	c.mu.Lock()
-	c.clients = append([]T(nil), clients...)
+	c.endpoints = append([]relay.Endpoint(nil), clients...)
 	c.mu.Unlock()
 	c.recomputeBest()
 }
 
-// ReplaceClient forces a recomputation and returns the new current client (which may be unchanged).
-func (c *Cluster[T]) ReplaceClient() T {
-	c.recomputeBest()
-	return c.Current()
-}
+func (c *Cluster) LatestHeight() int64 { return c.Current().LatestHeight() }
 
-// Start begins background monitoring to automatically select the freshest client.
-func (c *Cluster[T]) Start() {
+func (c *Cluster) GetNonce(address string) uint64 { return c.Current().GetNonce(address) }
+
+func (c *Cluster) GetInState() (uint64, uint64) { return c.Current().GetInState() }
+
+func (c *Cluster) GetPerOutState() (uint64, uint64) { return c.Current().GetPerOutState() }
+
+func (c *Cluster) GetBatchOutState() (uint64, uint64) { return c.Current().GetBatchOutState() }
+
+// Start 开启后台监控并自动选择最新的客户端
+func (c *Cluster) Start() error {
 	if c.monitorInterval <= 0 {
-		return
+		c.logger.Fatal("invalid monitor interval", map[string]any{"interval": c.monitorInterval})
 	}
+
 	go c.monitorLoop()
+
+	return nil
 }
 
-// Stop stops background monitoring.
-func (c *Cluster[T]) Stop() {
+// Stop 停止后台监控
+func (c *Cluster) Stop() error {
 	select {
 	case <-c.stopCh:
-		// already closed
 	default:
 		close(c.stopCh)
 	}
+
+	return nil
 }
 
-// monitorLoop periodically recomputes the best client.
-func (c *Cluster[T]) monitorLoop() {
+// monitorLoop 定期重新计算最佳客户端
+func (c *Cluster) monitorLoop() {
 	ticker := time.NewTicker(c.monitorInterval)
 	defer ticker.Stop()
 	for {
@@ -103,83 +107,116 @@ func (c *Cluster[T]) monitorLoop() {
 	}
 }
 
-// recomputeBest selects the client with the highest latest height.
-func (c *Cluster[T]) recomputeBest() {
+// recomputeBest 选择具有最高块高的客户端
+func (c *Cluster) recomputeBest() {
 	c.mu.RLock()
-	clients := append([]T(nil), c.clients...)
+	endpoints := append([]relay.Endpoint(nil), c.endpoints...)
 	c.mu.RUnlock()
 
-	if len(clients) == 0 {
+	if len(endpoints) == 0 {
 		return
 	}
 
 	var (
-		best    T
-		bestH   int64 = -1
-		bestErr error
+		best       relay.Endpoint
+		bestHeight int64 = -1
 	)
 
-	for _, cl := range clients {
-		h, err := cl.LatestHeight()
-		if err != nil {
-			bestErr = err
-			c.logger.Debug("latest height error", map[string]any{"error": err})
-			continue
-		}
-		if h > bestH {
-			bestH = h
-			best = cl
+	for _, endpoint := range endpoints {
+		height := endpoint.LatestHeight()
+		if height > bestHeight {
+			bestHeight = height
+			best = endpoint
 		}
 	}
 
-	if bestH < 0 {
-		// all failed; keep current but log once
-		if bestErr != nil {
-			c.logger.Warn("no healthy client in cluster", nil)
-		}
+	if bestHeight < 0 {
+		// 没有找到有效的客户端
+		c.logger.Warn("no healthy relay.Endpoint in cluster", nil)
 		return
 	}
 
 	c.mu.Lock()
 	c.current = best
+	// TODO: 重新创建跨链桥业务订阅
 	c.mu.Unlock()
 }
 
 // HandleError 处理集群级别的错误
-func (c *Cluster[T]) HandleError(ctx context.Context, err error, metadata map[string]interface{}) error {
+func (c *Cluster) HandleError(ctx context.Context, err error, metadata map[string]interface{}) error {
 	c.logger.Debug("cluster handling error", map[string]any{
 		"error":    err.Error(),
 		"metadata": metadata,
 	})
 
-	// 使用基础错误处理器
-	handleErr := c.errorHandler.HandleError(ctx, err, metadata)
-
-	// 如果是连接相关的错误，尝试切换到另一个客户端
-	if c.isConnectionError(err) {
-		c.logger.Info("connection error detected, switching client")
-		c.ReplaceClient()
-		return nil // 已处理，不需要升级
-	}
-
-	return handleErr
+	// TODO: 完成或删除
+	return err
 }
 
-// isConnectionError 判断是否是连接相关的错误
-func (c *Cluster[T]) isConnectionError(err error) bool {
-	errMsg := err.Error()
-	connectionPatterns := []string{
-		"connection refused", "timeout", "network", "dial",
-		"eof", "broken pipe", "connection reset",
+// InCluster 实现 relay.InEndpoint 接口。
+type InCluster struct {
+	*Cluster
+}
+
+func NewInCluster(inEndpoints []relay.InEndpoint, monitorInterval time.Duration) *InCluster {
+	endpoints := make([]relay.Endpoint, len(inEndpoints))
+	for i, endpoint := range inEndpoints {
+		endpoints[i] = endpoint
 	}
 
-	for _, pattern := range connectionPatterns {
-		if fmt.Sprintf("%v", errMsg) != "" &&
-			len(errMsg) > 0 &&
-			fmt.Sprintf("%s", pattern) != "" {
-			// 简化的字符串检查，避免复杂的依赖
-			return true
-		}
+	return &InCluster{
+		Cluster: NewCluster(endpoints, monitorInterval),
 	}
-	return false
+}
+
+func (c *InCluster) FilterInMsgs(fromHeight, toHeight uint64) ([]relay.InMsg, error) {
+	return c.Current().(relay.InEndpoint).FilterInMsgs(fromHeight, toHeight)
+}
+
+func (c *InCluster) SubscribeToInMsgs(msgs chan relay.InMsg) error {
+	return c.Current().(relay.InEndpoint).SubscribeToInMsgs(msgs)
+}
+
+func (c *InCluster) ProcessBatchOutMsgs(msgs <-chan relay.BatchOutMsg, feeCalculator relay.FeeCalculator, key signer.Signer) error {
+	return c.Current().(relay.InEndpoint).ProcessBatchOutMsgs(msgs, feeCalculator, key)
+}
+
+// OutCluster 实现 relay.OutCluster 接口。
+type OutCluster struct {
+	*Cluster
+}
+
+func NewOutCluster(outEndpoints []relay.OutEndpoint, monitorInterval time.Duration) *OutCluster {
+	endpoints := make([]relay.Endpoint, len(outEndpoints))
+	for i, endpoint := range outEndpoints {
+		endpoints[i] = endpoint
+	}
+
+	return &OutCluster{
+		Cluster: NewCluster(endpoints, monitorInterval),
+	}
+}
+
+func (c *OutCluster) ProcessInMsgs(msgs <-chan relay.InMsg, feeCalculator relay.FeeCalculator, key signer.Signer) error {
+	return c.Current().(relay.OutEndpoint).ProcessInMsgs(msgs, feeCalculator, key)
+}
+
+func (c *OutCluster) FilterPerOutMsgs(fromHeight, toHeight uint64) ([]relay.PerOutMsg, error) {
+	return c.Current().(relay.OutEndpoint).FilterPerOutMsgs(fromHeight, toHeight)
+}
+
+func (c *OutCluster) SubscribeToPerOutMsgs(msgs chan relay.PerOutMsg) error {
+	return c.Current().(relay.OutEndpoint).SubscribeToPerOutMsgs(msgs)
+}
+
+func (c *OutCluster) ProcessPerOutMsgs(msgs <-chan relay.PerOutMsg, key signer.Signer) error {
+	return c.Current().(relay.OutEndpoint).ProcessPerOutMsgs(msgs, key)
+}
+
+func (c *OutCluster) FilterBatchOutMsgs(fromHeight, toHeight uint64) ([]relay.BatchOutMsg, error) {
+	return c.Current().(relay.OutEndpoint).FilterBatchOutMsgs(fromHeight, toHeight)
+}
+
+func (c *OutCluster) SubscribeToBatchOutMsgs(msgs chan relay.BatchOutMsg) error {
+	return c.Current().(relay.OutEndpoint).SubscribeToBatchOutMsgs(msgs)
 }
