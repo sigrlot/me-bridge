@@ -82,10 +82,10 @@ type LogConfig struct {
 
 // ServerConfig 定义服务器总配置
 type ServerConfig struct {
-	API      *APIConfig       `yaml:"api" json:"api"`           // API 服务器配置
-	Networks []*NetworkConfig `yaml:"chains" json:"chains"`     // 区块链配置列表
-	Relays   []*RelayConfig   `yaml:"bridges" json:"bridges"`   // 中继器配置列表
-	Postgres *PostgresConfig  `yaml:"postgres" json:"postgres"` // PostgreSQL 配置
-	Logger   *LogConfig       `yaml:"logger" json:"logger"`     // 日志配置
-	Trace    *TraceConfig     `yaml:"trace" json:"trace"`       // 链路追踪配置
+	API      APIConfig       `yaml:"api" json:"api"`           // API 服务器配置
+	Networks []NetworkConfig `yaml:"chains" json:"chains"`     // 区块链配置列表
+	Relays   []RelayConfig   `yaml:"bridges" json:"bridges"`   // 中继器配置列表
+	Postgres PostgresConfig  `yaml:"postgres" json:"postgres"` // PostgreSQL 配置
+	Logger   LogConfig       `yaml:"logger" json:"logger"`     // 日志配置
+	Trace    TraceConfig     `yaml:"trace" json:"trace"`       // 链路追踪配置
 }
