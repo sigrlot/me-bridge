@@ -20,22 +20,21 @@ type InTunnel struct {
 	InState MsgState
 	InMsgs  chan InMsg // 跨入消息通道（从源端订阅）
 
-	Key           signer.Signer
-	Nonce         uint64 // 当前使用的nonce
-	TxRecorder    *TxRecorder
-	FeeCalculator *FeeCalculator
+	Key signer.Signer
+	// TxRecorder    *TxRecorder
+	FeeCalculator FeeCalculator
 
 	ErrorHandler types.ErrorHandler // 错误处理器
 	logger       log.Logger
 }
 
-func NewInTunnel(source InEndpoint, target OutEndpoint, key signer.Signer, feeCalculator *FeeCalculator, errorHandler types.ErrorHandler) *InTunnel {
+func NewInTunnel(source InEndpoint, target OutEndpoint, key signer.Signer, feeCalculator FeeCalculator, errorHandler types.ErrorHandler) *InTunnel {
 	return &InTunnel{
-		Path:          "InTunnel", // TODO: source.Name() + "->" + target.Name(),
-		Source:        source,
-		Target:        target,
-		Key:           key,
-		TxRecorder:    NewTxRecorder(0),
+		Path:   "InTunnel", // TODO: source.Name() + "->" + target.Name(),
+		Source: source,
+		Target: target,
+		Key:    key,
+		// TxRecorder:    NewTxRecorder(0),
 		FeeCalculator: feeCalculator,
 		InMsgs:        make(chan InMsg, 1024),
 		ErrorHandler:  errorHandler,
@@ -47,7 +46,6 @@ func (t *InTunnel) SyncState() {
 	seq, height := t.Target.GetInState()
 	t.InState.ID = seq
 	t.InState.Height = height
-	// t.Nonce = t.Target.GetNonce(t.Key.Address())
 }
 
 // GetHistoryInMsgs 获取历史链入消息
@@ -85,7 +83,7 @@ func (t *InTunnel) Start() error {
 	}
 
 	// 启动跨入消息处理协程
-	if err := t.Target.ProcessInMsgs(t.InMsgs); err != nil {
+	if err := t.Target.ProcessInMsgs(t.InMsgs, t.FeeCalculator, t.Key); err != nil {
 		// 根据错误策略处理错误
 		return t.HandleError(err, map[string]interface{}{
 			"operation": "ProcessInMsgs",
@@ -128,22 +126,21 @@ type OutTunnel struct {
 	PerOutMsgs    chan PerOutMsg   // 跨出消息通道（从出端订阅）
 	BatchOutMsgs  chan BatchOutMsg // 跨出批量消息通道（从出端订阅）
 
-	Key           signer.Signer
-	Nonce         uint64 // 当前使用的nonce
-	TxRecorder    *TxRecorder
-	FeeCalculator *FeeCalculator
+	Key signer.Signer
+	// TxRecorder    *TxRecorder
+	FeeCalculator FeeCalculator
 
 	ErrorHandler types.ErrorHandler // 错误处理器
 	logger       log.Logger
 }
 
-func NewOutTunnel(source OutEndpoint, target InEndpoint, key signer.Signer, feeCalculator *FeeCalculator, errorHandler types.ErrorHandler) *OutTunnel {
+func NewOutTunnel(source OutEndpoint, target InEndpoint, key signer.Signer, feeCalculator FeeCalculator, errorHandler types.ErrorHandler) *OutTunnel {
 	return &OutTunnel{
-		Path:          "OutTunnel", // TODO: source.Name() + "->" + target.Name(),
-		Source:        source,
-		Target:        target,
-		Key:           key,
-		TxRecorder:    NewTxRecorder(0),
+		Path:   "OutTunnel", // TODO: source.Name() + "->" + target.Name(),
+		Source: source,
+		Target: target,
+		Key:    key,
+		// TxRecorder:    NewTxRecorder(0),
 		FeeCalculator: feeCalculator,
 		PerOutMsgs:    make(chan PerOutMsg, 1024),
 		BatchOutMsgs:  make(chan BatchOutMsg, 1024),
@@ -212,7 +209,7 @@ func (t *OutTunnel) Start() error {
 	}
 
 	// 启动预跨出消息处理协程
-	if err := t.Source.ProcessPerOutMsgs(t.PerOutMsgs); err != nil {
+	if err := t.Source.ProcessPerOutMsgs(t.PerOutMsgs, t.Key); err != nil {
 		// 根据错误策略处理错误
 		return t.HandleError(err, map[string]interface{}{
 			"operation": "ProcessPerOutMsgs",
@@ -236,7 +233,7 @@ func (t *OutTunnel) Start() error {
 	}
 
 	// 启动批量跨出消息处理协程
-	if err := t.Target.ProcessBatchOutMsgs(t.BatchOutMsgs); err != nil {
+	if err := t.Target.ProcessBatchOutMsgs(t.BatchOutMsgs, t.FeeCalculator, t.Key); err != nil {
 		// 根据错误策略处理错误
 		return t.HandleError(err, map[string]interface{}{
 			"operation": "ProcessBatchOutMsgs",
