@@ -21,9 +21,9 @@ type PriceOracle struct {
 	filter    *PriceFilter
 
 	// 价格缓存
-	priceCache map[string]*PriceData
-	cacheMutex sync.RWMutex
-
+	priceCache     map[string]*PriceData
+	cacheAge       time.Duration // 缓存有效期，为0时不限制有效期
+	cacheMutex     sync.RWMutex
 	updateTicker   *time.Ticker
 	updateInterval time.Duration
 
@@ -31,7 +31,7 @@ type PriceOracle struct {
 }
 
 // NewPriceOracle 创建新的价格预言机实例
-func NewPriceOracle(tokens []string, exchanges []Exchange, filter *PriceFilter, updateInterval time.Duration) *PriceOracle {
+func NewPriceOracle(tokens []string, exchanges []Exchange, filter *PriceFilter, cacheAge time.Duration, updateInterval time.Duration) *PriceOracle {
 	ctx, cancel := context.WithCancel(context.Background())
 
 	return &PriceOracle{
@@ -43,6 +43,7 @@ func NewPriceOracle(tokens []string, exchanges []Exchange, filter *PriceFilter, 
 		filter:    filter,
 
 		priceCache:     make(map[string]*PriceData),
+		cacheAge:       cacheAge,
 		updateInterval: updateInterval,
 		logger:         log.WithComponent("price-oracle"),
 	}
@@ -91,7 +92,8 @@ func (o *PriceOracle) GetPrice(ctx context.Context, token string) (*PriceData, e
 	o.cacheMutex.RUnlock()
 
 	// 如果缓存有效，直接返回
-	if cached != nil && time.Since(cached.Timestamp) < o.filter.MaxAge {
+	// cacheValidityPeriod为0时不限制有效期
+	if cached != nil && (o.cacheAge == 0 || time.Since(cached.Timestamp) < o.cacheAge) {
 		return cached, nil
 	}
 
@@ -183,7 +185,7 @@ func (o *PriceOracle) updatePrice(ctx context.Context, token string) (*PriceData
 		Confidence:     confidence,
 		Sources:        filteredPrices,
 		Timestamp:      time.Now(),
-		ValidUntil:     time.Now().Add(o.filter.MaxAge),
+		ValidUntil:     time.Now().Add(o.cacheAge),
 	}
 
 	// 更新缓存
@@ -251,12 +253,17 @@ func (o *PriceOracle) fetchPricesFromExchanges(ctx context.Context, token string
 func (o *PriceOracle) applyFilters(prices []PricePoint) []PricePoint {
 	var filtered []PricePoint
 
-	// 1. 数据新鲜度过滤（12小时内）
-	now := time.Now()
-	for _, price := range prices {
-		if now.Sub(price.Timestamp) <= o.filter.MaxAge {
-			filtered = append(filtered, price)
+	// 1. 数据新鲜度过滤
+	// cacheValidityPeriod为0时不限制有效期
+	if o.cacheAge > 0 {
+		now := time.Now()
+		for _, price := range prices {
+			if now.Sub(price.Timestamp) <= o.cacheAge {
+				filtered = append(filtered, price)
+			}
 		}
+	} else {
+		filtered = prices
 	}
 
 	// 2. 异常值清洗（数据离散性筛选）
@@ -468,5 +475,5 @@ func (o *PriceOracle) calculateConfidence(prices []PricePoint) float64 {
 }
 
 func DefaultPriceOracle() *PriceOracle {
-	return NewPriceOracle(DefaultTokens(), DefaultExchanges(), DefaultFilter(), 5*time.Minute)
+	return NewPriceOracle(DefaultTokens(), DefaultExchanges(), DefaultFilter(), 12*time.Hour, 5*time.Minute)
 }

@@ -11,11 +11,10 @@ import (
 func TestPriceFilter_MaxAge(t *testing.T) {
 	exchange := NewMockExchange("mock", 1, true, map[string]*big.Float{TokenTRON: big.NewFloat(100)})
 	oracle := NewPriceOracle([]string{TokenTRON}, []Exchange{exchange}, &PriceFilter{
-		MaxAge:           time.Hour,
 		OutlierThreshold: 1,
 		MinSources:       1,
 		MaxPriceChange:   0,
-	}, time.Hour)
+	}, time.Minute, time.Minute)
 
 	ctx := context.Background()
 	if err := oracle.Start(ctx); err != nil {
@@ -50,11 +49,10 @@ func TestPriceFilter_MaxAge(t *testing.T) {
 
 func TestPriceFilter_OutlierThreshold(t *testing.T) {
 	oracle := NewPriceOracle(nil, nil, &PriceFilter{
-		MaxAge:           time.Minute,
 		OutlierThreshold: 0.1,
 		MinSources:       1,
 		MaxPriceChange:   0,
-	}, time.Minute)
+	}, time.Minute, time.Minute)
 
 	prices := []PricePoint{
 		NewPricePoint("a", "", big.NewFloat(90), 1, time.Now()),
@@ -79,11 +77,10 @@ func TestPriceFilter_MinSources(t *testing.T) {
 	healthy := NewMockExchange("healthy", 1, true, map[string]*big.Float{TokenTRON: big.NewFloat(10)})
 	unhealthy := NewMockExchange("unhealthy", 1, false, map[string]*big.Float{TokenTRON: big.NewFloat(20)})
 	oracle := NewPriceOracle([]string{TokenTRON, TokenBNB}, []Exchange{healthy, unhealthy}, &PriceFilter{
-		MaxAge:           time.Minute,
 		OutlierThreshold: 1,
 		MinSources:       2,
 		MaxPriceChange:   0,
-	}, time.Minute)
+	}, time.Minute, time.Minute)
 
 	_, err := oracle.updatePrice(context.Background(), TokenTRON)
 	if err == nil || !strings.Contains(err.Error(), "insufficient price sources") {

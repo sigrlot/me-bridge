@@ -23,11 +23,10 @@ func waitForCondition(t *testing.T, timeout time.Duration, fn func() bool) {
 func TestPriceOracle_StartAndStop(t *testing.T) {
 	mock := NewMockExchange("mock", 1, true, map[string]*big.Float{TokenTRON: big.NewFloat(100)})
 	oracle := NewPriceOracle([]string{TokenTRON}, []Exchange{mock}, &PriceFilter{
-		MaxAge:           time.Minute,
 		OutlierThreshold: 1,
 		MinSources:       1,
 		MaxPriceChange:   1,
-	}, 10*time.Millisecond)
+	}, time.Minute, 10*time.Millisecond)
 
 	// 启动预言机
 	ctx := context.Background()
@@ -56,11 +55,10 @@ func TestPriceOracle_StartAndStop(t *testing.T) {
 func TestPriceOracle_GetPrice(t *testing.T) {
 	exchange := NewMockExchange("mock", 1, true, map[string]*big.Float{TokenTRON: big.NewFloat(100)})
 	oracle := NewPriceOracle([]string{TokenTRON}, []Exchange{exchange}, &PriceFilter{
-		MaxAge:           time.Minute,
 		OutlierThreshold: 1,
 		MinSources:       1,
 		MaxPriceChange:   1,
-	}, time.Minute)
+	}, time.Minute, time.Minute)
 
 	ctx := context.Background()
 	if err := oracle.Start(ctx); err != nil {
@@ -107,11 +105,10 @@ func TestPriceOracle_GetPrice(t *testing.T) {
 func TestPriceOracle_GetPrices(t *testing.T) {
 	mock := NewMockExchange("mock", 1, true, map[string]*big.Float{TokenTRON: big.NewFloat(42), TokenBNB: big.NewFloat(42)})
 	oracle := NewPriceOracle([]string{TokenTRON, TokenBNB}, []Exchange{mock}, &PriceFilter{
-		MaxAge:           time.Minute,
 		OutlierThreshold: 1,
 		MinSources:       1,
 		MaxPriceChange:   1,
-	}, time.Minute)
+	}, time.Minute, time.Minute)
 
 	ctx := context.Background()
 	result, err := oracle.GetPrices(ctx, []string{TokenTRON, TokenBNB})
@@ -141,11 +138,10 @@ func TestPriceOracle_FetchPricesFromExchanges(t *testing.T) {
 	healthy := NewMockExchange("healthy", 1, true, map[string]*big.Float{TokenTRON: big.NewFloat(10)})
 	unhealthy := NewMockExchange("unhealthy", 1, false, map[string]*big.Float{TokenTRON: big.NewFloat(20)})
 	oracle := NewPriceOracle([]string{TokenTRON, TokenBNB}, []Exchange{healthy, unhealthy}, &PriceFilter{
-		MaxAge:           time.Minute,
 		OutlierThreshold: 1,
 		MinSources:       1,
 		MaxPriceChange:   1,
-	}, time.Minute)
+	}, time.Minute, time.Minute)
 
 	ctx := context.Background()
 	points, err := oracle.fetchPricesFromExchanges(ctx, TokenTRON)
@@ -169,12 +165,11 @@ func TestPriceOracle_FetchPricesFromExchanges(t *testing.T) {
 func TestPriceOracle_ApplyFilters(t *testing.T) {
 	mock := NewMockExchange("mock", 1, true, map[string]*big.Float{TokenTRON: big.NewFloat(1)})
 	filter := &PriceFilter{
-		MaxAge:           time.Hour,
 		OutlierThreshold: 0.1,
 		MinSources:       2,
 		MaxPriceChange:   1,
 	}
-	oracle := NewPriceOracle([]string{TokenTRON, TokenBNB}, []Exchange{mock}, filter, time.Minute)
+	oracle := NewPriceOracle([]string{TokenTRON, TokenBNB}, []Exchange{mock}, filter, time.Minute, time.Minute)
 
 	now := time.Now()
 	prices := []PricePoint{
@@ -200,12 +195,11 @@ func TestPriceOracle_ApplyFilters(t *testing.T) {
 func TestPriceOracle_AppliesPriceChangeLimit(t *testing.T) {
 	mock := NewMockExchange("mock", 1, true, map[string]*big.Float{TokenTRON: big.NewFloat(100)})
 	filter := &PriceFilter{
-		MaxAge:           time.Minute,
 		OutlierThreshold: 1,
 		MinSources:       1,
 		MaxPriceChange:   0.1,
 	}
-	oracle := NewPriceOracle([]string{TokenTRON, TokenBNB}, []Exchange{mock}, filter, time.Minute)
+	oracle := NewPriceOracle([]string{TokenTRON, TokenBNB}, []Exchange{mock}, filter, time.Minute, time.Minute)
 	ctx := context.Background()
 
 	// 初始价格为100
@@ -258,7 +252,7 @@ func TestPriceOracle_AppliesPriceChangeLimit(t *testing.T) {
 }
 
 func TestPriceOracle_CalculateWeightedMedian(t *testing.T) {
-	oracle := NewPriceOracle([]string{TokenTRON, TokenBNB}, nil, DefaultFilter(), time.Minute)
+	oracle := NewPriceOracle([]string{TokenTRON, TokenBNB}, nil, DefaultFilter(), time.Minute, time.Minute)
 	prices := []PricePoint{
 		NewPricePoint("a", "", big.NewFloat(100), 1, time.Now()),
 		NewPricePoint("b", "", big.NewFloat(200), 2, time.Now()),
@@ -279,7 +273,7 @@ func TestPriceOracle_CalculateConfidence(t *testing.T) {
 		NewMockExchange("c", 1, true, map[string]*big.Float{TokenTRON: big.NewFloat(100)}),
 		NewMockExchange("d", 1, true, map[string]*big.Float{TokenTRON: big.NewFloat(100)}),
 	}
-	oracle := NewPriceOracle([]string{TokenTRON, TokenBNB}, exchanges, DefaultFilter(), time.Minute)
+	oracle := NewPriceOracle([]string{TokenTRON, TokenBNB}, exchanges, DefaultFilter(), time.Minute, time.Minute)
 
 	prices := []PricePoint{
 		NewPricePoint("a", TokenTRON, big.NewFloat(100), 1, time.Now()),
