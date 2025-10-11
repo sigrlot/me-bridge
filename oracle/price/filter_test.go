@@ -1,7 +1,6 @@
 package price
 
 import (
-	"context"
 	"math/big"
 	"strings"
 	"testing"
@@ -9,12 +8,7 @@ import (
 )
 
 func TestPriceFilter_OutlierThreshold(t *testing.T) {
-	oracle := NewPriceOracle(nil, nil, &PriceFilter{
-		OutlierThreshold: 0.1,
-		MinSources:       1,
-		MaxPriceChange:   0,
-	}, time.Minute, time.Minute)
-
+	filter := NewPriceFilter(0.1, 0)
 	prices := []PricePoint{
 		NewPricePoint("a", "", big.NewFloat(90), 1, time.Now()),
 		NewPricePoint("b", "", big.NewFloat(100), 1, time.Now()), // 中位数
@@ -23,11 +17,14 @@ func TestPriceFilter_OutlierThreshold(t *testing.T) {
 		NewPricePoint("failing", "", big.NewFloat(111), 1, time.Now()), // 异常偏离值
 	}
 
-	prices = oracle.removeOutliers(prices)
-	if len(prices) != 3 {
-		t.Fatalf("expected 3 prices after outlier removal, got %d", len(prices))
+	filtered, err := filter.Filter(prices)
+	if err != nil {
+		t.Fatalf("Filter failed: %v", err)
 	}
-	for _, p := range prices {
+	if len(filtered) != 3 {
+		t.Fatalf("expected 3 prices after outlier removal, got %d", len(filtered))
+	}
+	for _, p := range filtered {
 		if p.Exchange == "failing" {
 			t.Fatalf("expected exchange 'failing' to be removed as outlier")
 		}
@@ -35,16 +32,12 @@ func TestPriceFilter_OutlierThreshold(t *testing.T) {
 }
 
 func TestPriceFilter_MinSources(t *testing.T) {
-	healthy := NewMockExchange("healthy", 1, true, map[string]*big.Float{TokenTRON: big.NewFloat(10)})
-	unhealthy := NewMockExchange("unhealthy", 1, false, map[string]*big.Float{TokenTRON: big.NewFloat(20)})
-	oracle := NewPriceOracle([]string{TokenTRON, TokenBNB}, []Exchange{healthy, unhealthy}, &PriceFilter{
-		OutlierThreshold: 1,
-		MinSources:       2,
-		MaxPriceChange:   0,
-	}, time.Minute, time.Minute)
-
-	_, err := oracle.updatePrice(context.Background(), TokenTRON)
+	filter := NewPriceFilter(0, 2)
+	prices := []PricePoint{
+		NewPricePoint("healthy", "", big.NewFloat(100), 1, time.Now()),
+	}
+	_, err := filter.Filter(prices)
 	if err == nil || !strings.Contains(err.Error(), "insufficient price sources") {
-		t.Fatalf("expected no prices fetched error, got %v", err)
+		t.Fatalf("expected insufficient price sources error, got %v", err)
 	}
 }

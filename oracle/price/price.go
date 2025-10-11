@@ -47,3 +47,18 @@ func NewPricePoint(exchange, token string, price *big.Float, weight float64, tim
 		Timestamp: timestamp,
 	}
 }
+
+// PricePoints 价格点切片类型，实现 sort.Interface
+type PricePoints []PricePoint
+
+func (p PricePoints) Len() int {
+	return len(p)
+}
+
+func (p PricePoints) Less(i, j int) bool {
+	return p[i].Price.Cmp(p[j].Price) < 0
+}
+
+func (p PricePoints) Swap(i, j int) {
+	p[i], p[j] = p[j], p[i]
+}

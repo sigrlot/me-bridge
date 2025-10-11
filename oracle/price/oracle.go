@@ -21,17 +21,19 @@ type PriceOracle struct {
 	filter    *PriceFilter
 
 	// 价格缓存
-	priceCache     map[string]*PriceData
-	cacheAge       time.Duration // 缓存有效期，为0时不限制有效期
-	cacheMutex     sync.RWMutex
+	priceCache map[string]*PriceData
+	priceAge   time.Duration // 缓存有效期，为0时不限制有效期
+	priceMutex sync.RWMutex
+
 	updateTicker   *time.Ticker
 	updateInterval time.Duration
+	updateDamping  float64 // 最大价格变化幅度，为0则不使用价格变化限制
 
 	logger *log.Logger
 }
 
 // NewPriceOracle 创建新的价格预言机实例
-func NewPriceOracle(tokens []string, exchanges []Exchange, filter *PriceFilter, cacheAge time.Duration, updateInterval time.Duration) *PriceOracle {
+func NewPriceOracle(tokens []string, exchanges []Exchange, filter *PriceFilter, priceAge time.Duration, updateInterval time.Duration, updateDamping float64) *PriceOracle {
 	ctx, cancel := context.WithCancel(context.Background())
 
 	return &PriceOracle{
@@ -43,8 +45,9 @@ func NewPriceOracle(tokens []string, exchanges []Exchange, filter *PriceFilter, 
 		filter:    filter,
 
 		priceCache:     make(map[string]*PriceData),
-		cacheAge:       cacheAge,
+		priceAge:       priceAge,
 		updateInterval: updateInterval,
+		updateDamping:  updateDamping,
 		logger:         log.WithComponent("price-oracle"),
 	}
 }
@@ -87,13 +90,13 @@ func (o *PriceOracle) Stop() error {
 // GetPrice 获取代币价格
 func (o *PriceOracle) GetPrice(ctx context.Context, token string) (*PriceData, error) {
 	// 先检查缓存
-	o.cacheMutex.RLock()
+	o.priceMutex.RLock()
 	cached := o.priceCache[token]
-	o.cacheMutex.RUnlock()
+	o.priceMutex.RUnlock()
 
 	// 如果缓存有效，直接返回
 	// cacheValidityPeriod为0时不限制有效期
-	if cached != nil && (o.cacheAge == 0 || time.Since(cached.Timestamp) < o.cacheAge) {
+	if cached != nil && (o.priceAge == 0 || time.Since(cached.Timestamp) < o.priceAge) {
 		return cached, nil
 	}
 
@@ -155,18 +158,15 @@ func (o *PriceOracle) updateLoop() {
 // updatePrice 更新单个代币价格
 func (o *PriceOracle) updatePrice(ctx context.Context, token string) (*PriceData, error) {
 	// 从所有交易所获取价格
-	pricePoints, err := o.fetchPricesFromExchanges(ctx, token)
+	pricePoints, err := o.FetchPricesFromExchanges(ctx, token)
 	if err != nil {
 		return nil, err
 	}
 
 	// 应用过滤器
-	filteredPrices := o.applyFilters(pricePoints)
-
-	// TODO: 移动到filter中
-	if len(filteredPrices) < o.filter.MinSources {
-		return nil, fmt.Errorf("insufficient price sources: got %d, need %d",
-			len(filteredPrices), o.filter.MinSources)
+	filteredPrices, err := o.filter.Filter(pricePoints)
+	if err != nil {
+		return nil, err
 	}
 
 	// 计算加权中位数
@@ -185,13 +185,13 @@ func (o *PriceOracle) updatePrice(ctx context.Context, token string) (*PriceData
 		Confidence:     confidence,
 		Sources:        filteredPrices,
 		Timestamp:      time.Now(),
-		ValidUntil:     time.Now().Add(o.cacheAge),
+		ValidUntil:     time.Now().Add(o.priceAge),
 	}
 
 	// 更新缓存
-	o.cacheMutex.Lock()
+	o.priceMutex.Lock()
 	o.priceCache[token] = priceData
-	o.cacheMutex.Unlock()
+	o.priceMutex.Unlock()
 
 	o.logger.Info("price update success", map[string]any{
 		"token":      token,
@@ -203,8 +203,8 @@ func (o *PriceOracle) updatePrice(ctx context.Context, token string) (*PriceData
 	return priceData, nil
 }
 
-// fetchPricesFromExchanges 从所有交易所获取价格
-func (o *PriceOracle) fetchPricesFromExchanges(ctx context.Context, token string) ([]PricePoint, error) {
+// FetchPricesFromExchanges 从所有交易所获取价格
+func (o *PriceOracle) FetchPricesFromExchanges(ctx context.Context, token string) ([]PricePoint, error) {
 	var prices []PricePoint
 	var wg sync.WaitGroup
 	var mu sync.Mutex
@@ -249,63 +249,6 @@ func (o *PriceOracle) fetchPricesFromExchanges(ctx context.Context, token string
 	return prices, nil
 }
 
-// applyFilters 应用数据过滤器
-func (o *PriceOracle) applyFilters(prices []PricePoint) []PricePoint {
-	// 异常值清洗（数据离散性筛选）
-	return o.removeOutliers(prices)
-}
-
-// removeOutliers 移除异常值
-func (o *PriceOracle) removeOutliers(prices []PricePoint) []PricePoint {
-	if len(prices) < o.filter.MinSources {
-		return prices // 数据太少，不进行异常值过滤
-	}
-
-	// 计算中位数
-	sortedPrices := make([]*big.Float, len(prices))
-	for i, price := range prices {
-		sortedPrices[i] = price.Price
-	}
-	sort.Slice(sortedPrices, func(i, j int) bool {
-		return sortedPrices[i].Cmp(sortedPrices[j]) < 0
-	})
-
-	var median *big.Float
-	mid := len(sortedPrices) / 2
-	if len(sortedPrices)%2 == 0 {
-		// 偶数个，取平均值
-		sum := new(big.Float).Add(sortedPrices[mid-1], sortedPrices[mid])
-		median = new(big.Float).Quo(sum, big.NewFloat(2))
-	} else {
-		// 奇数个，取中间值
-		median = sortedPrices[mid]
-	}
-
-	// 过滤异常值
-	threshold := big.NewFloat(o.filter.OutlierThreshold)
-
-	var filtered []PricePoint
-	for _, price := range prices {
-		// 计算与中位数的相对差异
-		diff := new(big.Float).Sub(price.Price, median)
-		diff.Abs(diff)
-		ratio := new(big.Float).Quo(diff, median)
-
-		if ratio.Cmp(threshold) <= 0 {
-			filtered = append(filtered, price)
-		} else {
-			o.logger.Warn("remove outliers price", map[string]any{
-				"exchange": price.Exchange,
-				"price":    price.Price.String(),
-				"median":   median.String(),
-				"ratio":    ratio.String(),
-			})
-		}
-	}
-
-	return filtered
-}
-
 // calculateWeightedMedian 计算加权中位数
 func (o *PriceOracle) calculateWeightedMedian(prices []PricePoint) *big.Float {
 	if len(prices) == 0 {
@@ -317,20 +260,20 @@ func (o *PriceOracle) calculateWeightedMedian(prices []PricePoint) *big.Float {
 	}
 
 	// 按价格排序
-	sort.Slice(prices, func(i, j int) bool {
-		return prices[i].Price.Cmp(prices[j].Price) < 0
-	})
+	sortedPrices := make(PricePoints, len(prices))
+	copy(sortedPrices, prices)
+	sort.Sort(sortedPrices)
 
 	// 计算累积权重
 	totalWeight := 0.0
-	for _, price := range prices {
+	for _, price := range sortedPrices {
 		totalWeight += price.Weight
 	}
 
 	halfWeight := totalWeight / 2
 	cumulativeWeight := 0.0
 
-	for i, price := range prices {
+	for i, price := range sortedPrices {
 		cumulativeWeight += price.Weight
 
 		if cumulativeWeight >= halfWeight {
@@ -339,7 +282,7 @@ func (o *PriceOracle) calculateWeightedMedian(prices []PricePoint) *big.Float {
 			}
 
 			// 线性插值
-			prevPrice := prices[i-1].Price
+			prevPrice := sortedPrices[i-1].Price
 			currentPrice := price.Price
 
 			weightDiff := cumulativeWeight - halfWeight
@@ -355,18 +298,18 @@ func (o *PriceOracle) calculateWeightedMedian(prices []PricePoint) *big.Float {
 	}
 
 	// 后备方案：返回最后一个价格
-	return prices[len(prices)-1].Price
+	return sortedPrices[len(sortedPrices)-1].Price
 }
 
 // applyPriceChangeLimit 应用价格波动阻尼限制
 func (o *PriceOracle) applyPriceChangeLimit(token string, newPrice *big.Float) *big.Float {
-	if o.filter.MaxPriceChange == 0 {
+	if o.updateDamping == 0 {
 		return newPrice
 	}
 
-	o.cacheMutex.RLock()
+	o.priceMutex.RLock()
 	cached := o.priceCache[token]
-	o.cacheMutex.RUnlock()
+	o.priceMutex.RUnlock()
 
 	if cached == nil {
 		return newPrice // 没有历史价格，直接返回新价格
@@ -379,7 +322,7 @@ func (o *PriceOracle) applyPriceChangeLimit(token string, newPrice *big.Float) *
 	diff.Abs(diff)
 	changeRate := new(big.Float).Quo(diff, oldPrice)
 
-	maxChange := big.NewFloat(o.filter.MaxPriceChange)
+	maxChange := big.NewFloat(o.updateDamping)
 
 	if changeRate.Cmp(maxChange) > 0 {
 		o.logger.Warn("price change exceeds limit, applying damping", map[string]any{
@@ -458,5 +401,5 @@ func (o *PriceOracle) calculateConfidence(prices []PricePoint) float64 {
 }
 
 func DefaultPriceOracle() *PriceOracle {
-	return NewPriceOracle(DefaultTokens(), DefaultExchanges(), DefaultFilter(), 12*time.Hour, 5*time.Minute)
+	return NewPriceOracle(DefaultTokens(), DefaultExchanges(), DefaultFilter(), 12*time.Hour, 5*time.Minute, 0.2)
 }
