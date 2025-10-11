@@ -94,9 +94,9 @@ func NewLogger(level string, format string, output string, filename string) (*Lo
 	logger = logger.With().Timestamp().Logger()
 
 	// 如果启用则添加调用者信息
-	if true {
-		logger = logger.With().Caller().Logger()
-	}
+	// if true {
+	// 	logger = logger.With().Caller().Logger()
+	// }
 
 	return &Logger{
 		Level:    level,
