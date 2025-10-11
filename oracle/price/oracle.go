@@ -251,25 +251,8 @@ func (o *PriceOracle) fetchPricesFromExchanges(ctx context.Context, token string
 
 // applyFilters 应用数据过滤器
 func (o *PriceOracle) applyFilters(prices []PricePoint) []PricePoint {
-	var filtered []PricePoint
-
-	// 1. 数据新鲜度过滤
-	// cacheValidityPeriod为0时不限制有效期
-	if o.cacheAge > 0 {
-		now := time.Now()
-		for _, price := range prices {
-			if now.Sub(price.Timestamp) <= o.cacheAge {
-				filtered = append(filtered, price)
-			}
-		}
-	} else {
-		filtered = prices
-	}
-
-	// 2. 异常值清洗（数据离散性筛选）
-	filtered = o.removeOutliers(filtered)
-
-	return filtered
+	// 异常值清洗（数据离散性筛选）
+	return o.removeOutliers(prices)
 }
 
 // removeOutliers 移除异常值

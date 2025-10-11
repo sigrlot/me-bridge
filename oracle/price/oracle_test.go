@@ -173,10 +173,9 @@ func TestPriceOracle_ApplyFilters(t *testing.T) {
 
 	now := time.Now()
 	prices := []PricePoint{
-		NewPricePoint("a", "", big.NewFloat(100), 1, now.Add(-30*time.Minute)),
-		NewPricePoint("stale", "", big.NewFloat(90), 1, now.Add(-2*time.Hour)),
-		NewPricePoint("b", "", big.NewFloat(101), 1, now.Add(-10*time.Minute)),
-		NewPricePoint("outlier", "", big.NewFloat(130), 1, now.Add(-5*time.Minute)),
+		NewPricePoint("a", "", big.NewFloat(100), 1, now),
+		NewPricePoint("b", "", big.NewFloat(101), 1, now),
+		NewPricePoint("outlier", "", big.NewFloat(130), 1, now),
 	}
 
 	filtered := oracle.applyFilters(prices)
@@ -186,7 +185,7 @@ func TestPriceOracle_ApplyFilters(t *testing.T) {
 	}
 
 	for _, p := range filtered {
-		if p.Exchange == "stale" || p.Exchange == "outlier" {
+		if p.Exchange == "outlier" {
 			t.Fatalf("unexpected price point %s in filtered results", p.Exchange)
 		}
 	}

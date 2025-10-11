@@ -8,45 +8,6 @@ import (
 	"time"
 )
 
-func TestPriceFilter_MaxAge(t *testing.T) {
-	exchange := NewMockExchange("mock", 1, true, map[string]*big.Float{TokenTRON: big.NewFloat(100)})
-	oracle := NewPriceOracle([]string{TokenTRON}, []Exchange{exchange}, &PriceFilter{
-		OutlierThreshold: 1,
-		MinSources:       1,
-		MaxPriceChange:   0,
-	}, time.Minute, time.Minute)
-
-	ctx := context.Background()
-	if err := oracle.Start(ctx); err != nil {
-		t.Fatalf("Start failed: %v", err)
-	}
-	defer oracle.Stop()
-
-	// 初始价格为100
-	price, err := oracle.GetPrice(ctx, TokenTRON)
-	if err != nil {
-		t.Fatalf("GetPrice failed on first call: %v", err)
-	}
-	if price.Price.Cmp(big.NewFloat(100)) != 0 {
-		t.Fatalf("expected price 100 on first call, got %s", price.Price.String())
-	}
-
-	// 强制缓存过期
-	oracle.cacheMutex.Lock()
-	oracle.priceCache[TokenTRON].Timestamp = time.Now().Add(-time.Hour * 2)
-	oracle.cacheMutex.Unlock()
-
-	// 价格更新为200
-	exchange.SetPrice(TokenTRON, big.NewFloat(200))
-	price, err = oracle.GetPrice(ctx, TokenTRON)
-	if err != nil {
-		t.Fatalf("GetPrice failed after cache expiry: %v", err)
-	}
-	if price.Price.Cmp(big.NewFloat(200)) != 0 {
-		t.Fatalf("expected price 200 after cache expiry, got %s", price.Price.String())
-	}
-}
-
 func TestPriceFilter_OutlierThreshold(t *testing.T) {
 	oracle := NewPriceOracle(nil, nil, &PriceFilter{
 		OutlierThreshold: 0.1,
