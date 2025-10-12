@@ -400,6 +400,18 @@ func (o *PriceOracle) calculateConfidence(prices []PricePoint) float64 {
 	return finalConfidence
 }
 
+// EstimateValue 计算指定数量token的总价值
+func (o *PriceOracle) EstimateValue(token string, amount *big.Float) (*big.Float, error) {
+	price, err := o.GetPrice(o.ctx, token)
+	if err != nil {
+		return nil, err
+	}
+
+	// 计算估值：amount * price
+	value := new(big.Float).Mul(amount, price.Price)
+	return value, nil
+}
+
 func DefaultPriceOracle() *PriceOracle {
 	return NewPriceOracle(DefaultTokens(), DefaultExchanges(), DefaultFilter(), 12*time.Hour, 5*time.Minute, 0.2)
 }
