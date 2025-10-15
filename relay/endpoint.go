@@ -1,18 +1,22 @@
 package relay
 
-import "github.com/st-chain/me-bridge/signer"
+import (
+	"math/big"
+
+	"github.com/st-chain/me-bridge/signer"
+)
 
 type Endpoint interface {
 	// LatestHeight 获取最新高度
-	LatestHeight() int64
+	LatestHeight() *big.Int
 	// GetNonce 获取指定地址的 nonce
 	GetNonce(address string) uint64
 	// GetInState 获取跨入状态信息
-	GetInState() (uint64, uint64) // 返回 (sequence, height)
+	GetInState() (*big.Int, *big.Int) // 返回 (sequence, height)
 	// GetPerOutState 获取预跨出状态信息
-	GetPerOutState() (uint64, uint64) // 返回 (sequence, height)
+	GetPerOutState() (*big.Int, *big.Int) // 返回 (sequence, height)
 	// GetBatchOutState 获取批量跨出状态信息
-	GetBatchOutState() (uint64, uint64) // 返回 (sequence, height)
+	GetBatchOutState() (*big.Int, *big.Int) // 返回 (sequence, height)
 	// Start 启动终端
 	Start() error
 	// Stop 停止终端
@@ -22,11 +26,11 @@ type Endpoint interface {
 // InEndpoint 代表跨链桥的跨入端
 type InEndpoint interface {
 	// FilterInMsgs 获取历史跨入消息
-	FilterInMsgs(fromHeight, toHeight uint64) ([]InMsg, error)
+	FilterInMsgs(fromHeight, toHeight *big.Int) ([]InMsg, error)
 	// SubscribeToInMsgs 订阅跨入消息，消息通过通道发送
-	SubscribeToInMsgs(msgs chan InMsg) error
+	SubscribeToInMsgs(msgs chan InMsg, errs chan error) error
 	// ProcessBatchOutMsgs 处理批量跨出消息
-	ProcessBatchOutMsgs(msgs <-chan BatchOutMsg, feeCalculator FeeCalculator, key signer.Signer) error
+	ProcessBatchOutMsgs(msgs <-chan BatchOutMsg, errs chan error, feeCalculator FeeCalculator, signer signer.Signer) error
 
 	// 组装Endpoint接口
 	Endpoint
