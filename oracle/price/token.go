@@ -1,9 +1,6 @@
 package price
 
-import (
-	"fmt"
-	"math/big"
-)
+import "fmt"
 
 const (
 	TokenTRON string = "TRX"
