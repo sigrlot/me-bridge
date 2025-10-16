@@ -8,17 +8,26 @@ type Message interface {
 	GetNonce() uint64
 }
 
-// InMsg 代表从源端接收到的跨入消息
-type InMsg struct {
-	Nonce    *big.Int `json:"nonce"`
-	TxHash   string   `json:"hash"`
+// SendInMsg 代表从源端接收到的跨入消息
+type SendInMsg struct {
+	TokenContract string `json:"token"`
+	// TxHash   string   `json:"hash"`
 	Sender   string   `json:"sender"`
 	Receiver string   `json:"receiver"`
 	Amount   string   `json:"amount"`
+	Nonce    *big.Int `json:"nonce"`
 }
 
-func (m InMsg) GetNonce() *big.Int {
+func (m SendInMsg) GetNonce() *big.Int {
 	return m.Nonce
+}
+
+type AddTokenMsg struct {
+	TokenContract string   `json:"token"`
+	Name          string   `json:"name"`
+	Symbol        string   `json:"symbol"`
+	Decimals      uint8    `json:"decimals"`
+	EventNonce    *big.Int `json:"event_nonce"`
 }
 
 // PerOutMsg 代表从目标端发送的跨出消息

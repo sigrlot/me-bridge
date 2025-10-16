@@ -10,6 +10,7 @@ import (
 
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/fbsobreira/gotron-sdk/pkg/address"
 	"github.com/fbsobreira/gotron-sdk/pkg/client"
 	"github.com/fbsobreira/gotron-sdk/pkg/proto/api"
@@ -20,6 +21,14 @@ import (
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/relay"
 	"github.com/st-chain/me-bridge/signer"
+)
+
+var (
+	// AddBridgeTokenEvent(address indexed _tokenContract, string _name, string _symbol, uint8 _decimals, uint256 _eventNonce)
+	AddBridgeTokenTopic = crypto.Keccak256Hash([]byte("AddBridgeTokenEvent(address,string,string,uint8,uint256)"))
+
+	// SendToMeEvent(address indexed _tokenContract, address indexed _sender, string indexed _destination, uint256 _amount, uint256 _eventNonce)
+	SendToMeEventTopic = crypto.Keccak256Hash([]byte("SendToMeEvent(address,address,string,uint256,uint256)"))
 )
 
 // getHeight从区块信息中获取高度
@@ -38,8 +47,8 @@ type Client struct {
 	rpcURI          string
 	contractAddress string // TODO：base58 或 hex？
 	contractABI     abi.ABI
-	topics          []string
-	signer          signer.TronSigner
+	// topics          []string  // 需要处理的事件
+	signer signer.TronSigner
 
 	client  *client.GrpcClient
 	timeout time.Duration
@@ -51,6 +60,7 @@ type Client struct {
 	logger  *log.Logger
 	cancel  context.CancelFunc // 控制client的协程
 	errChan chan error
+	msgChan chan relay.Message // 消息通道
 }
 
 // 创建新的 Tron 客户端实例
@@ -103,7 +113,7 @@ func (c *Client) Check() error {
 
 // LatestHeight 返回最新区块高度
 func (c *Client) LatestHeight() *big.Int {
-	return big.NewInt(int64(c.latestHeight))
+	return big.NewInt(c.latestHeight)
 }
 
 // 跟踪最新区块高度
@@ -127,16 +137,16 @@ func (c *Client) TrackHeight() error {
 				block, err := c.client.GetBlockByNum(c.latestHeight)
 				if err != nil {
 					// TODO：区块不存在，可能是还在mint，但也可能是其他原因
-					if err != c.client.ErrBlockNotFound {
-						c.logger.Error("Failed to get latest block height", map[string]any{
-							"error": err,
-						})
-					}
+					// 跳过不存在的区块错误
+					c.logger.Debug("Failed to get block", map[string]any{
+						"height": c.latestHeight,
+						"error":  err,
+					})
 					continue
 				}
 				if err := c.ParseBlock(block); err != nil {
 					c.logger.Error("Failed to parse block", map[string]any{
-						"block": c.GetHeight(block),
+						"block": getHeight(block),
 						"error": err,
 					})
 					c.errChan <- fmt.Errorf("failed to parse block: %w", err)
@@ -171,25 +181,80 @@ func (c *Client) ParseLog(txLog *core.TransactionInfo_Log) error {
 	logAddr := common.BytesToAddress(txLog.Address).Hex()
 
 	// 只处理目标合约地址的日志
-	if strings.EqualFold(logAddr, c.contractAddress) {
+	if !strings.EqualFold(logAddr, c.contractAddress) {
+		return nil
+	}
+
+	// 检查是否有足够的topics
+	if len(txLog.Topics) == 0 {
 		return nil
 	}
 
 	// 解析事件
 	topic := common.BytesToHash(txLog.Topics[0])
-	var msg any
 	switch topic {
-	case InMsgSignature:
-		msg := &InMsg{
-			Nonce:    new(big.Int).SetBytes(log.Data), // TODO: 解析实际数据
-			TxHash:   hex.EncodeToString(log.TxId),
-			Sender:   common.BytesToAddress(log.Topics[1][12:]).Hex(),
-			Receiver: common.BytesToAddress(log.Topics[2][12:]).Hex(),
-			Amount:   new(big.Int).SetBytes(log.Data).String(), // TODO: 解析实际数据
+	case AddBridgeTokenTopic:
+		if len(txLog.Topics) < 2 {
+			return fmt.Errorf("invalid AddBridgeTokenEvent: not enough topics")
 		}
+
+		// 使用ABI解码data部分
+		event := c.contractABI.Events["AddBridgeTokenEvent"]
+		values, err := event.Inputs.NonIndexed().Unpack(txLog.Data)
+		if err != nil {
+			return fmt.Errorf("failed to unpack AddBridgeTokenEvent data: %w", err)
+		}
+
+		msg := &relay.AddTokenMsg{
+			TokenContract: common.BytesToAddress(txLog.Topics[1][12:]).Hex(),
+			Name:          values[0].(string),
+			Symbol:        values[1].(string),
+			Decimals:      values[2].(uint8),
+			EventNonce:    values[3].(*big.Int),
+		}
+
+		c.logger.Info("Received AddBridgeToken event", map[string]any{
+			"token":    msg.TokenContract,
+			"name":     msg.Name,
+			"symbol":   msg.Symbol,
+			"decimals": msg.Decimals,
+			"nonce":    msg.EventNonce.String(),
+		})
+
+	case SendToMeEventTopic:
+		if len(txLog.Topics) < 4 {
+			return fmt.Errorf("invalid SendToMeEvent: not enough topics")
+		}
+
+		// 使用ABI解码data部分
+		event := c.contractABI.Events["SendToMeEvent"]
+		values, err := event.Inputs.NonIndexed().Unpack(txLog.Data)
+		if err != nil {
+			return fmt.Errorf("failed to unpack SendToMeEvent data: %w", err)
+		}
+
+		msg := relay.SendInMsg{
+			TokenContract: common.BytesToAddress(txLog.Topics[1]).Hex(),
+			Sender:        common.BytesToAddress(txLog.Topics[2]).Hex(),
+			Receiver:      common.BytesToHash(txLog.Topics[3]).Hex(), // 这是keccak256哈希值，不是原始地址
+			Amount:        values[0].(*big.Int).String(),
+			Nonce:         values[1].(*big.Int),
+		}
+
+		c.logger.Info("Received SendToMe event", map[string]any{
+			"token":    msg.TokenContract,
+			"sender":   msg.Sender,
+			"receiver": msg.Receiver,
+			"amount":   msg.Amount,
+			"nonce":    msg.Nonce.String(),
+		})
 	}
+
 	// 发送到消息通道
-	c.msgChan <- msg
+	if c.msgChan != nil {
+		c.msgChan <- msg // TODO: 改造msg chan
+	}
+
 	return nil
 }
 
