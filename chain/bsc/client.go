@@ -3,52 +3,74 @@ package bsc
 import (
 	"context"
 	"math/big"
+	"sync/atomic"
+	"time"
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/ethclient"
-	bscclient "github.com/ethereum/go-ethereum/ethclient"
+	"github.com/st-chain/me-bridge-contract/abigen/eth"
 
-	"github.com/st-chain/me-bridge/chain"
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/relay"
 )
 
-var _ relay.Client = (*Client)(nil)
+var _ relay.InEndpoint = (*Client)(nil)
 
-// Client is a client for interacting with the Binance Smart Chain (BSC) network.
+// BSC 客户端（与 Binance Smart Chain 交互）
 type Client struct {
-	Network *chain.NetworkConfig
-	Config  *chain.ClientConfig
+	chainID *big.Int
+	rpcURI  string
+	wsURI   string
+	address string
 
 	latestHeight uint64
+	cancel       context.CancelFunc // 用于停止区块高度跟踪
 
-	Client   *bscclient.Client
-	WsClient *bscclient.Client
-	// key    signer.Signer
-	logger *log.Logger
+	Client   *ethclient.Client
+	WsClient *ethclient.Client
+	contract *eth.BridgeLogicETH
+
+	nonce atomic.Uint64
+
+	timeout time.Duration
+	logger  *log.Logger
 }
 
-// NewClient creates a new BSC client instance
-func NewClient(network *chain.NetworkConfig, config *chain.ClientConfig) (*Client, error) {
-	// Connect to BSC node
-	client, err := bscclient.Dial(config.RPCURL)
+// 创建新的 BSC 客户端实例
+func NewClient(chainID *big.Int, rpcURI, wsURI, proxyAddress string) (*Client, error) {
+	// 连接到 BSC 节点
+	client, err := ethclient.Dial(rpcURI)
 	if err != nil {
 		return nil, err
 	}
 
-	wsClient, err := ethclient.Dial(config.WSURL)
+	wsClient, err := ethclient.Dial(wsURI)
 	if err != nil {
+		client.Close()
+		return nil, err
+	}
+	// TODO: 持有key并初始化nonce？
+
+	contract, err := eth.NewBridgeLogicETH(common.HexToAddress(proxyAddress), client)
+	if err != nil {
+		client.Close()
+		wsClient.Close()
 		return nil, err
 	}
 
 	return &Client{
-		Network: network,
-		Config:  config,
+		chainID: chainID,
+		rpcURI:  rpcURI,
+		wsURI:   wsURI,
+		address: proxyAddress,
 
 		Client:   client,
 		WsClient: wsClient,
-		logger:   log.WithComponent("bsc-client"),
+		contract: contract,
+
+		timeout: 30 * time.Second,
+		logger:  log.WithComponent("bsc-client"),
 	}, nil
 }
 
@@ -56,36 +78,78 @@ func (c *Client) LatestHeight() uint64 {
 	return c.latestHeight
 }
 
-// GetBalance returns the balance of an address
-func (c *Client) GetBalance(address common.Address, blockNumber *big.Int) (*big.Int, error) {
-	return c.Client.BalanceAt(context.Background(), address, blockNumber)
+// 跟踪最新区块高度
+func (c *Client) TrackHeight() error {
+	c.logger.Debug("Starting to track latest block height")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	c.cancel = cancel
+
+	headers := make(chan *types.Header)
+	sub, err := c.WsClient.SubscribeNewHead(ctx, headers)
+	if err != nil {
+		c.logger.Error("Failed to subscribe to new block", map[string]any{
+			"wsurl": c.wsURI,
+			"error": err,
+		})
+		return err
+	}
+
+	go func() {
+		defer sub.Unsubscribe()
+		for {
+			select {
+			case <-ctx.Done():
+				c.logger.Debug("Stopping block height tracking")
+				return
+			case err := <-sub.Err():
+				// TODO: 这里会出什么问题？（考虑重连）
+				c.logger.Error("Subscription error", map[string]any{
+					"wsurl": c.wsURI,
+					"error": err,
+				})
+				return
+			case header := <-headers:
+				c.latestHeight = header.Number.Uint64()
+			}
+		}
+	}()
+
+	return nil
 }
 
-// GetNonce returns the nonce for an address
-func (c *Client) GetNonce(address common.Address) (uint64, error) {
-	return c.Client.PendingNonceAt(context.Background(), address)
+// 获取地址的 nonce
+func (c *Client) GetNonce(address string) (uint64, error) {
+	return c.Client.PendingNonceAt(context.Background(), common.HexToAddress(address))
 }
 
-// GetGasPrice returns current gas price
-func (c *Client) GetGasPrice() (*big.Int, error) {
-	return c.Client.SuggestGasPrice(context.Background())
-}
-
-// GetLatestBlock returns the latest block number
-func (c *Client) GetLatestHeight() (uint64, error) {
+// 获取最新区块高度
+func (c *Client) GetLatestHeight() (*big.Int, error) {
 	header, err := c.Client.HeaderByNumber(context.Background(), nil)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return header.Number.Uint64(), nil
+	return header.Number, nil
 }
 
-// GetTransactionReceipt returns transaction receipt
-func (c *Client) GetTransactionReceipt(txHash common.Hash) (*types.Receipt, error) {
-	return c.Client.TransactionReceipt(context.Background(), txHash)
+// 等待交易上链并返回回执
+func (c *Client) WaitTransactionReceipt(ctx context.Context, txHash common.Hash) (*types.Receipt, error) {
+	for {
+		receipt, err := c.Client.TransactionReceipt(ctx, txHash)
+		if err == nil {
+			return receipt, nil
+		}
+
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(1 * time.Second):
+			// 继续轮询
+		}
+	}
 }
 
-// Close closes the client connections
+// 关闭客户端连接
 func (c *Client) Close() {
 	if c.Client != nil {
 		c.Client.Close()
