@@ -12,6 +12,8 @@ import (
 	"github.com/ethereum/go-ethereum/crypto"
 	ethcrypto "github.com/ethereum/go-ethereum/crypto"
 	tronaddr "github.com/fbsobreira/gotron-sdk/pkg/address"
+	"github.com/fbsobreira/gotron-sdk/pkg/client/transaction"
+	"github.com/fbsobreira/gotron-sdk/pkg/proto/core"
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/signer"
 )
@@ -43,23 +45,23 @@ func NewECDSASigner(keyStr string) (*ECDSASigner, error) {
 	}, nil
 }
 
-func (ks *ECDSASigner) EthPublicKey() string {
-	pubBytes := ethcrypto.FromECDSAPub(ks.pubKey)
+func (s *ECDSASigner) EthPublicKey() string {
+	pubBytes := ethcrypto.FromECDSAPub(s.pubKey)
 	return fmt.Sprintf("0x%x", pubBytes)
 }
 
-func (ks *ECDSASigner) EthAddress() string {
-	return ethcrypto.PubkeyToAddress(*ks.pubKey).String()
+func (s *ECDSASigner) EthAddress() string {
+	return ethcrypto.PubkeyToAddress(*s.pubKey).String()
 }
 
-func (ks *ECDSASigner) TronAddress() string {
-	return tronaddr.PubkeyToAddress(*ks.pubKey).String()
+func (s *ECDSASigner) TronAddress() string {
+	return tronaddr.PubkeyToAddress(*s.pubKey).String()
 }
 
 // SignEthTx 实现 ETHSigner 接口
-func (ks *ECDSASigner) SignEthTx(ctx context.Context, tx *types.Transaction, chainID *big.Int) (*types.Transaction, error) {
+func (s *ECDSASigner) SignEthTx(ctx context.Context, tx *types.Transaction, chainID *big.Int) (*types.Transaction, error) {
 	ethSigner := types.LatestSignerForChainID(chainID)
-	signedTx, err := types.SignTx(tx, ethSigner, ks.priKey)
+	signedTx, err := types.SignTx(tx, ethSigner, s.priKey)
 	if err != nil {
 		return nil, fmt.Errorf("keysigner: failed to sign transaction: %w", err)
 	}
@@ -67,18 +69,18 @@ func (ks *ECDSASigner) SignEthTx(ctx context.Context, tx *types.Transaction, cha
 }
 
 // SignTronTx 实现 TronSigner 接口
-func (ks *ECDSASigner) SignTronTx(ctx context.Context, rawTx []byte) ([]byte, error) {
-	return ks.SignData(ctx, rawTx, false)
+func (s *ECDSASigner) SignTronTx(ctx, tx *core.Transaction) (*core.Transaction, error) {
+	return transaction.SignTransactionECDSA(tx, s.priKey)
 }
 
 // SignCosmosTx 实现 CosmosSigner 接口
-func (ks *ECDSASigner) SignCosmosTx(ctx context.Context, rawTx []byte) ([]byte, error) {
+func (s *ECDSASigner) SignCosmosTx(ctx context.Context, rawTx []byte) ([]byte, error) {
 	preHashed := len(rawTx) == crypto.DigestLength
-	return ks.SignData(ctx, rawTx, preHashed)
+	return s.SignData(ctx, rawTx, preHashed)
 }
 
 // SignData 使用私钥对数据签名，返回 65 字节签名（R||S||V）
-func (ks *ECDSASigner) SignData(ctx context.Context, data []byte, preHashed bool) ([]byte, error) {
+func (s *ECDSASigner) SignData(ctx context.Context, data []byte, preHashed bool) ([]byte, error) {
 	if len(data) == 0 {
 		return nil, errors.New("keysigner: data is empty")
 	}
@@ -91,7 +93,7 @@ func (ks *ECDSASigner) SignData(ctx context.Context, data []byte, preHashed bool
 		digest = sum[:]
 	}
 
-	signature, err := crypto.Sign(digest, ks.priKey)
+	signature, err := crypto.Sign(digest, s.priKey)
 	if err != nil {
 		return nil, fmt.Errorf("keysigner: failed to sign data: %w", err)
 	}
@@ -99,6 +101,6 @@ func (ks *ECDSASigner) SignData(ctx context.Context, data []byte, preHashed bool
 	return signature, nil
 }
 
-func (ks *ECDSASigner) Close() error {
+func (s *ECDSASigner) Close() error {
 	return nil
 }

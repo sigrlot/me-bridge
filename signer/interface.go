@@ -4,7 +4,9 @@ import (
 	"context"
 	"math/big"
 
+	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
+	"github.com/fbsobreira/gotron-sdk/pkg/proto/core"
 )
 
 // Signer 定义了签名器的通用接口
@@ -16,7 +18,7 @@ type Signer interface {
 // ETHSigner 定义 ETH 体系区块链（Ethereum/BSC 等）的签名器
 type ETHSigner interface {
 	Signer
-	EthAddress() string
+	EthAddress() common.Address
 	EthPublicKey() string
 	SignEthTx(ctx context.Context, tx *types.Transaction, chainID *big.Int) (*types.Transaction, error)
 }
@@ -26,7 +28,7 @@ type TronSigner interface {
 	Signer
 	TronAddress() string
 	// TronPublicKey() string
-	SignTronTx(ctx context.Context, rawTx []byte) ([]byte, error)
+	SignTronTx(ctx context.Context, tx *core.Transaction) (*core.Transaction, error)
 }
 
 // CosmosSigner 定义 cosmos 体系区块链（Cosmos/Meta 等）的签名器
