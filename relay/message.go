@@ -3,25 +3,11 @@ package relay
 import "math/big"
 
 // Message 通用消息接口
-// TODO：改为接口化
 type Message interface {
-	GetNonce() uint64
+	GetNonce() *big.Int
 }
 
-// SendInMsg 代表从源端接收到的跨入消息
-type SendInMsg struct {
-	TokenContract string `json:"token"`
-	// TxHash   string   `json:"hash"`
-	Sender   string   `json:"sender"`
-	Receiver string   `json:"receiver"`
-	Amount   string   `json:"amount"`
-	Nonce    *big.Int `json:"nonce"`
-}
-
-func (m SendInMsg) GetNonce() *big.Int {
-	return m.Nonce
-}
-
+// AddTokenMsg 代表从源端接收到的添加代币消息
 type AddTokenMsg struct {
 	TokenContract string   `json:"token"`
 	Name          string   `json:"name"`
@@ -30,17 +16,34 @@ type AddTokenMsg struct {
 	EventNonce    *big.Int `json:"event_nonce"`
 }
 
+func (m AddTokenMsg) GetNonce() *big.Int {
+	return m.EventNonce
+}
+
+// SendInMsg 代表从源端接收到的跨入消息
+type SendInMsg struct {
+	TokenContract string   `json:"token"`
+	Sender        string   `json:"sender"`
+	Receiver      string   `json:"receiver"`
+	Amount        string   `json:"amount"`
+	EventNonce    *big.Int `json:"nonce"`
+}
+
+func (m SendInMsg) GetNonce() *big.Int {
+	return m.EventNonce
+}
+
 // PerOutMsg 代表从目标端发送的跨出消息
 type PerOutMsg struct {
-	Nonce    *big.Int `json:"nonce"`
-	TxHash   string   `json:"hash"`
-	Sender   string   `json:"sender"`
-	Receiver string   `json:"receiver"`
-	Amount   string   `json:"amount"`
+	EventNonce *big.Int `json:"nonce"`
+	TxHash     string   `json:"hash"`
+	Sender     string   `json:"sender"`
+	Receiver   string   `json:"receiver"`
+	Amount     string   `json:"amount"`
 }
 
 func (m PerOutMsg) GetNonce() *big.Int {
-	return m.Nonce
+	return m.EventNonce
 }
 
 // BatchOutMsg 代表从目标端发送的预签名批量消息
