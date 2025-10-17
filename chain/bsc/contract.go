@@ -16,16 +16,19 @@ import (
 	"github.com/st-chain/me-bridge/signer"
 )
 
-var InMsgSignature = crypto.Keccak256Hash([]byte("SendToMeEvent(address,address,bytes32,bytes32,uint256,uint256)"))
+var (
+	SendToMeEventSignature  = crypto.Keccak256Hash([]byte("SendToMeEvent(address,address,bytes32,bytes32,uint256,uint256)"))
+	AddBridgeTokenSignature = crypto.Keccak256Hash([]byte("AddBridgeTokenEvent(address,string,string,uint8,uint256)"))
+)
 
 // BSC 跨入事件订阅主题
-var InMsgTopic = [][]common.Hash{
-	{InMsgSignature},
+var EventTopics = [][]common.Hash{
+	{SendToMeEventSignature, AddBridgeTokenSignature},
 }
 
 // GetInState 获取跨入状态信息
 func (c *Client) GetInState() (*big.Int, *big.Int) {
-	return big.NewInt(0), big.NewInt(int64(c.latestHeight))
+	return big.NewInt(0), big.NewInt(int64(c.currentHeight))
 }
 
 // GetPerOutState 获取预跨出状态信息
@@ -40,39 +43,86 @@ func (c *Client) GetBatchOutState() (*big.Int, *big.Int) {
 }
 
 // GetInMsg 将链上日志解析为 InMsg
-func (c *Client) GetInMsg(log types.Log) (relay.InMsg, error) {
+func (c *Client) ParseLog(log types.Log) (relay.Message, error) {
 	// 校验事件签名
-	// TODO: 删除错误返回
-	if log.Topics[0] != InMsgSignature {
-		return relay.InMsg{}, errors.New("unexpected event topic for SendToMeEvent")
+	switch log.Topics[0] {
+	case SendToMeEventSignature:
+		return c.parseSendToMeEvent(log)
+	case AddBridgeTokenSignature:
+		return c.parseAddBridgeTokenEvent(log)
+	default:
+		c.logger.Error("Unexpected event topic", map[string]any{
+			"address": log.Address.Hex(),
+			"block":   log.BlockNumber,
+			"txHash":  log.TxHash.Hex(),
+			"topic":   log.Topics[0].Hex(),
+		})
+		return nil, fmt.Errorf("unexpected event topic %s", log.Topics[0].Hex())
+	}
+}
+
+// parseSendToMeEvent 解析 SendToMeEvent
+func (c *Client) parseSendToMeEvent(log types.Log) (relay.SendInMsg, error) {
+	if log.Topics[0] != SendToMeEventSignature {
+		return relay.SendInMsg{}, fmt.Errorf("unexpected event topic %s for SendToMeEvent", log.Topics[0].Hex())
+	}
+	event := c.contractABI.Events["SendToMeEvent"]
+	values, err := event.Inputs.NonIndexed().Unpack(log.Data)
+	if err != nil {
+		return relay.SendInMsg{}, fmt.Errorf("failed to unpack SendToMeEvent data: %w", err)
 	}
 
-	sender := common.BytesToAddress(log.Topics[2].Bytes()).Hex()
-	receiver := log.Topics[3].Hex() //
+	tokenContract := common.BytesToAddress(log.Topics[1].Bytes()).Hex()
+	sender := common.BytesToAddress(log.Topics[1].Bytes()).Hex()
+	receiver := common.BytesToAddress(log.Topics[2].Bytes()).Hex()
+	amount := values[4].(*big.Int)
+	nonce := values[5].(*big.Int)
 
-	amount := new(big.Int).SetBytes(log.Data[32:64])
-	nonce := new(big.Int).SetBytes(log.Data[64:96])
+	return relay.SendInMsg{
+		TokenContract: tokenContract,
+		Sender:        sender,
+		Receiver:      receiver,
+		Amount:        amount.String(),
+		EventNonce:    nonce,
+	}, nil
+}
 
-	m := relay.InMsg{
-		Nonce:    nonce,
-		TxHash:   log.TxHash.Hex(),
-		Sender:   sender,
-		Receiver: receiver,
-		Amount:   amount.String(),
+// parseAddBridgeTokenEvent 解析 AddBridgeTokenEvent
+func (c *Client) parseAddBridgeTokenEvent(log types.Log) (relay.AddTokenMsg, error) {
+	if log.Topics[0] != AddBridgeTokenSignature {
+		return relay.AddTokenMsg{}, errors.New("unexpected event topic for AddBridgeTokenEvent")
 	}
-	return m, nil
+
+	if len(log.Topics) < 2 {
+		return relay.AddTokenMsg{}, errors.New("invalid AddBridgeTokenEvent: not enough topics")
+	}
+
+	tokenContract := common.BytesToAddress(log.Topics[1].Bytes()).Hex()
+	event := c.contractABI.Events["AddBridgeTokenEvent"]
+	values, err := event.Inputs.NonIndexed().Unpack(log.Data)
+	if err != nil {
+		return relay.AddTokenMsg{}, fmt.Errorf("failed to unpack AddBridgeTokenEvent data: %w", err)
+	}
+
+	return relay.AddTokenMsg{
+		TokenContract: tokenContract,
+		Name:          values[0].(string),
+		Symbol:        values[1].(string),
+		Decimals:      values[2].(uint8),
+		EventNonce:    values[3].(*big.Int),
+	}, nil
 }
 
 // FilterInMsgs 根据高度范围获取历史跨入消息（使用 abigen 迭代器）
-func (c *Client) FilterInMsgs(fromHeight, toHeight *big.Int) ([]relay.InMsg, error) {
-	inMsgs := []relay.InMsg{}
+func (c *Client) FilterInMsgs(fromHeight, toHeight *big.Int) ([]relay.SendInMsg, error) {
+	inMsgs := []relay.SendInMsg{}
 
 	// TODO: 增加区块范围限制
 	query := ethereum.FilterQuery{
 		FromBlock: fromHeight,
 		ToBlock:   toHeight,
 		Addresses: []common.Address{common.HexToAddress(c.address)},
-		Topics:    InMsgTopic,
+		Topics:    EventTopics,
 	}
 
 	rawLogs, err := c.Client.FilterLogs(context.Background(), query)
@@ -81,21 +131,24 @@ func (c *Client) FilterInMsgs(fromHeight, toHeight *big.Int) ([]relay.InMsg, err
 	}
 
 	for _, rawLog := range rawLogs {
-		m, err := c.GetInMsg(rawLog)
+		msg, err := c.ParseLog(rawLog)
 		if err != nil {
 			return nil, err
 		}
-		inMsgs = append(inMsgs, m)
+		// 只处理 SendInMsg 类型的消息
+		if sendMsg, ok := msg.(relay.SendInMsg); ok {
+			inMsgs = append(inMsgs, sendMsg)
+		}
 	}
 
 	return inMsgs, nil
 }
 
-// SubscribeToInMsgs 订阅跨入事件（使用 abigen 订阅）
-func (c *Client) SubscribeToInMsgs(msgs chan relay.InMsg, errs chan error) error {
+// SubscribeMsgs 订阅跨入事件
+func (c *Client) SubscribeMsgs(msgs chan relay.Message, errs chan error) error {
 	query := ethereum.FilterQuery{
 		Addresses: []common.Address{common.HexToAddress(c.address)},
-		Topics:    InMsgTopic,
+		Topics:    EventTopics,
 	}
 
 	rawLogs := make(chan types.Log)
@@ -123,7 +176,7 @@ func (c *Client) SubscribeToInMsgs(msgs chan relay.InMsg, errs chan error) error
 				errs <- err
 				return
 			case rawLog := <-rawLogs:
-				inMsgs, err := c.GetInMsg(rawLog)
+				msg, err := c.ParseLog(rawLog)
 				if err != nil {
 					c.logger.Error("Failed to parse relay log", map[string]any{
 						"log":   rawLog,
@@ -131,7 +184,10 @@ func (c *Client) SubscribeToInMsgs(msgs chan relay.InMsg, errs chan error) error
 					})
 					continue
 				}
-				msgs <- inMsgs
+				// 只处理 SendInMsg 类型的消息
+				if sendMsg, ok := msg.(relay.SendInMsg); ok {
+					msgs <- sendMsg
+				}
 			}
 		}
 	}()
@@ -239,4 +295,59 @@ func (c *Client) processBatchOutMsg(msg relay.BatchOutMsg, ethSigner signer.ETHS
 	})
 
 	return nil
+}
+
+// Start 启动客户端（支持从指定高度开始）
+func (c *Client) Start(fromHeight *big.Int, localMsgs chan relay.Message, remoteMsgs chan relay.Message, errs chan error) error {
+	latestHeight, err := c.GetLatestHeight()
+	if err != nil {
+		return err
+	}
+	c.logger.Info("Starting client", map[string]any{
+		"fromHeight":   fromHeight,
+		"latestHeight": latestHeight,
+	})
+
+	if fromHeight.Cmp(latestHeight) < 0 {
+		c.logger.Info("Fetching historical events", map[string]any{
+			"from": fromHeight,
+			"to":   latestHeight,
+		})
+
+		// 获取历史消息
+		historicalMsgs, err := c.FilterInMsgs(fromHeight, latestHeight)
+		if err != nil {
+			return fmt.Errorf("failed to filter historical messages: %w", err)
+		}
+
+		// 异步发送历史消息
+		go func() {
+			for _, msg := range historicalMsgs {
+				msgs <- msg
+			}
+			c.logger.Info("Historical events loaded", map[string]any{
+				"count": len(historicalMsgs),
+			})
+		}()
+	}
+
+	// 4. 启动实时订阅（从下一个新区块开始）
+	if err := c.SubscribeToInMsgs(msgs, errs); err != nil {
+		return err
+	}
+
+	// 5. 处理消息
+	go c.processMessages(msgs, errs)
+
+	return nil
+}
+
+// 关闭客户端连接
+func (c *Client) Stop() {
+	if c.Client != nil {
+		c.Client.Close()
+	}
+	if c.WsClient != nil {
+		c.WsClient.Close()
+	}
 }
