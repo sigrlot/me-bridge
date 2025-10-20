@@ -1,81 +1,61 @@
 package relay
 
 import (
+	"math/big"
+
 	"github.com/st-chain/me-bridge/log"
+	"github.com/st-chain/me-bridge/relay/store"
 	"github.com/st-chain/me-bridge/signer"
 	"github.com/st-chain/me-bridge/types"
 )
 
-type MsgState struct {
-	Height uint64
-	ID     uint64
+type State struct {
+	Height     *big.Int
+	EventNonce *big.Int
 }
 
 // InTunnel 处理跨入消息的通道
 type InTunnel struct {
-	Path   string
-	Source InEndpoint
-	Target OutEndpoint
+	path   string
+	source InEndpoint
+	target OutEndpoint
 
-	InState MsgState
-	InMsgs  chan InMsg // 跨入消息通道（从源端订阅）
+	// State      State
+	StateStore store.StateStore
+	// Queue      *Queue // 跨入消息队列（从源端订阅）
 
-	Key signer.Signer
-	// TxRecorder    *TxRecorder
-	FeeCalculator FeeCalculator
+	signer        signer.Signer
+	feeCalculator FeeCalculator
 
-	ErrorHandler types.ErrorHandler // 错误处理器
-	logger       log.Logger
+	errCh      chan error
+	errHandler types.ErrorHandler // 错误处理器
+	logger     log.Logger
 }
 
 func NewInTunnel(source InEndpoint, target OutEndpoint, key signer.Signer, feeCalculator FeeCalculator, errorHandler types.ErrorHandler) *InTunnel {
 	return &InTunnel{
-		Path:   "InTunnel", // TODO: source.Name() + "->" + target.Name(),
-		Source: source,
-		Target: target,
-		Key:    key,
-		// TxRecorder:    NewTxRecorder(0),
-		FeeCalculator: feeCalculator,
-		InMsgs:        make(chan InMsg, 1024),
-		ErrorHandler:  errorHandler,
+		path:          "InTunnel", // TODO: source.Name() + "->" + target.Name(),
+		source:        source,
+		target:        target,
+		signer:        key,
+		feeCalculator: feeCalculator,
+		// Queue:         NewQueue(1024), // TODO: 缓冲大小配置化
+		errHandler: errorHandler,
 	}
 }
 
-// SyncState 同步跨入状态信息
-func (t *InTunnel) SyncState() {
-	seq, height := t.Target.GetInState()
-	t.InState.ID = seq
-	t.InState.Height = height
-}
-
-// GetHistoryInMsgs 获取历史链入消息
-func (t *InTunnel) GetHistoryInMsgs() error {
-	latestHeight := max(t.InState.Height, t.Source.LatestHeight())
-	msgs, err := t.Source.FilterInMsgs(t.InState.Height, latestHeight)
-	if err != nil {
-		return err
-	}
-	for _, msg := range msgs {
-		t.InMsgs <- msg
-	}
-
-	return nil
+// GetState 获取跨入状态信息
+func (t *InTunnel) GetState() *State {
+	return &State{}
 }
 
 // Start 启动 Tunnel
 func (t *InTunnel) Start() error {
-	t.SyncState()
-
-	// 同步源端历史跨入消息
-	// TODO: 能否用订阅直接代替
-	if err := t.GetHistoryInMsgs(); err != nil {
-		return t.HandleError(err, map[string]interface{}{
-			"operation": "GetHistoryInMsgs",
-		})
-	}
+	state := t.GetState()
 
 	// 订阅源端跨入消息
-	if err := t.Source.SubscribeToInMsgs(t.InMsgs); err != nil {
+	queue, err := t.source.SubscribeInMsgs(state, t.errCh)
+	if err != nil {
 		// TODO: 退出订阅
 		return t.HandleError(err, map[string]interface{}{
 			"operation": "SubscribeToInMsgs",
@@ -83,7 +63,7 @@ func (t *InTunnel) Start() error {
 	}
 
 	// 启动跨入消息处理协程
-	if err := t.Target.ProcessInMsgs(t.InMsgs, t.FeeCalculator, t.Key); err != nil {
+	if err := t.target.ProcessInMsgs(queue.OutChan(), t.feeCalculator, t.signer, t.errCh); err != nil {
 		// 根据错误策略处理错误
 		return t.HandleError(err, map[string]interface{}{
 			"operation": "ProcessInMsgs",
@@ -100,8 +80,8 @@ func (t *InTunnel) HandleError(err error, metadata map[string]interface{}) error
 	})
 
 	// 调用错误处理器
-	if t.ErrorHandler != nil {
-		t.ErrorHandler.HandleError(nil, err, metadata)
+	if t.errHandler != nil {
+		t.errHandler.HandleError(nil, err, metadata)
 	}
 
 	// 重启 Tunnel
@@ -111,132 +91,66 @@ func (t *InTunnel) HandleError(err error, metadata map[string]interface{}) error
 
 // Stop 停止 Tunnel
 func (t *InTunnel) Stop() {
-	t.Source.Stop() // 停止源端订阅
-	t.Target.Stop() // 停止目标端处理
+	t.source.Stop() // 停止源端订阅
+	t.target.Stop() // 停止目标端处理
 }
 
 // OutTunnel 处理跨链出向消息的通道
 type OutTunnel struct {
 	Path   string
-	Source OutEndpoint
-	Target InEndpoint
+	source OutEndpoint
+	target InEndpoint
 
-	PerOutState   MsgState
-	BatchOutState MsgState
-	PerOutMsgs    chan PerOutMsg   // 跨出消息通道（从出端订阅）
-	BatchOutMsgs  chan BatchOutMsg // 跨出批量消息通道（从出端订阅）
+	// PerOutState   MsgState
+	// PerOutMsgs    chan PerOutMsg   // 跨出消息通道（从出端订阅）
 
-	Key signer.Signer
-	// TxRecorder    *TxRecorder
-	FeeCalculator FeeCalculator
+	state      State
+	stateStore store.StateStore
+	queue      *Queue // 跨出批量消息通道（从出端订阅）
 
-	ErrorHandler types.ErrorHandler // 错误处理器
-	logger       log.Logger
+	signer        signer.Signer
+	feeCalculator FeeCalculator
+
+	errCh      chan error
+	errHandler types.ErrorHandler // 错误处理器
+	logger     log.Logger
 }
 
-func NewOutTunnel(source OutEndpoint, target InEndpoint, key signer.Signer, feeCalculator FeeCalculator, errorHandler types.ErrorHandler) *OutTunnel {
+func NewOutTunnel(source OutEndpoint, target InEndpoint, signer signer.Signer, feeCalculator FeeCalculator, errorHandler types.ErrorHandler) *OutTunnel {
 	return &OutTunnel{
-		Path:   "OutTunnel", // TODO: source.Name() + "->" + target.Name(),
-		Source: source,
-		Target: target,
-		Key:    key,
-		// TxRecorder:    NewTxRecorder(0),
-		FeeCalculator: feeCalculator,
-		PerOutMsgs:    make(chan PerOutMsg, 1024),
-		BatchOutMsgs:  make(chan BatchOutMsg, 1024),
-		ErrorHandler:  errorHandler,
+		Path:          "OutTunnel", // TODO: source.Name() + "->" + target.Name(),
+		source:        source,
+		target:        target,
+		signer:        signer,
+		feeCalculator: feeCalculator,
+		// queue:         NewQueue(1024), // TODO: 缓冲大小配置化
+		errHandler: errorHandler,
 	}
 }
 
 // Init 同步确定性跨链信息
-func (t *OutTunnel) Init() {
-	// 获取预签名跨出状态
-	seq, height := t.Target.GetPerOutState()
-	t.PerOutState.ID = seq
-	t.PerOutState.Height = height
-	// 获取批量跨出状态
-	seq, height = t.Target.GetBatchOutState()
-	t.BatchOutState.ID = seq
-	t.BatchOutState.Height = height
-}
-
-// GetHistoryPerOutMsgs 获取历史预签名跨出消息
-func (t *OutTunnel) GetHistoryPerOutMsgs() error {
-	latestHeight := max(t.PerOutState.Height, t.Source.LatestHeight())
-	msgs, err := t.Source.FilterPerOutMsgs(t.PerOutState.Height, latestHeight)
-	if err != nil {
-		return err
-	}
-	for _, msg := range msgs {
-		t.PerOutMsgs <- msg
-	}
-
-	return nil
-}
-
-// GetHistoryBatchOutMsgs 获取历史批量跨出消息
-func (t *OutTunnel) GetHistoryBatchOutMsgs() error {
-	latestHeight := max(t.BatchOutState.Height, t.Source.LatestHeight())
-	msgs, err := t.Source.FilterBatchOutMsgs(t.BatchOutState.Height, latestHeight)
-	if err != nil {
-		return err
-	}
-	for _, msg := range msgs {
-		t.BatchOutMsgs <- msg
-	}
-
-	return nil
+func (t *OutTunnel) GetState() *State {
+	return &State{}
 }
 
 // Start 启动 Tunnel
 func (t *OutTunnel) Start() error {
-	t.Init()
+	state := t.GetState()
 
-	// 同步源端历史预跨出消息
-	// TODO: 能否用订阅直接代替
-	if err := t.GetHistoryPerOutMsgs(); err != nil {
-		return t.HandleError(err, map[string]interface{}{
-			"operation": "GetHistoryPerOutMsgs",
-		})
-	}
-
-	// 订阅源端预跨出消息
-	if err := t.Source.SubscribeToPerOutMsgs(t.PerOutMsgs); err != nil {
-		// TODO: 退出订阅
-		return t.HandleError(err, map[string]interface{}{
-			"operation": "SubscribeToPerOutMsgs",
-		})
-	}
-
-	// 启动预跨出消息处理协程
-	if err := t.Source.ProcessPerOutMsgs(t.PerOutMsgs, t.Key); err != nil {
-		// 根据错误策略处理错误
-		return t.HandleError(err, map[string]interface{}{
-			"operation": "ProcessPerOutMsgs",
-		})
-	}
-
-	// 同步源端历史批量跨出消息
-	// TODO: 能否用订阅直接代替
-	if err := t.GetHistoryBatchOutMsgs(); err != nil {
-		return t.HandleError(err, map[string]interface{}{
-			"operation": "GetHistoryBatchOutMsgs",
-		})
-	}
-
+	queue, err := t.source.SubscribeOutMsgs(state, t.errCh)
 	// 订阅源端批量跨出消息
-	if err := t.Source.SubscribeToBatchOutMsgs(t.BatchOutMsgs); err != nil {
+	if err != nil {
 		// TODO: 退出订阅
 		return t.HandleError(err, map[string]interface{}{
-			"operation": "SubscribeToBatchOutMsgs",
+			"operation": "SubscribeOutMsgs",
 		})
 	}
 
 	// 启动批量跨出消息处理协程
-	if err := t.Target.ProcessBatchOutMsgs(t.BatchOutMsgs, t.FeeCalculator, t.Key); err != nil {
+	if err := t.target.ProcessOutMsgs(queue.OutChan(), t.feeCalculator, t.signer, t.errCh); err != nil {
 		// 根据错误策略处理错误
 		return t.HandleError(err, map[string]interface{}{
-			"operation": "ProcessBatchOutMsgs",
+			"operation": "ProcessOutMsgs",
 		})
 	}
 
@@ -250,8 +164,8 @@ func (t *OutTunnel) HandleError(err error, metadata map[string]interface{}) erro
 	})
 
 	// 调用错误处理器
-	if t.ErrorHandler != nil {
-		t.ErrorHandler.HandleError(nil, err, metadata)
+	if t.errHandler != nil {
+		t.errHandler.HandleError(nil, err, metadata)
 	}
 
 	// 重启 Tunnel
@@ -261,6 +175,6 @@ func (t *OutTunnel) HandleError(err error, metadata map[string]interface{}) erro
 
 // Stop 停止 Tunnel
 func (t *OutTunnel) Stop() {
-	t.Source.Stop() // 停止源端订阅和处理
-	t.Target.Stop() // 停止目标端处理
+	t.source.Stop() // 停止源端订阅和处理
+	t.target.Stop() // 停止目标端处理
 }
