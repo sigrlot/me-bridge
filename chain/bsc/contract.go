@@ -27,23 +27,114 @@ var EventTopics = [][]common.Hash{
 }
 
 // GetInState 获取跨入状态信息
-func (c *Client) GetInState() (*big.Int, *big.Int) {
-	return big.NewInt(0), big.NewInt(int64(c.currentHeight))
+func (c *Client) GetInNonce() *big.Int {
+	return nil
 }
 
-// GetPerOutState 获取预跨出状态信息
-// Deprecated: 跨入端不需要实现此方法
-func (c *Client) GetPerOutState() (*big.Int, *big.Int) {
-	panic("no need to implement")
+// GetOutState 获取跨出状态信息
+func (c *Client) GetOutNonce() *big.Int {
+	return nil
 }
 
-// GetBatchOutState 获取批量跨出状态信息
-func (c *Client) GetBatchOutState() (*big.Int, *big.Int) {
-	return big.NewInt(0), big.NewInt(0)
+func (c *Client) SubscribeInMsgs(state *relay.State, errs chan<- error) (*relay.Queue, error) {
+	queue := relay.NewQueue(state.EventNonce, 1024)
+
+	// 订阅跨入消息
+	if err := c.subscribeInMsgs(queue.InChan(), errs); err != nil {
+		return nil, err
+	}
+
+	// 获取历史跨入消息（在已经创建订阅后,避免出现区块间隔）
+	curHeight, err := c.GetLatestHeight()
+	if err != nil {
+		return nil, err
+	}
+	err = c.filterInMsgs(state.Height, curHeight, queue.InChan())
+	if err != nil {
+		return nil, err
+	}
+
+	return queue, nil
+}
+
+// filterInMsgs 根据高度范围获取历史跨入消息（使用 abigen 迭代器）
+func (c *Client) filterInMsgs(fromHeight, toHeight *big.Int, msgs chan<- relay.Message) error {
+	query := ethereum.FilterQuery{
+		FromBlock: fromHeight,
+		ToBlock:   toHeight,
+		Addresses: []common.Address{common.HexToAddress(c.address)},
+		Topics:    EventTopics,
+	}
+
+	rawLogs, err := c.Client.FilterLogs(context.Background(), query)
+	if err != nil {
+		return err
+	}
+
+	for _, rawLog := range rawLogs {
+		msg, err := c.parseEvent(rawLog)
+		if err != nil {
+			return err
+		}
+		msgs <- msg
+	}
+
+	return nil
+}
+
+// SubscribeMsgs 订阅跨入事件
+func (c *Client) subscribeInMsgs(msgs chan<- relay.Message, errs chan<- error) error {
+	query := ethereum.FilterQuery{
+		Addresses: []common.Address{common.HexToAddress(c.address)},
+		Topics:    EventTopics,
+	}
+
+	rawLogs := make(chan types.Log)
+	sub, err := c.WsClient.SubscribeFilterLogs(c.ctx, query, rawLogs)
+	if err != nil {
+		c.logger.Error("Failed to subscribe to relay logs", map[string]any{
+			"address": c.address,
+			"wsurl":   c.wsURI,
+			"error":   err,
+		})
+		return err
+	}
+
+	go func() {
+		defer sub.Unsubscribe()
+		for {
+			select {
+			case err := <-sub.Err():
+				c.logger.Error("Relay log subscription error", map[string]any{
+					"address": c.address,
+					"wsurl":   c.wsURI,
+					"error":   err,
+				})
+				// 上报错误并退出协程
+				errs <- err
+				return
+			case rawLog := <-rawLogs:
+				msg, err := c.parseEvent(rawLog)
+				if err != nil {
+					c.logger.Error("Failed to parse relay log", map[string]any{
+						"log":   rawLog,
+						"error": err,
+					})
+					continue
+				}
+				// 只处理 SendInMsg 类型的消息
+				if sendMsg, ok := msg.(relay.SendInMsg); ok {
+					msgs <- sendMsg
+				}
+			}
+		}
+	}()
+
+	return nil
 }
 
 // GetInMsg 将链上日志解析为 InMsg
-func (c *Client) ParseLog(log types.Log) (relay.Message, error) {
+func (c *Client) parseEvent(log types.Log) (relay.Message, error) {
 	// 校验事件签名
 	switch log.Topics[0] {
 	case SendToMeEventSignature:
@@ -113,95 +204,25 @@ func (c *Client) parseAddBridgeTokenEvent(log types.Log) (relay.AddTokenMsg, err
 	}, nil
 }
 
-// FilterInMsgs 根据高度范围获取历史跨入消息（使用 abigen 迭代器）
-func (c *Client) FilterInMsgs(fromHeight, toHeight *big.Int) ([]relay.SendInMsg, error) {
-	inMsgs := []relay.SendInMsg{}
-
-	// TODO: 增加区块范围限制
-	query := ethereum.FilterQuery{
-		FromBlock: fromHeight,
-		ToBlock:   toHeight,
-		Addresses: []common.Address{common.HexToAddress(c.address)},
-		Topics:    EventTopics,
-	}
-
-	rawLogs, err := c.Client.FilterLogs(context.Background(), query)
-	if err != nil {
-		return nil, err
-	}
-
-	for _, rawLog := range rawLogs {
-		msg, err := c.ParseLog(rawLog)
-		if err != nil {
-			return nil, err
-		}
-		// 只处理 SendInMsg 类型的消息
-		if sendMsg, ok := msg.(relay.SendInMsg); ok {
-			inMsgs = append(inMsgs, sendMsg)
-		}
-	}
-
-	return inMsgs, nil
-}
-
-// SubscribeMsgs 订阅跨入事件
-func (c *Client) SubscribeMsgs(msgs chan relay.Message, errs chan error) error {
-	query := ethereum.FilterQuery{
-		Addresses: []common.Address{common.HexToAddress(c.address)},
-		Topics:    EventTopics,
-	}
-
-	rawLogs := make(chan types.Log)
-	sub, err := c.WsClient.SubscribeFilterLogs(context.Background(), query, rawLogs)
-	if err != nil {
-		c.logger.Error("Failed to subscribe to relay logs", map[string]any{
-			"address": c.address,
-			"wsurl":   c.wsURI,
-			"error":   err,
-		})
-		return err
-	}
-
-	go func() {
-		defer sub.Unsubscribe()
-		for {
-			select {
-			case err := <-sub.Err():
-				c.logger.Error("Relay log subscription error", map[string]any{
-					"address": c.address,
-					"wsurl":   c.wsURI,
-					"error":   err,
-				})
-				// 上报错误并退出协程
-				errs <- err
-				return
-			case rawLog := <-rawLogs:
-				msg, err := c.ParseLog(rawLog)
-				if err != nil {
-					c.logger.Error("Failed to parse relay log", map[string]any{
-						"log":   rawLog,
-						"error": err,
-					})
-					continue
-				}
-				// 只处理 SendInMsg 类型的消息
-				if sendMsg, ok := msg.(relay.SendInMsg); ok {
-					msgs <- sendMsg
-				}
-			}
-		}
-	}()
-
-	return nil
-}
-
 // ProcessInMsgs 处理跨链消息
-func (c *Client) ProcessBatchOutMsgs(msgs <-chan relay.BatchOutMsg, errs chan error, feeCalculator relay.FeeCalculator, ethSigner signer.ETHSigner) error {
+func (c *Client) ProcessOutMsgs(msgs <-chan relay.Message, feeCalculator relay.FeeCalculator, signerI signer.Signer, errs chan<- error) error {
+	// TODO: 改为泛型
+	ethSigner, ok := signerI.(signer.ETHSigner)
+	if !ok {
+		return fmt.Errorf("BSC requires EthSigner, got %T", signerI)
+	}
+
+	nonce, err := c.GetNonce(ethSigner.EthAddress().Hex())
+	if err != nil {
+		return fmt.Errorf("failed to fetch nonce: %w", err)
+	}
+	c.nonce.Store(nonce)
+
 	go func() {
 		for {
 			select {
 			case msg := <-msgs:
-				if err := c.processBatchOutMsg(msg, ethSigner); err != nil {
+				if err := c.processOutMsg(msg, feeCalculator, ethSigner); err != nil {
 					// TODO: 是否能够失败重试
 					c.logger.Error("Failed to process batch out message", map[string]any{
 						"msg":   msg,
@@ -211,6 +232,8 @@ func (c *Client) ProcessBatchOutMsgs(msgs <-chan relay.BatchOutMsg, errs chan er
 					errs <- err
 					return
 				}
+			case <-c.stopCh:
+				return
 			}
 		}
 	}()
@@ -218,8 +241,17 @@ func (c *Client) ProcessBatchOutMsgs(msgs <-chan relay.BatchOutMsg, errs chan er
 	return nil
 }
 
+func (c *Client) processOutMsg(msg relay.Message, feeCalculator relay.FeeCalculator, ethSigner signer.ETHSigner) error {
+	switch m := msg.(type) {
+	case relay.BatchOutMsg:
+		return c.processBatchOutMsg(m, feeCalculator, ethSigner)
+	default:
+		return fmt.Errorf("unsupported message type: %T", msg)
+	}
+}
+
 // processMessage 处理单个跨链消息
-func (c *Client) processBatchOutMsg(msg relay.BatchOutMsg, ethSigner signer.ETHSigner) error {
+func (c *Client) processBatchOutMsg(msg relay.BatchOutMsg, feeCalculator relay.FeeCalculator, ethSigner signer.ETHSigner) error {
 	ctx, cancel := context.WithTimeout(context.Background(), c.timeout)
 	defer cancel()
 
@@ -237,21 +269,16 @@ func (c *Client) processBatchOutMsg(msg relay.BatchOutMsg, ethSigner signer.ETHS
 		recivers[i] = common.HexToAddress(r)
 	}
 
-	// TODO: 自己维护 nonce
-	nonce, err := c.GetNonce(ethSigner.EthAddress().Hex())
-	if err != nil {
-		return fmt.Errorf("failed to fetch nonce: %w", err)
-	}
-
-	// TODO: 增加默认GASPrice
+	// TODO: 增加默认GasPrice
 	gasPrice, err := c.Client.SuggestGasPrice(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to fetch gas price: %w", err)
 	}
 
+	// TODO: 增加GAS估算和限制
 	opts := &bind.TransactOpts{
 		From:     ethSigner.EthAddress(),
-		Nonce:    new(big.Int).SetUint64(nonce),
+		Nonce:    new(big.Int).SetUint64(c.nonce.Load()),
 		Value:    big.NewInt(0),
 		GasPrice: gasPrice,
 		Context:  ctx,
@@ -265,6 +292,7 @@ func (c *Client) processBatchOutMsg(msg relay.BatchOutMsg, ethSigner signer.ETHS
 		},
 	}
 
+	// TODO: 计算手续费
 	tx, err := c.contract.SubmitBatch(
 		opts,
 		relays,
@@ -286,64 +314,23 @@ func (c *Client) processBatchOutMsg(msg relay.BatchOutMsg, ethSigner signer.ETHS
 		})
 		return fmt.Errorf("failed to submit batch transaction: %w", err)
 	}
-
-	c.nonce.Add(1)
 	c.logger.Info("SubmitBatch transaction sent", map[string]any{
 		"hash":      tx.Hash().Hex(),
-		"nonce":     nonce,
+		"nonce":     c.nonce,
 		"gas_price": gasPrice.String(),
 	})
 
-	return nil
-}
-
-// Start 启动客户端（支持从指定高度开始）
-func (c *Client) Start(fromHeight *big.Int, localMsgs chan relay.Message, remoteMsgs chan relay.Message, errs chan error) error {
-	latestHeight, err := c.GetLatestHeight()
-	if err != nil {
-		return err
-	}
-	c.logger.Info("Starting client", map[string]any{
-		"fromHeight":   fromHeight,
-		"latestHeight": latestHeight,
-	})
-
-	if fromHeight.Cmp(latestHeight) < 0 {
-		c.logger.Info("Fetching historical events", map[string]any{
-			"from": fromHeight,
-			"to":   latestHeight,
-		})
-
-		// 获取历史消息
-		historicalMsgs, err := c.FilterInMsgs(fromHeight, latestHeight)
-		if err != nil {
-			return fmt.Errorf("failed to filter historical messages: %w", err)
-		}
-
-		// 异步发送历史消息
-		go func() {
-			for _, msg := range historicalMsgs {
-				msgs <- msg
-			}
-			c.logger.Info("Historical events loaded", map[string]any{
-				"count": len(historicalMsgs),
-			})
-		}()
-	}
-
-	// 4. 启动实时订阅（从下一个新区块开始）
-	if err := c.SubscribeToInMsgs(msgs, errs); err != nil {
-		return err
-	}
-
-	// 5. 处理消息
-	go c.processMessages(msgs, errs)
-
+	c.nonce.Add(1)
 	return nil
 }
 
 // 关闭客户端连接
 func (c *Client) Stop() {
+	// 取消订阅
+	c.cancel()
+	// 退出process协程
+	close(c.stopCh)
+
 	if c.Client != nil {
 		c.Client.Close()
 	}

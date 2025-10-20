@@ -14,7 +14,6 @@ import (
 
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/relay"
-	"github.com/st-chain/me-bridge/relay/store"
 	"github.com/st-chain/me-bridge/signer"
 )
 
@@ -32,17 +31,25 @@ type Client struct {
 	contract    *eth.BridgeLogicETH
 	contractABI abi.ABI
 
-	currentHeight uint64
-	statusStore   store.StatusStore
-	signer        signer.Signer
-	nonce         atomic.Uint64
+	ctx    context.Context
+	cancel context.CancelFunc
+
+	signer signer.Signer // TODO: 删除
+	nonce  atomic.Uint64
 
 	timeout time.Duration
-	logger  *log.Logger
+	stopCh  chan struct{}
+
+	// currentHeight uint64
+	// statusStore   store.StateStore
+
+	logger *log.Logger
 }
 
 // 创建新的 BSC 客户端实例
 func NewClient(chainID *big.Int, rpcURI, wsURI, contractAddress string, contractABI abi.ABI) (*Client, error) {
+	ctx, cancel := context.WithCancel(context.Background())
+
 	// 连接到 BSC 节点
 	client, err := ethclient.Dial(rpcURI)
 	if err != nil {
@@ -74,13 +81,12 @@ func NewClient(chainID *big.Int, rpcURI, wsURI, contractAddress string, contract
 		contract:    contract,
 		contractABI: contractABI,
 
+		ctx:    ctx,
+		cancel: cancel,
+
 		timeout: 30 * time.Second,
 		logger:  log.WithComponent("bsc-client"),
 	}, nil
-}
-
-func (c *Client) UpdateCurrentHeight(height uint64) {
-	atomic.StoreUint64(&c.currentHeight, height)
 }
 
 // 获取最新区块高度
