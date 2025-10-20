@@ -16,6 +16,11 @@ import (
 	"github.com/st-chain/me-bridge/signer"
 )
 
+var gasLimits = map[string]uint64{
+	"transfer": 21000,
+	"BatchOut": 60000,
+}
+
 var (
 	SendToMeEventSignature  = crypto.Keccak256Hash([]byte("SendToMeEvent(address,address,bytes32,bytes32,uint256,uint256)"))
 	AddBridgeTokenSignature = crypto.Keccak256Hash([]byte("AddBridgeTokenEvent(address,string,string,uint8,uint256)"))
@@ -26,12 +31,12 @@ var EventTopics = [][]common.Hash{
 	{SendToMeEventSignature, AddBridgeTokenSignature},
 }
 
-// GetInState 获取跨入状态信息
+// GetInNonce 获取跨入 nonce（当前返回 nil 表示不支持链上查询）
 func (c *Client) GetInNonce() *big.Int {
 	return nil
 }
 
-// GetOutState 获取跨出状态信息
+// GetOutNonce 获取跨出 nonce（当前返回 nil 表示不支持链上查询）
 func (c *Client) GetOutNonce() *big.Int {
 	return nil
 }
@@ -62,11 +67,11 @@ func (c *Client) filterInMsgs(fromHeight, toHeight *big.Int, msgs chan<- relay.M
 	query := ethereum.FilterQuery{
 		FromBlock: fromHeight,
 		ToBlock:   toHeight,
-		Addresses: []common.Address{common.HexToAddress(c.address)},
+		Addresses: []common.Address{common.HexToAddress(c.contractAddress)},
 		Topics:    EventTopics,
 	}
 
-	rawLogs, err := c.Client.FilterLogs(context.Background(), query)
+	rawLogs, err := c.client.FilterLogs(context.Background(), query)
 	if err != nil {
 		return err
 	}
@@ -85,34 +90,41 @@ func (c *Client) filterInMsgs(fromHeight, toHeight *big.Int, msgs chan<- relay.M
 // SubscribeMsgs 订阅跨入事件
 func (c *Client) subscribeInMsgs(msgs chan<- relay.Message, errs chan<- error) error {
 	query := ethereum.FilterQuery{
-		Addresses: []common.Address{common.HexToAddress(c.address)},
+		Addresses: []common.Address{common.HexToAddress(c.contractAddress)},
 		Topics:    EventTopics,
 	}
 
 	rawLogs := make(chan types.Log)
-	sub, err := c.WsClient.SubscribeFilterLogs(c.ctx, query, rawLogs)
+	sub, err := c.wsClient.SubscribeFilterLogs(c.ctx, query, rawLogs)
 	if err != nil {
 		c.logger.Error("Failed to subscribe to relay logs", map[string]any{
-			"address": c.address,
+			"address": c.contractAddress,
 			"wsurl":   c.wsURI,
 			"error":   err,
 		})
 		return err
 	}
 
+	c.wg.Add(1)
 	go func() {
+		defer c.wg.Done()
 		defer sub.Unsubscribe()
+
 		for {
 			select {
 			case err := <-sub.Err():
 				c.logger.Error("Relay log subscription error", map[string]any{
-					"address": c.address,
+					"address": c.contractAddress,
 					"wsurl":   c.wsURI,
 					"error":   err,
 				})
 				// 上报错误并退出协程
-				errs <- err
+				select {
+				case errs <- err:
+				case <-c.ctx.Done():
+				}
 				return
+
 			case rawLog := <-rawLogs:
 				msg, err := c.parseEvent(rawLog)
 				if err != nil {
@@ -122,10 +134,11 @@ func (c *Client) subscribeInMsgs(msgs chan<- relay.Message, errs chan<- error) e
 					})
 					continue
 				}
-				// 只处理 SendInMsg 类型的消息
-				if sendMsg, ok := msg.(relay.SendInMsg); ok {
-					msgs <- sendMsg
-				}
+				msgs <- msg
+
+			case <-c.ctx.Done():
+				c.logger.Info("Subscription stopped by context cancellation")
+				return
 			}
 		}
 	}()
@@ -164,10 +177,10 @@ func (c *Client) parseSendToMeEvent(log types.Log) (relay.SendInMsg, error) {
 	}
 
 	tokenContract := common.BytesToAddress(log.Topics[1].Bytes()).Hex()
-	sender := common.BytesToAddress(log.Topics[1].Bytes()).Hex()
-	receiver := common.BytesToAddress(log.Topics[2].Bytes()).Hex()
-	amount := values[4].(*big.Int)
-	nonce := values[5].(*big.Int)
+	sender := common.BytesToAddress(log.Topics[2].Bytes()).Hex()
+	receiver := common.BytesToAddress(log.Topics[3].Bytes()).Hex()
+	amount := values[0].(*big.Int)
+	nonce := values[1].(*big.Int)
 
 	return relay.SendInMsg{
 		TokenContract: tokenContract,
@@ -204,7 +217,7 @@ func (c *Client) parseAddBridgeTokenEvent(log types.Log) (relay.AddTokenMsg, err
 	}, nil
 }
 
-// ProcessInMsgs 处理跨链消息
+// ProcessOutMsgs 处理跨出消息
 func (c *Client) ProcessOutMsgs(msgs <-chan relay.Message, feeCalculator relay.FeeCalculator, signerI signer.Signer, errs chan<- error) error {
 	// TODO: 改为泛型
 	ethSigner, ok := signerI.(signer.ETHSigner)
@@ -218,10 +231,18 @@ func (c *Client) ProcessOutMsgs(msgs <-chan relay.Message, feeCalculator relay.F
 	}
 	c.nonce.Store(nonce)
 
+	c.wg.Add(1)
 	go func() {
+		defer c.wg.Done()
+
 		for {
 			select {
-			case msg := <-msgs:
+			case msg, ok := <-msgs:
+				if !ok {
+					c.logger.Info("Message channel closed, stopping ProcessOutMsgs")
+					return
+				}
+
 				if err := c.processOutMsg(msg, feeCalculator, ethSigner); err != nil {
 					// TODO: 是否能够失败重试
 					c.logger.Error("Failed to process batch out message", map[string]any{
@@ -229,10 +250,16 @@ func (c *Client) ProcessOutMsgs(msgs <-chan relay.Message, feeCalculator relay.F
 						"error": err,
 					})
 					// 上报错误并退出协程
-					errs <- err
+					select {
+					case errs <- err:
+					case <-c.ctx.Done():
+						return
+					}
 					return
 				}
-			case <-c.stopCh:
+
+			case <-c.ctx.Done():
+				c.logger.Info("ProcessOutMsgs stopped by context cancellation")
 				return
 			}
 		}
@@ -269,18 +296,12 @@ func (c *Client) processBatchOutMsg(msg relay.BatchOutMsg, feeCalculator relay.F
 		recivers[i] = common.HexToAddress(r)
 	}
 
-	// TODO: 增加默认GasPrice
-	gasPrice, err := c.Client.SuggestGasPrice(ctx)
-	if err != nil {
-		return fmt.Errorf("failed to fetch gas price: %w", err)
-	}
-
-	// TODO: 增加GAS估算和限制
 	opts := &bind.TransactOpts{
 		From:     ethSigner.EthAddress(),
 		Nonce:    new(big.Int).SetUint64(c.nonce.Load()),
 		Value:    big.NewInt(0),
-		GasPrice: gasPrice,
+		GasPrice: new(big.Int).SetUint64(c.gasPrice.Load()),
+		GasLimit: gasLimits["BatchOut"],
 		Context:  ctx,
 		Signer: func(address common.Address, tx *types.Transaction) (*types.Transaction, error) {
 			signedTx, err := ethSigner.SignEthTx(ctx, tx, c.chainID)
@@ -292,7 +313,6 @@ func (c *Client) processBatchOutMsg(msg relay.BatchOutMsg, feeCalculator relay.F
 		},
 	}
 
-	// TODO: 计算手续费
 	tx, err := c.contract.SubmitBatch(
 		opts,
 		relays,
@@ -315,26 +335,10 @@ func (c *Client) processBatchOutMsg(msg relay.BatchOutMsg, feeCalculator relay.F
 		return fmt.Errorf("failed to submit batch transaction: %w", err)
 	}
 	c.logger.Info("SubmitBatch transaction sent", map[string]any{
-		"hash":      tx.Hash().Hex(),
-		"nonce":     c.nonce,
-		"gas_price": gasPrice.String(),
+		"hash":  tx.Hash().Hex(),
+		"nonce": c.nonce.Load(),
 	})
 
 	c.nonce.Add(1)
 	return nil
-}
-
-// 关闭客户端连接
-func (c *Client) Stop() {
-	// 取消订阅
-	c.cancel()
-	// 退出process协程
-	close(c.stopCh)
-
-	if c.Client != nil {
-		c.Client.Close()
-	}
-	if c.WsClient != nil {
-		c.WsClient.Close()
-	}
 }
