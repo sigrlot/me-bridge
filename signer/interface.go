@@ -6,11 +6,13 @@ import (
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
+	"github.com/fbsobreira/gotron-sdk/pkg/address"
 	"github.com/fbsobreira/gotron-sdk/pkg/proto/core"
 )
 
 // Signer 定义了签名器的通用接口
 type Signer interface {
+	Address() string
 	// Close 关闭签名器并清理资源
 	Close() error
 }
@@ -19,14 +21,14 @@ type Signer interface {
 type ETHSigner interface {
 	Signer
 	EthAddress() common.Address
-	EthPublicKey() string
+	// EthPublicKey() string
 	SignEthTx(ctx context.Context, tx *types.Transaction, chainID *big.Int) (*types.Transaction, error)
 }
 
 // TronSigner 定义 Tron 体系区块链的签名器
 type TronSigner interface {
 	Signer
-	TronAddress() string
+	TronAddress() address.Address
 	// TronPublicKey() string
 	SignTronTx(ctx context.Context, tx *core.Transaction) (*core.Transaction, error)
 }

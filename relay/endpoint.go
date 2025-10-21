@@ -11,9 +11,8 @@ type Endpoint interface {
 	GetInNonce() *big.Int
 	// GetOutNonce 获取跨出状态信息
 	GetOutNonce() *big.Int
-
-	// Stop 停止终端
-	Stop()
+	// close 关闭终端
+	Close() error
 }
 
 // InEndpoint 代表跨链桥的跨入端

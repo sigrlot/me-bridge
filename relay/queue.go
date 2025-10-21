@@ -47,12 +47,12 @@ func (h *messageHeap) Pop() interface{} {
 
 // NewQueue 创建新的有序队列
 // buffer: 输入和输出通道的缓冲大小
-func NewQueue(buffer int) *Queue {
+func NewQueue(nextNonce *big.Int, buffer int) *Queue {
 	q := &Queue{
 		in:        make(chan Message, buffer),
 		out:       make(chan Message, buffer),
 		stopCh:    make(chan struct{}),
-		nextNonce: big.NewInt(1), // 从 1 开始
+		nextNonce: nextNonce,
 		buffer:    &messageHeap{},
 	}
 
@@ -82,12 +82,12 @@ func NewQueueWithStartNonce(buffer int, startNonce *big.Int) *Queue {
 	return q
 }
 
-// In 返回输入通道，用于发送消息到队列
+// InChan 返回输入通道，用于发送消息到队列
 func (q *Queue) InChan() chan<- Message {
 	return q.in
 }
 
-// Out 返回输出通道，用于接收有序的消息
+// OutChan 返回输出通道，用于接收有序的消息
 func (q *Queue) OutChan() <-chan Message {
 	return q.out
 }

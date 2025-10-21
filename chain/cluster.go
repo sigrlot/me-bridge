@@ -2,6 +2,7 @@ package chain
 
 import (
 	"context"
+	"math/big"
 	"sync"
 	"time"
 
@@ -10,6 +11,11 @@ import (
 	"github.com/st-chain/me-bridge/signer"
 	"github.com/st-chain/me-bridge/types"
 )
+
+type Client interface {
+	// LatestHeight 获取最新高度
+	LatestHeight() *big.Int
+}
 
 // Cluster 管理一组区块链客户端，并提供"最佳"的当前客户端
 type Cluster struct {
@@ -63,7 +69,7 @@ func (c *Cluster) SetEndpoints(clients []relay.Endpoint) {
 
 func (c *Cluster) LatestHeight() int64 { return c.Current().LatestHeight() }
 
-func (c *Cluster) GetNonce(address string) uint64 { return c.Current().GetNonce(address) }
+// func (c *Cluster) GetNonce(address string) uint64 { return c.Current().GetNonce(address) }
 
 func (c *Cluster) GetInState() (uint64, uint64) { return c.Current().GetInState() }
 
@@ -169,11 +175,11 @@ func NewInCluster(inEndpoints []relay.InEndpoint, monitorInterval time.Duration)
 	}
 }
 
-func (c *InCluster) FilterInMsgs(fromHeight, toHeight uint64) ([]relay.InMsg, error) {
+func (c *InCluster) FilterInMsgs(fromHeight, toHeight uint64) ([]relay.SendInMsg, error) {
 	return c.Current().(relay.InEndpoint).FilterInMsgs(fromHeight, toHeight)
 }
 
-func (c *InCluster) SubscribeToInMsgs(msgs chan relay.InMsg) error {
+func (c *InCluster) SubscribeToInMsgs(msgs chan relay.SendInMsg) error {
 	return c.Current().(relay.InEndpoint).SubscribeToInMsgs(msgs)
 }
 
@@ -197,7 +203,7 @@ func NewOutCluster(outEndpoints []relay.OutEndpoint, monitorInterval time.Durati
 	}
 }
 
-func (c *OutCluster) ProcessInMsgs(msgs <-chan relay.InMsg, feeCalculator relay.FeeCalculator, key signer.Signer) error {
+func (c *OutCluster) ProcessInMsgs(msgs <-chan relay.SendInMsg, feeCalculator relay.FeeCalculator, key signer.Signer) error {
 	return c.Current().(relay.OutEndpoint).ProcessInMsgs(msgs, feeCalculator, key)
 }
 

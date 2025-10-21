@@ -44,6 +44,8 @@ type Client struct {
 	priceUpdatedAt     time.Time
 	priceCacheDuration time.Duration
 
+	minBalance *big.Int // 最小BSC余额预留
+
 	// TODO: 和signer放到一起
 	nonce atomic.Uint64
 
@@ -138,6 +140,13 @@ func (c *Client) GetLatestHeight() (*big.Int, error) {
 		return nil, err
 	}
 	return header.Number, nil
+}
+
+func (c *Client) GetBalance(address string) (*big.Int, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), c.timeout)
+	defer cancel()
+
+	return c.client.BalanceAt(ctx, common.HexToAddress(address), nil)
 }
 
 // GetNonce 获取地址的nonce

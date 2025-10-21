@@ -39,7 +39,7 @@ type PercentageFeeCalculator struct {
 }
 
 // NewPercentageFeeCalculator 创建一个百分比费用计算器
-func NewPercentageFeeCalculator(percentage float64, minFee, maxFee *big.F) *PercentageFeeCalculator {
+func NewPercentageFeeCalculator(percentage float64, minFee, maxFee *big.Float) *PercentageFeeCalculator {
 	return &PercentageFeeCalculator{
 		percentage: percentage,
 		minFee:     minFee,

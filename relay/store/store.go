@@ -8,8 +8,8 @@ import (
 	"sync"
 )
 
-// StatusStore 用于持久化存储区块处理进度
-type StatusStore interface {
+// StateStore 用于持久化存储区块处理进度
+type StateStore interface {
 	// GetLastBlock 获取最后处理的区块号
 	GetLastBlock(chain string) (uint64, error)
 	// SetLastBlock 设置最后处理的区块号

@@ -31,6 +31,23 @@ var EventTopics = [][]common.Hash{
 	{SendToMeEventSignature, AddBridgeTokenSignature},
 }
 
+// check 检查客户端基本信息
+func (c *Client) check(address string) error {
+	balance, err := c.GetBalance(address)
+	if err != nil {
+		return err
+	}
+	if c.minBalance != nil && balance.Cmp(c.minBalance) < 0 {
+		c.logger.Warn("Low TRX balance", map[string]any{
+			"address":  address,
+			"required": c.minBalance.String(),
+			"balance":  balance.String(),
+		})
+	}
+
+	return nil
+}
+
 // GetInNonce 获取跨入 nonce（当前返回 nil 表示不支持链上查询）
 func (c *Client) GetInNonce() *big.Int {
 	return nil
@@ -224,6 +241,8 @@ func (c *Client) ProcessOutMsgs(msgs <-chan relay.Message, feeCalculator relay.F
 	if !ok {
 		return fmt.Errorf("BSC requires EthSigner, got %T", signerI)
 	}
+
+	c.check(ethSigner.EthAddress().Hex())
 
 	nonce, err := c.GetNonce(ethSigner.EthAddress().Hex())
 	if err != nil {
