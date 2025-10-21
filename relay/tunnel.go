@@ -1,180 +1,227 @@
 package relay
 
 import (
+	"context"
+	"fmt"
 	"math/big"
+	"sync"
+	"time"
 
 	"github.com/st-chain/me-bridge/log"
-	"github.com/st-chain/me-bridge/relay/store"
-	"github.com/st-chain/me-bridge/signer"
-	"github.com/st-chain/me-bridge/types"
 )
 
-type State struct {
-	Height     *big.Int
-	EventNonce *big.Int
+// TunnelHealth 通道健康状态
+type TunnelHealth struct {
+	Name            string
+	SourceChainID   *big.Int
+	TargetChainID   *big.Int
+	CurrentHeight   *big.Int
+	ProcessedNonce  *big.Int
+	PendingMessages int
+	LastProcessedAt time.Time
+	IsHealthy       bool
+	Error           error
 }
 
-// InTunnel 处理跨入消息的通道
-type InTunnel struct {
-	path   string
-	source InEndpoint
-	target OutEndpoint
+// tunnel 单向通道接口
+type tunnel interface {
+	// Start 启动通道
+	Start(ctx context.Context, fromHeight *big.Int) error
 
-	// State      State
-	StateStore store.StateStore
-	// Queue      *Queue // 跨入消息队列（从源端订阅）
+	// Stop 停止通道
+	Stop() error
 
-	signer        signer.Signer
-	feeCalculator FeeCalculator
+	// Health 返回健康状态
+	Health() (*TunnelHealth, error)
 
-	errCh      chan error
-	errHandler types.ErrorHandler // 错误处理器
-	logger     log.Logger
+	// Name 返回通道名称
+	Name() string
 }
 
-func NewInTunnel(source InEndpoint, target OutEndpoint, key signer.Signer, feeCalculator FeeCalculator, errorHandler types.ErrorHandler) *InTunnel {
-	return &InTunnel{
-		path:          "InTunnel", // TODO: source.Name() + "->" + target.Name(),
-		source:        source,
-		target:        target,
-		signer:        key,
-		feeCalculator: feeCalculator,
-		// Queue:         NewQueue(1024), // TODO: 缓冲大小配置化
-		errHandler: errorHandler,
+// Tunnel 默认通道实现
+type Tunnel struct {
+	name string
+
+	// 源链监听器
+	listener Listener
+
+	// 目标链执行器
+	executor Executor
+
+	// 消息队列
+	queue *Queue
+
+	// 状态管理
+	state    *State
+	stateMgr StateManager
+
+	// 生命周期
+	ctx    context.Context
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
+
+	logger *log.Logger
+}
+
+// NewTunnel 创建新的单向通道
+func NewTunnel(
+	name string,
+	listener Listener,
+	executor Executor,
+	stateMgr StateManager,
+) *Tunnel {
+	return &Tunnel{
+		name:     name,
+		listener: listener,
+		executor: executor,
+		stateMgr: stateMgr,
+		logger:   log.WithComponent("tunnel-" + name),
 	}
 }
 
-// GetState 获取跨入状态信息
-func (t *InTunnel) GetState() *State {
-	return &State{}
-}
+// Start 启动通道
+func (t *Tunnel) Start(ctx context.Context, fromHeight *big.Int) error {
+	// 创建可取消的上下文
+	t.ctx, t.cancel = context.WithCancel(ctx)
 
-// Start 启动 Tunnel
-func (t *InTunnel) Start() error {
-	state := t.GetState()
-
-	// 订阅源端跨入消息
-	queue, err := t.source.SubscribeInMsgs(state, t.errCh)
+	// 加载状态
+	state, err := t.stateMgr.Load()
 	if err != nil {
-		// TODO: 退出订阅
-		return t.HandleError(err, map[string]interface{}{
-			"operation": "SubscribeToInMsgs",
-		})
+		return fmt.Errorf("failed to load state: %w", err)
 	}
 
-	// 启动跨入消息处理协程
-	if err := t.target.ProcessInMsgs(queue.OutChan(), t.feeCalculator, t.signer, t.errCh); err != nil {
-		// 根据错误策略处理错误
-		return t.HandleError(err, map[string]interface{}{
-			"operation": "ProcessInMsgs",
-		})
+	// 如果提供了起始高度且大于保存的高度，使用提供的高度
+	if fromHeight != nil && fromHeight.Cmp(state.Height) > 0 {
+		state.Height = fromHeight
 	}
+	t.state = state
+
+	// 初始化消息队列
+	t.queue = NewQueue(state.EventNonce, 1024)
+
+	// 启动执行器（初始化 nonce 等）
+	if err := t.executor.Start(t.ctx); err != nil {
+		return fmt.Errorf("failed to start executor: %w", err)
+	}
+
+	// 启动监听器
+	if err := t.listener.Start(t.ctx, state.Height, t.queue.InChan()); err != nil {
+		t.executor.Stop()
+		return fmt.Errorf("failed to start listener: %w", err)
+	}
+
+	// 启动消息处理循环
+	t.wg.Add(1)
+	go t.processLoop()
+
+	t.logger.Info("Tunnel started", map[string]any{
+		"name":       t.name,
+		"fromHeight": state.Height.String(),
+		"eventNonce": state.EventNonce.String(),
+	})
 
 	return nil
 }
 
-// HandleError 根据错误策略处理错误
-func (t *InTunnel) HandleError(err error, metadata map[string]interface{}) error {
-	t.logger.Error("handling error", metadata, map[string]any{
-		"error": err,
-	})
+// processLoop 消息处理循环
+func (t *Tunnel) processLoop() {
+	defer t.wg.Done()
 
-	// 调用错误处理器
-	if t.errHandler != nil {
-		t.errHandler.HandleError(nil, err, metadata)
-	}
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
 
-	// 重启 Tunnel
-	t.Stop()
-	return t.Start()
-}
+	for {
+		select {
+		case msg, ok := <-t.queue.OutChan():
+			if !ok {
+				t.logger.Info("Queue closed, stopping process loop")
+				return
+			}
 
-// Stop 停止 Tunnel
-func (t *InTunnel) Stop() {
-	t.source.Stop() // 停止源端订阅
-	t.target.Stop() // 停止目标端处理
-}
+			// 执行消息
+			if err := t.executor.Execute(t.ctx, msg); err != nil {
+				t.logger.Error("Failed to execute message", map[string]any{
+					"message": msg,
+					"error":   err,
+				})
+				// TODO: 错误处理策略（重试、跳过等）
+				continue
+			}
 
-// OutTunnel 处理跨链出向消息的通道
-type OutTunnel struct {
-	Path   string
-	source OutEndpoint
-	target InEndpoint
+			// 更新状态
+			t.state.EventNonce = msg.GetNonce()
+			t.logger.Debug("Message executed", map[string]any{
+				"nonce": msg.GetNonce().String(),
+			})
 
-	// PerOutState   MsgState
-	// PerOutMsgs    chan PerOutMsg   // 跨出消息通道（从出端订阅）
+		case <-ticker.C:
+			// 定期保存状态
+			if err := t.stateMgr.Save(t.state); err != nil {
+				t.logger.Error("Failed to save state", map[string]any{"error": err})
+			}
 
-	state      State
-	stateStore store.StateStore
-	queue      *Queue // 跨出批量消息通道（从出端订阅）
-
-	signer        signer.Signer
-	feeCalculator FeeCalculator
-
-	errCh      chan error
-	errHandler types.ErrorHandler // 错误处理器
-	logger     log.Logger
-}
-
-func NewOutTunnel(source OutEndpoint, target InEndpoint, signer signer.Signer, feeCalculator FeeCalculator, errorHandler types.ErrorHandler) *OutTunnel {
-	return &OutTunnel{
-		Path:          "OutTunnel", // TODO: source.Name() + "->" + target.Name(),
-		source:        source,
-		target:        target,
-		signer:        signer,
-		feeCalculator: feeCalculator,
-		// queue:         NewQueue(1024), // TODO: 缓冲大小配置化
-		errHandler: errorHandler,
+		case <-t.ctx.Done():
+			t.logger.Info("Process loop stopped by context")
+			// 最后保存一次状态
+			if t.state != nil {
+				t.stateMgr.Save(t.state)
+			}
+			return
+		}
 	}
 }
 
-// Init 同步确定性跨链信息
-func (t *OutTunnel) GetState() *State {
-	return &State{}
-}
+// Stop 停止通道
+func (t *Tunnel) Stop() error {
+	if t.cancel != nil {
+		t.cancel()
+	}
+	t.wg.Wait()
 
-// Start 启动 Tunnel
-func (t *OutTunnel) Start() error {
-	state := t.GetState()
-
-	queue, err := t.source.SubscribeOutMsgs(state, t.errCh)
-	// 订阅源端批量跨出消息
-	if err != nil {
-		// TODO: 退出订阅
-		return t.HandleError(err, map[string]interface{}{
-			"operation": "SubscribeOutMsgs",
-		})
+	// 停止监听器和执行器
+	if err := t.listener.Stop(); err != nil {
+		t.logger.Error("Failed to stop listener", map[string]any{"error": err})
 	}
 
-	// 启动批量跨出消息处理协程
-	if err := t.target.ProcessOutMsgs(queue.OutChan(), t.feeCalculator, t.signer, t.errCh); err != nil {
-		// 根据错误策略处理错误
-		return t.HandleError(err, map[string]interface{}{
-			"operation": "ProcessOutMsgs",
-		})
+	if err := t.executor.Stop(); err != nil {
+		t.logger.Error("Failed to stop executor", map[string]any{"error": err})
 	}
 
+	// 最后保存状态
+	if t.state != nil {
+		if err := t.stateMgr.Save(t.state); err != nil {
+			t.logger.Error("Failed to save final state", map[string]any{"error": err})
+		}
+	}
+
+	t.logger.Info("Tunnel stopped", map[string]any{"name": t.name})
 	return nil
 }
 
-// HandleError 根据错误策略处理错误
-func (t *OutTunnel) HandleError(err error, metadata map[string]interface{}) error {
-	t.logger.Error("handling error", metadata, map[string]any{
-		"error": err,
-	})
-
-	// 调用错误处理器
-	if t.errHandler != nil {
-		t.errHandler.HandleError(nil, err, metadata)
+// Health 返回通道健康状态
+func (t *Tunnel) Health() (*TunnelHealth, error) {
+	listenerHealth, err := t.listener.Health()
+	if err != nil {
+		return nil, fmt.Errorf("failed to get listener health: %w", err)
 	}
 
-	// 重启 Tunnel
-	t.Stop()
-	return t.Start()
+	executorHealth, err := t.executor.Health()
+	if err != nil {
+		return nil, fmt.Errorf("failed to get executor health: %w", err)
+	}
+
+	return &TunnelHealth{
+		Name:            t.name,
+		SourceChainID:   listenerHealth.ChainID,
+		TargetChainID:   executorHealth.ChainID,
+		CurrentHeight:   t.state.Height,
+		ProcessedNonce:  t.state.EventNonce,
+		PendingMessages: 0, // TODO: 实现 Queue.Len() 方法
+		IsHealthy:       listenerHealth.IsHealthy && executorHealth.IsHealthy,
+	}, nil
 }
 
-// Stop 停止 Tunnel
-func (t *OutTunnel) Stop() {
-	t.source.Stop() // 停止源端订阅和处理
-	t.target.Stop() // 停止目标端处理
+// Name 返回通道名称
+func (t *Tunnel) Name() string {
+	return t.name
 }

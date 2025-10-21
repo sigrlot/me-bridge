@@ -48,6 +48,10 @@ func (h *messageHeap) Pop() interface{} {
 // NewQueue 创建新的有序队列
 // buffer: 输入和输出通道的缓冲大小
 func NewQueue(nextNonce *big.Int, buffer int) *Queue {
+	if nextNonce == nil {
+		nextNonce = big.NewInt(0)
+	}
+
 	q := &Queue{
 		in:        make(chan Message, buffer),
 		out:       make(chan Message, buffer),

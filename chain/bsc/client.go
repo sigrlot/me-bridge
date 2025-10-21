@@ -14,10 +14,7 @@ import (
 	"github.com/st-chain/me-bridge-contract/abigen/eth"
 
 	"github.com/st-chain/me-bridge/log"
-	"github.com/st-chain/me-bridge/relay"
 )
-
-var _ relay.InEndpoint = (*Client)(nil)
 
 // BSC 客户端
 type Client struct {
