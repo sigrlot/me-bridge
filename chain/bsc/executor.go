@@ -13,6 +13,7 @@ import (
 	"github.com/ethereum/go-ethereum/core/types"
 
 	"github.com/st-chain/me-bridge-contract/abigen/eth"
+	"github.com/st-chain/me-bridge/chain"
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/relay"
 	"github.com/st-chain/me-bridge/signer"
@@ -38,6 +39,7 @@ type TransactionExecutor struct {
 
 	maxGasPrice *big.Int
 	feeCalc     relay.FeeCalculator
+	txTracker   *chain.TxTracker // 交易跟踪器
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -55,7 +57,9 @@ func NewTransactionExecutor(
 	contractABI abi.ABI,
 	signer signer.ETHSigner,
 	minBalance *big.Int,
+	maxGasPrice *big.Int,
 	feeCalc relay.FeeCalculator,
+	txTracker *chain.TxTracker,
 ) *TransactionExecutor {
 	return &TransactionExecutor{
 		client:       client,
@@ -63,7 +67,9 @@ func NewTransactionExecutor(
 		contractABI:  contractABI,
 		signer:       signer,
 		minBalance:   minBalance,
+		maxGasPrice:  maxGasPrice,
 		feeCalc:      feeCalc,
+		txTracker:    txTracker,
 		logger:       *log.WithComponent("bsc-client"),
 	}
 }
@@ -97,6 +103,9 @@ func (e *TransactionExecutor) Start(ctx context.Context) error {
 	}
 	e.nonce.Store(nonce)
 
+	// 启动交易跟踪器
+	e.txTracker.Start()
+
 	e.logger.Info("BSC TransactionExecutor started", map[string]any{
 		"address": e.signer.EthAddress().Hex(),
 		"nonce":   nonce,
@@ -120,6 +129,12 @@ func (e *TransactionExecutor) Stop() error {
 	if e.cancel != nil {
 		e.cancel()
 	}
+
+	// 停止交易跟踪器
+	if e.txTracker != nil {
+		e.txTracker.Stop()
+	}
+
 	e.wg.Wait()
 
 	e.logger.Info("BSC TransactionExecutor stopped", map[string]any{
@@ -224,6 +239,9 @@ func (e *TransactionExecutor) executeBatchOut(ctx context.Context, msg relay.Bat
 	// 成功发送交易
 	e.nonce.Add(1)
 	e.executedCount.Add(1)
+
+	// 跟踪交易
+	e.txTracker.Track(tx.Hash().Hex(), e.signer.EthAddress().Hex(), nonce)
 
 	e.logger.Info("SubmitBatch transaction sent", map[string]any{
 		"txHash":   tx.Hash().Hex(),

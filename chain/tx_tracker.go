@@ -28,7 +28,7 @@ type TxTracker struct {
 	client Client
 	errCh  chan error
 
-	maxTrackTime time.Duration // 最大跟踪时间
+	maxWaitingTime time.Duration // 最大交易结果等待时间
 	// stuckTimeout time.Duration // 交易卡住判定时间
 
 	resultCh chan struct{}
@@ -43,10 +43,10 @@ func NewTxTracker(client Client, maxTrackTime time.Duration, errCh chan error) *
 		client: client,
 		errCh:  errCh,
 
-		maxTrackTime: maxTrackTime,
-		resultCh:     make(chan struct{}, 1),
-		stopCh:       make(chan struct{}),
-		logger:       log.WithComponent("tx-tracker"),
+		maxWaitingTime: maxTrackTime,
+		resultCh:       make(chan struct{}, 1),
+		stopCh:         make(chan struct{}),
+		logger:         log.WithComponent("tx-tracker"),
 	}
 }
 
@@ -86,7 +86,7 @@ func (t *TxTracker) monitorLoop() {
 	defer t.wg.Done()
 
 	for {
-		ctx, cancel := context.WithTimeout(context.Background(), t.maxTrackTime)
+		ctx, cancel := context.WithTimeout(context.Background(), t.maxWaitingTime)
 		defer cancel()
 
 		select {

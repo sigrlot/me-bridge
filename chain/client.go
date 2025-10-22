@@ -7,7 +7,7 @@ import (
 
 type Client interface {
 	// LatestHeight 获取最新高度
-	LatestHeight() *big.Int
+	LatestHeight() (*big.Int, error)
 
 	// GetPendingNonce 获取地址的待处理交易序号
 	// GetMinPendingNonce(address string) (uint64, error)

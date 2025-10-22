@@ -13,6 +13,7 @@ import (
 	"github.com/fbsobreira/gotron-sdk/pkg/address"
 	"github.com/fbsobreira/gotron-sdk/pkg/proto/core"
 
+	"github.com/st-chain/me-bridge/chain"
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/relay"
 	"github.com/st-chain/me-bridge/signer"
@@ -32,6 +33,8 @@ type TransactionExecutor struct {
 	feeCalc      relay.FeeCalculator
 	logger       log.Logger
 
+	txTracker *chain.TxTracker // 交易跟踪器
+
 	ctx    context.Context
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
@@ -48,6 +51,7 @@ func NewTransactionExecutor(
 	contractABI abi.ABI,
 	signer signer.TronSigner,
 	feeCalc relay.FeeCalculator,
+	txTracker *chain.TxTracker,
 	logger log.Logger,
 ) *TransactionExecutor {
 	return &TransactionExecutor{
@@ -56,6 +60,7 @@ func NewTransactionExecutor(
 		contractABI:  contractABI,
 		signer:       signer,
 		feeCalc:      feeCalc,
+		txTracker:    txTracker,
 		logger:       logger,
 	}
 }
@@ -73,6 +78,9 @@ func (e *TransactionExecutor) Start(ctx context.Context) error {
 		"address": e.signer.TronAddress().String(),
 		"balance": balance.String(),
 	})
+
+	// 启动交易跟踪器
+	e.txTracker.Start()
 
 	e.logger.Info("Tron TransactionExecutor started", map[string]any{
 		"address": e.signer.TronAddress().String(),
@@ -96,6 +104,12 @@ func (e *TransactionExecutor) Stop() error {
 	if e.cancel != nil {
 		e.cancel()
 	}
+
+	// 停止交易跟踪器
+	if e.txTracker != nil {
+		e.txTracker.Stop()
+	}
+
 	e.wg.Wait()
 
 	e.logger.Info("Tron TransactionExecutor stopped", map[string]any{
@@ -235,6 +249,9 @@ func (e *TransactionExecutor) executeBatchOut(ctx context.Context, msg relay.Bat
 
 	// 成功发送交易
 	e.executedCount.Add(1)
+
+	// 跟踪交易
+	e.txTracker.Track(txId, e.signer.TronAddress().String(), 0)
 
 	e.logger.Info("SubmitBatch transaction sent", map[string]any{
 		"txHash": txId,
