@@ -1,67 +1,73 @@
 package chain
 
 import (
+	"context"
+	"fmt"
 	"sync"
 	"time"
 
-	"github.com/ethereum/go-ethereum/common"
 	"github.com/st-chain/me-bridge/log"
 )
 
 // TrackedTx 被跟踪的交易
 type TrackedTx struct {
-	Hash      common.Hash
-	Nonce     uint64
-	Address   string
-	SubmitAt  time.Time
-	Error     error
-	UpdatedAt time.Time
+	Hash    string
+	Nonce   uint64
+	Address string
+	Success bool
+	Error   error
+
+	// SubmitAt time.Time  // 提交时间,在交易重新提交时更新
 }
 
 // TxTracker 交易跟踪器
 type TxTracker struct {
 	mu        sync.RWMutex
-	trackedTx string // 当前跟踪的交易
-	// nextTx    string // 下一个待跟踪的交易
-	txAddress string // 跟踪的地址
+	trackedTx TrackedTx // 当前跟踪的交易
 
 	client Client
+	errCh  chan error
 
-	stuckTimeout time.Duration // 交易卡住判定时间
 	maxTrackTime time.Duration // 最大跟踪时间
+	// stuckTimeout time.Duration // 交易卡住判定时间
 
-	stopCh chan struct{}
-	wg     sync.WaitGroup
-	logger *log.Logger
+	resultCh chan struct{}
+	stopCh   chan struct{}
+	wg       sync.WaitGroup
+	logger   *log.Logger
 }
 
 // NewTxTracker 创建新的交易跟踪器
-func NewTxTracker(client Client, address string, stuckTimeout, maxTrackTime time.Duration) *TxTracker {
+func NewTxTracker(client Client, maxTrackTime time.Duration, errCh chan error) *TxTracker {
 	return &TxTracker{
-		client:       client,
-		txAddress:    address,
-		stuckTimeout: stuckTimeout,
+		client: client,
+		errCh:  errCh,
+
 		maxTrackTime: maxTrackTime,
+		resultCh:     make(chan struct{}, 1),
 		stopCh:       make(chan struct{}),
 		logger:       log.WithComponent("tx-tracker"),
 	}
 }
 
 // Track 开始跟踪一个交易
-func (t *TxTracker) Track(txHash string) {
+func (t *TxTracker) Track(txHash, addres string, nonce uint64) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	t.trackedTx = txHash
+	t.trackedTx = TrackedTx{
+		Hash:    txHash,
+		Nonce:   nonce,
+		Address: addres,
+	}
 }
 
 // Start 启动交易跟踪器
 func (t *TxTracker) Start() {
 	t.wg.Add(1)
 	go t.monitorLoop()
-	t.logger.Info("tx tracker started", map[string]any{
-		"address": t.txAddress,
-	})
+
+	t.logger.Info("tx tracker started")
 }
 
 // Stop 停止交易跟踪器
@@ -79,30 +85,34 @@ func (t *TxTracker) Stop() {
 func (t *TxTracker) monitorLoop() {
 	defer t.wg.Done()
 
-	ticker := time.NewTicker(t.checkInterval)
-	defer ticker.Stop()
-
 	for {
+		ctx, cancel := context.WithTimeout(context.Background(), t.maxTrackTime)
+		defer cancel()
+
 		select {
 		case <-t.stopCh:
+			cancel()
 			return
-		case <-ticker.C:
-			t.checkTransactions()
+		case <-t.resultCh:
+			go t.checkTransaction(ctx)
 		}
 	}
 }
 
-// checkTransactions 检查交易状态
-func (t *TxTracker) checkTransactions() bool {
+// checkTransaction 检查交易状态,并将结果发送到相应的通道
+func (t *TxTracker) checkTransaction(ctx context.Context) {
 	t.mu.RLock()
 	tx := t.trackedTx
 	t.mu.RUnlock()
 
-	_, err := t.client.WaitTransactionReceipt(tx)
+	err := t.client.CheckTransaction(ctx, &tx)
 	if err != nil {
-		return false
+		t.errCh <- err
 	}
 
-	// TODO: 解析处理交易回执
-	return true
+	if tx.Error != nil {
+		t.errCh <- fmt.Errorf("tx %s failed: %w", tx.Hash, tx.Error)
+	}
+
+	t.resultCh <- struct{}{}
 }
