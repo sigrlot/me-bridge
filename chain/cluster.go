@@ -3,6 +3,7 @@ package chain
 import (
 	"context"
 	"math/big"
+	"math/rand"
 	"sync"
 	"time"
 
@@ -16,8 +17,8 @@ type cluster interface {
 
 // Cluster 管理一组区块链客户端，并提供最佳的当前客户端
 type Cluster struct {
-	mu      sync.RWMutex
-	current Client
+	mu    sync.RWMutex
+	bests []Client
 
 	clients         []Client
 	monitorInterval time.Duration
@@ -40,11 +41,17 @@ func NewCluster(clients []Client, monitorInterval time.Duration) *Cluster {
 	return c
 }
 
-// Current 返回当前最佳客户端
-func (c *Cluster) Current() Client {
+// RandomBest 返回随机最佳客户端
+func (c *Cluster) RandomBest() Client {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	return c.current
+
+	if len(c.bests) == 0 {
+		return nil
+	}
+
+	idx := rand.Intn(len(c.bests))
+	return c.bests[idx]
 }
 
 // Clients 返回当前客户端列表的副本
@@ -100,7 +107,7 @@ func (c *Cluster) monitorLoop() {
 	}
 }
 
-// RecomputeBest 选择具有最高块高的客户端
+// recomputeBest 选择具有最高块高的客户端
 func (c *Cluster) recomputeBest() {
 	c.mu.RLock()
 	clients := append([]Client(nil), c.clients...)
@@ -111,26 +118,30 @@ func (c *Cluster) recomputeBest() {
 	}
 
 	var (
-		best       Client
+		bests      []Client
 		bestHeight = big.NewInt(0)
 	)
 
 	for _, client := range clients {
 		height := client.LatestHeight()
 		if height.Cmp(bestHeight) > 0 {
+			// 块高更高，重置最佳列表
 			bestHeight = height
-			best = client
+			bests = []Client{client}
+		} else if height.Cmp(bestHeight) == 0 {
+			// 块高相同，添加到最佳列表
+			bests = append(bests, client)
 		}
 	}
 
-	if bestHeight.Cmp(big.NewInt(0)) < 0 {
+	if len(bests) == 0 {
 		// 没有找到有效的客户端
 		c.logger.Warn("no healthy Client in cluster", nil)
 		return
 	}
 
 	c.mu.Lock()
-	c.current = best
+	c.bests = bests
 	c.mu.Unlock()
 }
 

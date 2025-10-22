@@ -2,78 +2,63 @@ package bsc
 
 import (
 	"context"
+	"fmt"
 	"math/big"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/ethclient"
-	"github.com/st-chain/me-bridge-contract/abigen/eth"
 
+	"github.com/st-chain/me-bridge/chain"
 	"github.com/st-chain/me-bridge/log"
 )
 
+var _ chain.Client = (*Client)(nil)
+
 // BSC 客户端
 type Client struct {
-	ctx     context.Context
-	cancel  context.CancelFunc
-	wg      sync.WaitGroup
-	stopped atomic.Bool
-
-	// 基础属性
 	chainID  *big.Int
 	rpcURI   string
 	wsURI    string
 	client   *ethclient.Client
 	wsClient *ethclient.Client
 
-	// 合约
-	contract        *eth.BridgeLogicETH
-	contractAddress string
-	contractABI     abi.ABI
+	logger  *log.Logger
+	timeout time.Duration
 
-	// gas
-	gasPrice           atomic.Uint64
-	maxGasPrice        uint64
+	// Gas 价格缓存
+	gasPrice           atomic.Pointer[big.Int]
 	priceUpdatedAt     time.Time
 	priceCacheDuration time.Duration
 
-	minBalance *big.Int // 最小BSC余额预留
-
-	// TODO: 和signer放到一起
-	nonce atomic.Uint64
-
-	timeout time.Duration
-	logger  *log.Logger
+	ctx     context.Context
+	cancel  context.CancelFunc
+	wg      sync.WaitGroup
+	stopped atomic.Bool
 }
 
 // 创建新的 BSC 客户端实例
 func NewClient(
 	chainID *big.Int,
 	rpcURI,
-	wsURI,
-	contractAddress string,
-	contractABI abi.ABI,
-	maxGasPrice uint64,
+	wsURI string,
 ) *Client {
 	ctx, cancel := context.WithCancel(context.Background())
 
 	return &Client{
-		ctx:             ctx,
-		cancel:          cancel,
-		chainID:         chainID,
-		rpcURI:          rpcURI,
-		wsURI:           wsURI,
-		contractAddress: contractAddress,
-		contractABI:     contractABI,
+		chainID: chainID,
+		rpcURI:  rpcURI,
+		wsURI:   wsURI,
 
-		maxGasPrice:        maxGasPrice,
+		logger:  log.WithComponent("bsc-client"),
+		timeout: 30 * time.Second,
+
 		priceCacheDuration: 60 * time.Second,
-		timeout:            30 * time.Second,
-		logger:             log.WithComponent("bsc-client"),
+		ctx:                ctx,
+		cancel:             cancel,
 	}
 }
 
@@ -92,15 +77,8 @@ func (c *Client) Connect() error {
 	}
 	c.wsClient = wsClient
 
-	contract, err := eth.NewBridgeLogicETH(common.HexToAddress(c.contractAddress), c.client)
-	if err != nil {
-		c.client.Close()
-		c.wsClient.Close()
-		return err
-	}
-	c.contract = contract
-
-	c.UpdateGasPriceLoop()
+	// 启动监控循环
+	c.startMonitorLoops()
 
 	c.logger.Info("Connected to BSC node", map[string]any{
 		"rpcURI": c.rpcURI,
@@ -127,8 +105,8 @@ func (c *Client) Close() error {
 	return nil
 }
 
-// GetLatestHeight 获取最新区块高度
-func (c *Client) GetLatestHeight() (*big.Int, error) {
+// LatestHeight 获取最新区块高度
+func (c *Client) LatestHeight() (*big.Int, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), c.timeout)
 	defer cancel()
 
@@ -155,34 +133,34 @@ func (c *Client) GetNonce(address string) (uint64, error) {
 }
 
 // GetGasPrice 获取gas价格(缓存机制)
-func (c *Client) GetGasPrice() uint64 {
+func (c *Client) GasPrice() *big.Int {
 	return c.gasPrice.Load()
 }
 
 // UpdateGasPrice 从节点获取最新的gas价格并更新缓存
-func (c *Client) UpdateGasPrice() {
+func (c *Client) UpdateGasPrice() error {
 	ctx, cancel := context.WithTimeout(context.Background(), c.timeout)
 	defer cancel()
 
 	gasPrice, err := c.client.SuggestGasPrice(ctx)
 	if err != nil {
 		c.logger.Warn("Failed to update gas price", map[string]any{"error": err})
-		return
+		return err
 	}
 
-	if c.maxGasPrice != 0 && gasPrice.Cmp(new(big.Int).SetUint64(c.maxGasPrice)) > 0 {
-		gasPrice = new(big.Int).SetUint64(c.maxGasPrice)
-	}
-
-	c.gasPrice.Store(gasPrice.Uint64())
+	c.gasPrice.Store(gasPrice)
 	c.priceUpdatedAt = time.Now()
-	c.logger.Debug("Gas price updated", map[string]any{"gasPrice": gasPrice.Uint64()})
+	c.logger.Debug("Gas price updated", map[string]any{"gasPrice": gasPrice.String()})
+
+	return nil
 }
 
-// UpdateGasPriceLoop 在后台协程中循环更新Gas价格
-func (c *Client) UpdateGasPriceLoop() {
+// startMonitorLoops 启动所有监控循环
+func (c *Client) startMonitorLoops() {
+	// 首次更新
 	c.UpdateGasPrice()
 
+	// 启动 Gas 价格更新循环
 	c.wg.Add(1)
 	go func() {
 		defer c.wg.Done()
@@ -196,17 +174,16 @@ func (c *Client) UpdateGasPriceLoop() {
 				c.logger.Info("Gas price updater stopped")
 				return
 			case <-ticker.C:
-				c.UpdateGasPrice()
+				if err := c.UpdateGasPrice(); err != nil {
+					c.logger.Error("Failed to update gas price", map[string]any{"error": err})
+				}
 			}
 		}
 	}()
 }
 
 // WaitTransactionReceipt 等待交易上链并返回回执
-func (c *Client) WaitTransactionReceipt(txHash common.Hash) (*types.Receipt, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), c.timeout)
-	defer cancel()
-
+func (c *Client) WaitTransactionReceipt(ctx context.Context, txHash common.Hash) (*types.Receipt, error) {
 	for {
 		receipt, err := c.client.TransactionReceipt(ctx, txHash)
 		if err == nil {
@@ -216,8 +193,24 @@ func (c *Client) WaitTransactionReceipt(txHash common.Hash) (*types.Receipt, err
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
-		case <-time.After(1 * time.Second):
+		case <-time.After(3 * time.Second):
 			// 继续轮询
 		}
 	}
+}
+
+// CheckTransaction 检查并更新交易状态
+func (c *Client) CheckTransaction(ctx context.Context, trackedTx *chain.TrackedTx) error {
+	txHash := common.HexToHash(trackedTx.Hash)
+	receipt, err := c.client.TransactionReceipt(ctx, txHash)
+	if err != nil {
+		return err
+	}
+
+	if receipt.Status == types.ReceiptStatusFailed {
+		// TODO: 获取失败原因
+		trackedTx.Error = fmt.Errorf("transaction %s failed", trackedTx.Hash)
+	}
+
+	return nil
 }

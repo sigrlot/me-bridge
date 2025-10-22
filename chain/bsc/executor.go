@@ -7,16 +7,18 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 
+	"github.com/st-chain/me-bridge-contract/abigen/eth"
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/relay"
 	"github.com/st-chain/me-bridge/signer"
 )
 
-// Gas limits for different operations
+// gasLimits 定义了不同交易类型的默认 Gas 限制
 var gasLimits = map[string]uint64{
 	"transfer": 21000,
 	"BatchOut": 60000,
@@ -24,13 +26,18 @@ var gasLimits = map[string]uint64{
 
 // TransactionExecutor 实现 relay.Executor 接口，执行 BSC 链上的跨链交易
 type TransactionExecutor struct {
-	client  *Client
-	signer  signer.ETHSigner
-	feeCalc relay.FeeCalculator
-	logger  log.Logger
+	client       *Client
+	contract     *eth.BridgeLogicETH
+	contractAddr string
+	contractABI  abi.ABI
+	logger       log.Logger
 
-	nonce    atomic.Uint64
-	gasPrice atomic.Uint64
+	signer     signer.ETHSigner
+	nonce      atomic.Uint64
+	minBalance *big.Int // 最小BSC余额预留
+
+	maxGasPrice *big.Int
+	feeCalc     relay.FeeCalculator
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -44,47 +51,55 @@ type TransactionExecutor struct {
 // NewTransactionExecutor 创建新的 BSC 交易执行器
 func NewTransactionExecutor(
 	client *Client,
+	contractAddr string,
+	contractABI abi.ABI,
 	signer signer.ETHSigner,
+	minBalance *big.Int,
 	feeCalc relay.FeeCalculator,
-	logger log.Logger,
 ) *TransactionExecutor {
 	return &TransactionExecutor{
-		client:  client,
-		signer:  signer,
-		feeCalc: feeCalc,
-		logger:  logger,
+		client:       client,
+		contractAddr: contractAddr,
+		contractABI:  contractABI,
+		signer:       signer,
+		minBalance:   minBalance,
+		feeCalc:      feeCalc,
+		logger:       *log.WithComponent("bsc-client"),
 	}
 }
 
 // Start 启动执行器
 func (e *TransactionExecutor) Start(ctx context.Context) error {
 	e.ctx, e.cancel = context.WithCancel(ctx)
+	contract, err := eth.NewBridgeLogicETH(common.HexToAddress(e.contractAddr), e.client.client)
+	if err != nil {
+		return err
+	}
+	e.contract = contract
 
-	// 检查余额
+	// 检查签名器余额
 	balance, err := e.client.GetBalance(e.signer.EthAddress().Hex())
 	if err != nil {
 		return fmt.Errorf("failed to get balance: %w", err)
 	}
-	e.logger.Info("BSC Executor balance check", map[string]any{
+	if balance.Cmp(e.minBalance) < 0 {
+		return fmt.Errorf("insufficient balance: have %s, need at least %s", balance.String(), e.minBalance.String())
+	}
+	e.logger.Info("Executor BSC balance check", map[string]any{
 		"address": e.signer.EthAddress().Hex(),
 		"balance": balance.String(),
 	})
 
-	// 初始化 nonce
+	// 初始化签名器nonce
 	nonce, err := e.client.GetNonce(e.signer.EthAddress().Hex())
 	if err != nil {
 		return fmt.Errorf("failed to get nonce: %w", err)
 	}
 	e.nonce.Store(nonce)
 
-	// 初始化 gas price
-	gasPrice := e.client.gasPrice.Load()
-	e.gasPrice.Store(gasPrice)
-
 	e.logger.Info("BSC TransactionExecutor started", map[string]any{
-		"address":  e.signer.EthAddress().Hex(),
-		"nonce":    nonce,
-		"gasPrice": gasPrice,
+		"address": e.signer.EthAddress().Hex(),
+		"nonce":   nonce,
 	})
 
 	return nil
@@ -158,15 +173,18 @@ func (e *TransactionExecutor) executeBatchOut(ctx context.Context, msg relay.Bat
 	}
 
 	// 获取当前 nonce 和 gas price
-	currentNonce := e.nonce.Load()
-	currentGasPrice := e.gasPrice.Load()
+	nonce := e.nonce.Load()
+	gasPrice := e.client.GasPrice()
+	if e.maxGasPrice != nil && gasPrice.Cmp(e.maxGasPrice) > 0 {
+		gasPrice = e.maxGasPrice
+	}
 
 	// 构造交易选项
 	opts := &bind.TransactOpts{
 		From:     e.signer.EthAddress(),
-		Nonce:    new(big.Int).SetUint64(currentNonce),
+		Nonce:    new(big.Int).SetUint64(nonce),
 		Value:    big.NewInt(0),
-		GasPrice: new(big.Int).SetUint64(currentGasPrice),
+		GasPrice: gasPrice,
 		GasLimit: gasLimits["BatchOut"],
 		Context:  ctx,
 		Signer: func(address common.Address, tx *types.Transaction) (*types.Transaction, error) {
@@ -179,7 +197,7 @@ func (e *TransactionExecutor) executeBatchOut(ctx context.Context, msg relay.Bat
 	}
 
 	// 调用合约方法
-	tx, err := e.client.contract.SubmitBatch(
+	tx, err := e.contract.SubmitBatch(
 		opts,
 		relays,
 		msg.Powers,
@@ -198,7 +216,7 @@ func (e *TransactionExecutor) executeBatchOut(ctx context.Context, msg relay.Bat
 		e.failedCount.Add(1)
 		e.logger.Error("Failed to submit batch transaction", map[string]any{
 			"error": err,
-			"nonce": currentNonce,
+			"nonce": nonce,
 		})
 		return fmt.Errorf("failed to submit batch transaction: %w", err)
 	}
@@ -209,8 +227,8 @@ func (e *TransactionExecutor) executeBatchOut(ctx context.Context, msg relay.Bat
 
 	e.logger.Info("SubmitBatch transaction sent", map[string]any{
 		"txHash":   tx.Hash().Hex(),
-		"nonce":    currentNonce,
-		"gasPrice": currentGasPrice,
+		"nonce":    nonce,
+		"gasPrice": gasPrice,
 	})
 
 	return nil

@@ -2,24 +2,35 @@ package tron
 
 import (
 	"context"
+	"encoding/hex"
 	"fmt"
 	"math/big"
 	"sync"
 	"sync/atomic"
 
+	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/fbsobreira/gotron-sdk/pkg/address"
+	"github.com/fbsobreira/gotron-sdk/pkg/proto/core"
 
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/relay"
 	"github.com/st-chain/me-bridge/signer"
 )
 
+var feeLimits = map[string]int64{
+	"transfer": 21000,
+	"BatchOut": 60000,
+}
+
 // TransactionExecutor 实现 relay.Executor 接口，执行 Tron 链上的跨链交易
 type TransactionExecutor struct {
-	client  *Client
-	signer  signer.TronSigner
-	feeCalc relay.FeeCalculator
-	logger  log.Logger
+	client       *Client
+	contractAddr string
+	contractABI  abi.ABI
+	signer       signer.TronSigner
+	feeCalc      relay.FeeCalculator
+	logger       log.Logger
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -33,15 +44,19 @@ type TransactionExecutor struct {
 // NewTransactionExecutor 创建新的 Tron 交易执行器
 func NewTransactionExecutor(
 	client *Client,
+	contractAddr string,
+	contractABI abi.ABI,
 	signer signer.TronSigner,
 	feeCalc relay.FeeCalculator,
 	logger log.Logger,
 ) *TransactionExecutor {
 	return &TransactionExecutor{
-		client:  client,
-		signer:  signer,
-		feeCalc: feeCalc,
-		logger:  logger,
+		client:       client,
+		contractAddr: contractAddr,
+		contractABI:  contractABI,
+		signer:       signer,
+		feeCalc:      feeCalc,
+		logger:       logger,
 	}
 }
 
@@ -54,7 +69,7 @@ func (e *TransactionExecutor) Start(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("failed to get balance: %w", err)
 	}
-	e.logger.Info("Tron Executor balance check", map[string]any{
+	e.logger.Info("Executor Tron balance check", map[string]any{
 		"address": e.signer.TronAddress().String(),
 		"balance": balance.String(),
 	})
@@ -113,6 +128,67 @@ func (e *TransactionExecutor) Health() (*relay.ExecutorHealth, error) {
 	}, nil
 }
 
+// CallContract 发送交易调用合约
+func (e *TransactionExecutor) callContract(ctx context.Context, methodName string, args ...interface{}) (string, error) {
+	// 构造交易信息
+	data, err := e.contractABI.Pack(methodName, args...)
+	if err != nil {
+		return "", fmt.Errorf("failed to pack method arguments: %w", err)
+	}
+	contractAddress, err := address.Base58ToAddress(e.contractAddr)
+	if err != nil {
+		return "", fmt.Errorf("invalid contract address: %w", err)
+	}
+	contractCall := &core.TriggerSmartContract{
+		OwnerAddress:    e.signer.TronAddress(),
+		ContractAddress: contractAddress.Bytes(),
+		Data:            data,
+		CallValue:       0,
+	}
+
+	// 模拟执行并评估能量消耗
+	// TODO: 直接构造交易时设置能量限制
+	txExt, err := e.client.client.Client.TriggerContract(ctx, contractCall)
+	if err != nil {
+		return "", fmt.Errorf("failed to trigger contract: %w", err)
+	}
+	if txExt.Result == nil || !txExt.Result.Result {
+		return "", fmt.Errorf("trigger contract failed: %s", string(txExt.Result.GetMessage()))
+	}
+
+	// 设置交易参数
+	if txExt.Transaction.RawData != nil {
+		txExt.Transaction.RawData.FeeLimit = feeLimits["BatchOut"]
+		// 无效：手动设置时间戳，确保交易的唯一性和顺序
+		// txExt.Transaction.RawData.Timestamp = c.getTimeSquence()
+	}
+
+	// 签名交易
+	tx, err := e.signer.SignTronTx(ctx, txExt.Transaction)
+	if err != nil {
+		return "", fmt.Errorf("failed to sign transaction: %w", err)
+	}
+
+	// 广播交易
+	result, err := e.client.client.Broadcast(tx)
+	if err != nil {
+		return "", fmt.Errorf("failed to broadcast transaction: %w", err)
+	}
+
+	if !result.Result {
+		return "", fmt.Errorf("broadcast failed: %s", string(result.Message))
+	}
+
+	// 计算交易 ID
+	txID := hex.EncodeToString(txExt.Txid)
+	e.logger.Info("Transaction sent", map[string]any{
+		"txID":   txID,
+		"method": methodName,
+	})
+
+	return txID, nil
+}
+
 // executeBatchOut 执行批量跨出消息
 func (e *TransactionExecutor) executeBatchOut(ctx context.Context, msg relay.BatchOutMsg) error {
 	e.logger.Debug("Executing batch out message", map[string]any{
@@ -134,8 +210,7 @@ func (e *TransactionExecutor) executeBatchOut(ctx context.Context, msg relay.Bat
 	}
 
 	// 调用合约方法
-	txId, err := e.client.TriggerContract(ctx,
-		e.signer,
+	txId, err := e.callContract(ctx,
 		"SubmitBatch",
 		relays,
 		msg.Powers,

@@ -7,10 +7,12 @@ import (
 	"sync"
 
 	"github.com/ethereum/go-ethereum"
+	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/crypto"
 
+	"github.com/st-chain/me-bridge-contract/abigen/eth"
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/relay"
 )
@@ -29,7 +31,9 @@ var EventTopics = [][]common.Hash{
 // EventListener 实现 relay.Listener 接口，监听 BSC 链上的跨链事件
 type EventListener struct {
 	client          *Client
+	contract        *eth.BridgeLogicETH
 	contractAddress string
+	contractABI     abi.ABI
 	logger          log.Logger
 
 	ctx    context.Context
@@ -54,13 +58,13 @@ func NewEventListener(client *Client, contractAddress string, logger log.Logger)
 func (l *EventListener) Start(ctx context.Context, fromHeight *big.Int, msgChan chan<- relay.Message) error {
 	l.ctx, l.cancel = context.WithCancel(ctx)
 
-	// 1. 先订阅实时事件（避免遗漏区块）
+	// 先订阅实时事件（避免遗漏区块）
 	if err := l.subscribeNewEvents(msgChan); err != nil {
 		return fmt.Errorf("failed to subscribe to new events: %w", err)
 	}
 
-	// 2. 获取历史事件
-	curHeight, err := l.client.GetLatestHeight()
+	// 获取历史事件
+	curHeight, err := l.client.LatestHeight()
 	if err != nil {
 		return fmt.Errorf("failed to get latest height: %w", err)
 	}
@@ -227,7 +231,7 @@ func (l *EventListener) parseSendToMeEvent(log types.Log) (relay.SendInMsg, erro
 		return relay.SendInMsg{}, fmt.Errorf("unexpected event topic %s for SendToMeEvent", log.Topics[0].Hex())
 	}
 
-	event := l.client.contractABI.Events["SendToMeEvent"]
+	event := l.contractABI.Events["SendToMeEvent"]
 	values, err := event.Inputs.NonIndexed().Unpack(log.Data)
 	if err != nil {
 		return relay.SendInMsg{}, fmt.Errorf("failed to unpack SendToMeEvent data: %w", err)
@@ -267,7 +271,7 @@ func (l *EventListener) parseAddBridgeTokenEvent(log types.Log) (relay.AddTokenM
 	}
 
 	tokenContract := common.BytesToAddress(log.Topics[1].Bytes()).Hex()
-	event := l.client.contractABI.Events["AddBridgeTokenEvent"]
+	event := l.contractABI.Events["AddBridgeTokenEvent"]
 	values, err := event.Inputs.NonIndexed().Unpack(log.Data)
 	if err != nil {
 		return relay.AddTokenMsg{}, fmt.Errorf("failed to unpack AddBridgeTokenEvent data: %w", err)
