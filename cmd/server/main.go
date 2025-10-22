@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/st-chain/me-bridge/cmd/bridge/action"
+	"github.com/st-chain/me-bridge/cmd/server/action"
 	"github.com/urfave/cli/v2"
 )
 

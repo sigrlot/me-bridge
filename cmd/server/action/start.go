@@ -1,7 +1,9 @@
 package action
 
 import (
+	"context"
 	"fmt"
+	"math/big"
 	"os"
 
 	"github.com/st-chain/me-bridge/config"
@@ -26,8 +28,8 @@ func StartAction(ctx *cli.Context) error {
 	}
 
 	// Initialize logger with config from file if available
-	if serverConfig.Logger != nil {
-		cfg := serverConfig.Logger
+	if serverConfig.Logger.Level != "" {
+		cfg := &serverConfig.Logger
 		logger, err := log.NewLogger(cfg.Level, cfg.Format, cfg.Output, cfg.Filename)
 		if err != nil {
 			return fmt.Errorf("failed to initialize logger: %w", err)
@@ -39,18 +41,31 @@ func StartAction(ctx *cli.Context) error {
 		"config": configPath,
 	})
 
-	// 创建并启动服务器
+	// 创建服务器
 	srv := config.NewServerWithConfig(serverConfig)
 	log.Info("Starting me-bridge server...", map[string]interface{}{
-		"server": srv,
+		"bridges": len(serverConfig.Relays),
 	})
 
-	if err := srv.Start(); err != nil {
+	// 准备起始高度配置
+	// TODO: 从配置文件或数据库加载每个桥的起始高度
+	heights := make(map[string][2]*big.Int)
+	for _, relayConfig := range serverConfig.Relays {
+		// 默认从区块 0 开始，实际应该从配置文件或状态文件读取
+		heights[relayConfig.Name] = [2]*big.Int{big.NewInt(0), big.NewInt(0)}
+	}
+
+	// 创建 context
+	serverCtx := context.Background()
+
+	// 启动服务器
+	if err := srv.Start(serverCtx, heights); err != nil {
 		return fmt.Errorf("failed to start server: %w", err)
 	}
 	log.Info("me-bridge server started successfully", map[string]interface{}{
-		"server": srv,
+		"bridges": len(serverConfig.Relays),
 	})
 
-	return nil
+	// TODO: 添加优雅停机逻辑
+	select {}
 }
