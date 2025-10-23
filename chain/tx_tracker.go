@@ -38,15 +38,14 @@ type TxTracker struct {
 }
 
 // NewTxTracker 创建新的交易跟踪器
-func NewTxTracker(client Client, maxWaitingTime time.Duration, errCh chan error) *TxTracker {
+func NewTxTracker(client Client, maxWaitingTime time.Duration) *TxTracker {
 	return &TxTracker{
-		client: client,
-		errCh:  errCh,
-
+		client:         client,
 		maxWaitingTime: maxWaitingTime,
-		resultCh:       make(chan struct{}, 1),
-		stopCh:         make(chan struct{}),
-		logger:         log.WithComponent("tx-tracker"),
+
+		resultCh: make(chan struct{}, 1),
+		stopCh:   make(chan struct{}),
+		logger:   log.WithComponent("tx-tracker"),
 	}
 }
 
@@ -63,7 +62,7 @@ func (t *TxTracker) Track(txHash, addres string, nonce uint64) {
 }
 
 // Start 启动交易跟踪器
-func (t *TxTracker) Start() {
+func (t *TxTracker) Start(errCh chan error) {
 	t.wg.Add(1)
 	go t.monitorLoop()
 

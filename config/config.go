@@ -44,7 +44,8 @@ type EndpointConfig struct {
 	ConfirmBlocks  int32               `yaml:"confirm_blocks" json:"confirm_blocks"`     // 确认块数
 	MaxWaitingTime int64               `yaml:"max_waiting_time" json:"max_waiting_time"` // 交易最大等待时间（毫秒）
 	Signer         SignerConfig        `yaml:"signer" json:"signer"`                     // 签名配置
-	MinBalance     string              `yaml:"min_balance" json:"min_balance"`           // 最小余额预留，支持单位如 "0.1 BNB"
+	MinBalance     string              `yaml:"min_balance" json:"min_balance"`           // 最小余额预留，单位为链上最小单位
+	MaxGasPrice    string              `yaml:"max_gas_price" json:"max_gas_price"`       // 最大 Gas 价格，单位为链上最小单位
 	FeeCalculator  FeeCalculatorConfig `yaml:"fee_calculator" json:"fee_calculator"`     // 费用计算器类型
 }
 

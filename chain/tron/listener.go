@@ -29,6 +29,7 @@ type EventListener struct {
 	client       *Client
 	contractAddr string
 	contractABI  abi.ABI
+	errCh        chan error
 	logger       log.Logger
 
 	ctx    context.Context
@@ -40,17 +41,25 @@ type EventListener struct {
 }
 
 // NewEventListener 创建新的 Tron 事件监听器
-func NewEventListener(client *Client, contractAddress string, logger log.Logger) *EventListener {
+func NewEventListener(client *Client, contractAddress string) *EventListener {
 	return &EventListener{
 		client:       client,
 		contractAddr: contractAddress,
-		logger:       logger,
+		logger:       *log.WithComponent("tron-listener"),
 		pollInterval: 3 * time.Second, // 波场出块时间约3秒
 	}
 }
 
-// Start 开始监听事件
-func (l *EventListener) Start(ctx context.Context, fromHeight *big.Int, msgChan chan<- relay.Message) error {
+// Start 准备监听
+func (l *EventListener) Start(errCh chan error) error {
+	l.ctx, l.cancel = context.WithCancel(context.Background())
+	l.errCh = errCh
+
+	return nil
+}
+
+// Subscribe 开始监听事件
+func (l *EventListener) Subscribe(ctx context.Context, fromHeight *big.Int, msgChan chan<- relay.Message) error {
 	l.ctx, l.cancel = context.WithCancel(ctx)
 	l.currentHeight.Store(fromHeight.Int64())
 
@@ -109,7 +118,7 @@ func (l *EventListener) pollLoop(msgChan chan<- relay.Message) {
 					"height": height,
 					"error":  err,
 				})
-				// 继续下一个周期，不增加高度
+				l.errCh <- fmt.Errorf("tron listener: failed to process block %d: %w", height, err)
 				continue
 			}
 

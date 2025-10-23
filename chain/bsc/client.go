@@ -218,12 +218,3 @@ func (c *Client) CheckTransaction(ctx context.Context, trackedTx *chain.TrackedT
 
 	return nil
 }
-
-func NewChainFactory(client chain.Client, config any) (EventListener, TransactionExecutor, error) {
-	cfg, ok := config.(ChainConfig)
-
-
-	EventListener := NewEventListener(client, contractAddress string, logger log.Logger)
-
-	return NewEventListener(client), NewTransactionExecutor(client), nil
-}

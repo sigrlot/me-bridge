@@ -33,7 +33,8 @@ type TransactionExecutor struct {
 	contract     *eth.BridgeLogicETH
 	contractAddr string
 	contractABI  abi.ABI
-	logger       log.Logger
+	errCh        chan error
+	logger       *log.Logger
 
 	signer     signer.ETHSigner
 	nonce      atomic.Uint64
@@ -70,13 +71,15 @@ func NewTransactionExecutor(
 		maxGasPrice:  maxGasPrice,
 		feeCalc:      feeCalc,
 		txTracker:    txTracker,
-		logger:       *log.WithComponent("bsc-client"),
+		logger:       log.WithComponent("bsc-executor"),
 	}
 }
 
 // Start 启动执行器
-func (e *TransactionExecutor) Start(ctx context.Context) error {
-	e.ctx, e.cancel = context.WithCancel(ctx)
+func (e *TransactionExecutor) Start(errCh chan error) error {
+	e.ctx, e.cancel = context.WithCancel(context.Background())
+	e.errCh = errCh
+
 	contract, err := eth.NewBridgeLogicETH(common.HexToAddress(e.contractAddr), e.client.client)
 	if err != nil {
 		return err
@@ -104,7 +107,7 @@ func (e *TransactionExecutor) Start(ctx context.Context) error {
 	e.nonce.Store(nonce)
 
 	// 启动交易跟踪器
-	e.txTracker.Start()
+	e.txTracker.Start(errCh)
 
 	e.logger.Info("BSC TransactionExecutor started", map[string]any{
 		"address": e.signer.EthAddress().Hex(),

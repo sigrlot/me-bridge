@@ -34,7 +34,8 @@ type EventListener struct {
 	contract        *eth.BridgeLogicETH
 	contractAddress string
 	contractABI     abi.ABI
-	logger          log.Logger
+	errCh           chan error
+	logger          *log.Logger
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -45,17 +46,25 @@ type EventListener struct {
 }
 
 // NewEventListener 创建新的 BSC 事件监听器
-func NewEventListener(client *Client, contractAddress string, logger log.Logger) *EventListener {
+func NewEventListener(client *Client, contractAddress string) *EventListener {
 	return &EventListener{
 		client:          client,
 		contractAddress: contractAddress,
-		logger:          logger,
+		logger:          log.WithComponent("bsc-listener"),
 		currentHeight:   big.NewInt(0),
 	}
 }
 
-// Start 开始监听事件
-func (l *EventListener) Start(ctx context.Context, fromHeight *big.Int, msgChan chan<- relay.Message) error {
+// Start 准备监听
+func (l *EventListener) Start(errCh chan error) error {
+	l.ctx, l.cancel = context.WithCancel(context.Background())
+	l.errCh = errCh
+
+	return nil
+}
+
+// Subscribe 开始监听事件
+func (l *EventListener) Subscribe(ctx context.Context, fromHeight *big.Int, msgChan chan<- relay.Message) error {
 	l.ctx, l.cancel = context.WithCancel(ctx)
 
 	// 先订阅实时事件（避免遗漏区块）
@@ -147,6 +156,8 @@ func (l *EventListener) subscribeNewEvents(msgChan chan<- relay.Message) error {
 						"log":   rawLog,
 						"error": err,
 					})
+					l.errCh <- fmt.Errorf("failed to parse relay log: %w", err)
+
 					continue
 				}
 

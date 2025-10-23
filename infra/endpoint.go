@@ -6,22 +6,22 @@ import (
 	"github.com/st-chain/me-bridge/relay"
 )
 
-type ChainFactory func(client chain.Client, config config.EndpointConfig) (relay.Listener, relay.Executor, error)
+type ChainBuilder func(client chain.Client, conf config.EndpointConfig) (relay.Listener, relay.Executor, error)
 
 type Endpoint struct {
 	cluster cluster
 	config  config.EndpointConfig
-	factory ChainFactory
+	builder ChainBuilder
 }
 
-func NewEndpoint(cluster cluster, config config.EndpointConfig, factory ChainFactory) *Endpoint {
+func NewEndpoint(clus cluster, conf config.EndpointConfig, builder ChainBuilder) *Endpoint {
 	return &Endpoint{
-		cluster: cluster,
-		config:  config,
-		factory: factory,
+		cluster: clus,
+		config:  conf,
+		builder: builder,
 	}
 }
 
 func (e *Endpoint) Best() (relay.Listener, relay.Executor, error) {
-	return e.factory(e.cluster.RandomBest(), e.config)
+	return e.builder(e.cluster.RandomBest(), e.config)
 }

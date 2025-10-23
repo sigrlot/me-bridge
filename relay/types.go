@@ -14,7 +14,7 @@ type Endpoint interface {
 // Listener 负责监听源链上的跨链事件
 type Listener interface {
 	// Start 初始化监听器
-	Start() error
+	Start(errCh chan error) error
 
 	// Subscribe 从指定高度开始监听，并将消息输出到消息通道
 	Subscribe(ctx context.Context, fromHeight *big.Int, msgChan chan<- Message) error
@@ -37,7 +37,7 @@ type ListenerHealth struct {
 // Executor 负责在目标链上执行跨链交易
 type Executor interface {
 	// Start 初始化执行器（例如初始化 nonce、gas price）
-	Start() error
+	Start(errCh chan error) error
 
 	// Execute 执行单个跨链消息
 	Execute(ctx context.Context, msg Message) error

@@ -10,10 +10,10 @@ import (
 	"github.com/st-chain/me-bridge/config"
 )
 
-func NewClientWithConfig(network config.NetworkConfig, client config.ClientConfig) (chain.Client, error) {
+func ClientFactor(network config.NetworkConfig, client config.ClientConfig) (chain.Client, error) {
 	switch network.Name {
 	case "bsc":
-		return NewBSCClientWithConfig(network, client)
+		return NewBscClientWithConfig(network, client)
 	case "tron":
 		return NewTronClientWithConfig(network, client)
 	// case "meta":
@@ -23,7 +23,7 @@ func NewClientWithConfig(network config.NetworkConfig, client config.ClientConfi
 	}
 }
 
-func NewBSCClientWithConfig(network config.NetworkConfig, client config.ClientConfig) (*bsc.Client, error) {
+func NewBscClientWithConfig(network config.NetworkConfig, client config.ClientConfig) (*bsc.Client, error) {
 	chainId, ok := new(big.Int).SetString(network.ChainID, 10)
 	if !ok {
 		return nil, fmt.Errorf("invalid chain ID: %s", network.ChainID)

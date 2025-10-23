@@ -24,6 +24,8 @@ var feeLimits = map[string]int64{
 	"BatchOut": 60000,
 }
 
+var contractABI abi.ABI
+
 // TransactionExecutor 实现 relay.Executor 接口，执行 Tron 链上的跨链交易
 type TransactionExecutor struct {
 	client       *Client
@@ -31,7 +33,8 @@ type TransactionExecutor struct {
 	contractABI  abi.ABI
 	signer       signer.TronSigner
 	feeCalc      relay.FeeCalculator
-	logger       log.Logger
+	errCh        chan error
+	logger       *log.Logger
 
 	txTracker *chain.TxTracker // 交易跟踪器
 
@@ -48,26 +51,24 @@ type TransactionExecutor struct {
 func NewTransactionExecutor(
 	client *Client,
 	contractAddr string,
-	contractABI abi.ABI,
 	signer signer.TronSigner,
 	feeCalc relay.FeeCalculator,
 	txTracker *chain.TxTracker,
-	logger log.Logger,
 ) *TransactionExecutor {
 	return &TransactionExecutor{
 		client:       client,
 		contractAddr: contractAddr,
-		contractABI:  contractABI,
 		signer:       signer,
 		feeCalc:      feeCalc,
 		txTracker:    txTracker,
-		logger:       logger,
+		logger:       log.WithComponent("tron-executor"),
 	}
 }
 
 // Start 启动执行器
-func (e *TransactionExecutor) Start(ctx context.Context) error {
-	e.ctx, e.cancel = context.WithCancel(ctx)
+func (e *TransactionExecutor) Start(errCh chan error) error {
+	e.ctx, e.cancel = context.WithCancel(context.Background())
+	e.errCh = errCh
 
 	// 检查账户余额
 	balance, err := e.client.GetBalance(e.signer.TronAddress())
@@ -80,7 +81,7 @@ func (e *TransactionExecutor) Start(ctx context.Context) error {
 	})
 
 	// 启动交易跟踪器
-	e.txTracker.Start()
+	e.txTracker.Start(errCh)
 
 	e.logger.Info("Tron TransactionExecutor started", map[string]any{
 		"address": e.signer.TronAddress().String(),
