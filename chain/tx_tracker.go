@@ -38,12 +38,12 @@ type TxTracker struct {
 }
 
 // NewTxTracker 创建新的交易跟踪器
-func NewTxTracker(client Client, maxTrackTime time.Duration, errCh chan error) *TxTracker {
+func NewTxTracker(client Client, maxWaitingTime time.Duration, errCh chan error) *TxTracker {
 	return &TxTracker{
 		client: client,
 		errCh:  errCh,
 
-		maxWaitingTime: maxTrackTime,
+		maxWaitingTime: maxWaitingTime,
 		resultCh:       make(chan struct{}, 1),
 		stopCh:         make(chan struct{}),
 		logger:         log.WithComponent("tx-tracker"),

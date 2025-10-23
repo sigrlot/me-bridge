@@ -25,6 +25,8 @@ var gasLimits = map[string]uint64{
 	"BatchOut": 60000,
 }
 
+var contractABI abi.ABI
+
 // TransactionExecutor 实现 relay.Executor 接口，执行 BSC 链上的跨链交易
 type TransactionExecutor struct {
 	client       *Client
@@ -54,7 +56,6 @@ type TransactionExecutor struct {
 func NewTransactionExecutor(
 	client *Client,
 	contractAddr string,
-	contractABI abi.ABI,
 	signer signer.ETHSigner,
 	minBalance *big.Int,
 	maxGasPrice *big.Int,
@@ -64,7 +65,6 @@ func NewTransactionExecutor(
 	return &TransactionExecutor{
 		client:       client,
 		contractAddr: contractAddr,
-		contractABI:  contractABI,
 		signer:       signer,
 		minBalance:   minBalance,
 		maxGasPrice:  maxGasPrice,

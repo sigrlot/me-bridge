@@ -59,6 +59,10 @@ func NewClient(
 	}
 }
 
+func (c *Client) String() string {
+	return "tron"
+}
+
 // Connect 创建连接并初始化客户端
 func (c *Client) Connect() error {
 	cli := client.NewGrpcClient(c.rpcURI)

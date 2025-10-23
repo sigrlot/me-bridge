@@ -62,6 +62,10 @@ func NewClient(
 	}
 }
 
+func (c *Client) String() string {
+	return "bsc"
+}
+
 // Connect 创建连接并初始化客户端
 func (c *Client) Connect() error {
 	client, err := ethclient.Dial(c.rpcURI)
@@ -213,4 +217,13 @@ func (c *Client) CheckTransaction(ctx context.Context, trackedTx *chain.TrackedT
 	}
 
 	return nil
+}
+
+func NewChainFactory(client chain.Client, config any) (EventListener, TransactionExecutor, error) {
+	cfg, ok := config.(ChainConfig)
+
+
+	EventListener := NewEventListener(client, contractAddress string, logger log.Logger)
+
+	return NewEventListener(client), NewTransactionExecutor(client), nil
 }

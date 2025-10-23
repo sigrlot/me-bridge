@@ -1,4 +1,4 @@
-package chain
+package infra
 
 import (
 	"context"
@@ -7,20 +7,21 @@ import (
 	"sync"
 	"time"
 
+	"github.com/st-chain/me-bridge/chain"
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/types"
 )
 
 type cluster interface {
-	Current() Client
+	RandomBest() chain.Client
 }
 
 // Cluster 管理一组区块链客户端，并提供最佳的当前客户端
 type Cluster struct {
 	mu    sync.RWMutex
-	bests []Client
+	bests []chain.Client
 
-	clients         []Client
+	clients         []chain.Client
 	monitorInterval time.Duration
 	stopCh          chan struct{}
 
@@ -29,7 +30,7 @@ type Cluster struct {
 }
 
 // NewCluster 使用给定的客户端和监控间隔创建新的集群
-func NewCluster(clients []Client, monitorInterval time.Duration) *Cluster {
+func NewCluster(clients []chain.Client, monitorInterval time.Duration) *Cluster {
 	c := &Cluster{
 		clients:         clients,
 		monitorInterval: monitorInterval,
@@ -42,7 +43,7 @@ func NewCluster(clients []Client, monitorInterval time.Duration) *Cluster {
 }
 
 // RandomBest 返回随机最佳客户端
-func (c *Cluster) RandomBest() Client {
+func (c *Cluster) RandomBest() chain.Client {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
@@ -55,18 +56,18 @@ func (c *Cluster) RandomBest() Client {
 }
 
 // Clients 返回当前客户端列表的副本
-func (c *Cluster) Clients() []Client {
+func (c *Cluster) Clients() []chain.Client {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	out := make([]Client, len(c.clients))
+	out := make([]chain.Client, len(c.clients))
 	copy(out, c.clients)
 	return out
 }
 
 // SetClients 替换客户端集合并重新计算最佳当前客户端
-func (c *Cluster) SetClients(clients []Client) {
+func (c *Cluster) SetClients(clients []chain.Client) {
 	c.mu.Lock()
-	c.clients = append([]Client(nil), clients...)
+	c.clients = append([]chain.Client(nil), clients...)
 	c.mu.Unlock()
 	c.RecomputeBest()
 }
@@ -110,7 +111,7 @@ func (c *Cluster) monitorLoop() {
 // recomputeBest 选择具有最高块高的客户端
 func (c *Cluster) recomputeBest() {
 	c.mu.RLock()
-	clients := append([]Client(nil), c.clients...)
+	clients := append([]chain.Client(nil), c.clients...)
 	c.mu.RUnlock()
 
 	if len(clients) == 0 {
@@ -118,16 +119,23 @@ func (c *Cluster) recomputeBest() {
 	}
 
 	var (
-		bests      []Client
+		bests      []chain.Client
 		bestHeight = big.NewInt(0)
 	)
 
 	for _, client := range clients {
-		height := client.LatestHeight()
+		height, err := client.LatestHeight()
+		if err != nil {
+			c.logger.Warn("failed to get latest height from client", map[string]any{
+				"error":  err.Error(),
+				"client": client.String(),
+			})
+			continue
+		}
 		if height.Cmp(bestHeight) > 0 {
 			// 块高更高，重置最佳列表
 			bestHeight = height
-			bests = []Client{client}
+			bests = []chain.Client{client}
 		} else if height.Cmp(bestHeight) == 0 {
 			// 块高相同，添加到最佳列表
 			bests = append(bests, client)
@@ -136,7 +144,7 @@ func (c *Cluster) recomputeBest() {
 
 	if len(bests) == 0 {
 		// 没有找到有效的客户端
-		c.logger.Warn("no healthy Client in cluster", nil)
+		c.logger.Warn("no healthy chain.Client in cluster", nil)
 		return
 	}
 
