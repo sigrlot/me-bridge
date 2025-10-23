@@ -9,26 +9,24 @@ type APIConfig struct {
 
 // SignerConfig 定义签名器配置
 type SignerConfig struct {
-	Type   string `yaml:"type" json:"type"`     // 签名器类型，如 "local", "aws_kms"
+	Type   string `yaml:"type" json:"type"`     // 签名器类型，支持："ipcServer"
 	Config any    `yaml:"config" json:"config"` // 具体签名器配置
 }
 
-// KMSSignerConfig 定义 KMS 签名器配置
-type KMSSignerConfig struct {
-	Type   string `yaml:"type" json:"type"`     // KMS 类型，如 "aws kms"
-	Region string `yaml:"region" json:"region"` // AWS 区域
-	KeyID  string `yaml:"key_id" json:"key_id"` // KMS 密钥 ID
+type FeeCalculatorConfig struct {
+	Type   string `yaml:"type" json:"type"`     // 费用计算器类型，支持："fixed"
+	Config any    `yaml:"config" json:"config"` // 具体费用计算器配置
 }
 
 // NetworkConfig 定义区块链配置
 type NetworkConfig struct {
 	Name          string         `yaml:"network" json:"network"`               // 网络名称，如 "ethereum", "bsc", "tron"
 	ChainID       string         `yaml:"chain_id" json:"chain_id"`             // 链 ID
-	MaxConns      int32          `yaml:"max_conns" json:"max_conns"`           // 最大连接数
+	MaxConns      int32          `yaml:"max_conns" json:"max_conns"`           // 最大连接数  // TODO: 未使用
 	Timeout       int64          `yaml:"timeout" json:"timeout"`               // 连接超时时间（毫秒）
-	MaxRetries    int32          `yaml:"max_retries" json:"max_retries"`       // 最大重试次数
-	RetryInterval int64          `yaml:"retry_interval" json:"retry_interval"` // 重试间隔（毫秒）
-	ClientConfigs []ClientConfig `yaml:"target_configs" json:"target_configs"` // 目标节点配置列表
+	MaxRetries    int32          `yaml:"max_retries" json:"max_retries"`       // 最大重试次数  // TODO: 未使用
+	RetryInterval int64          `yaml:"retry_interval" json:"retry_interval"` // 重试间隔（毫秒）  // TODO: 未使用
+	Clients       []ClientConfig `yaml:"clients" json:"clients"`               // 目标节点配置列表，会根据该配置生成节点集群
 }
 
 // ClientConfig 定义目标节点配置
@@ -41,10 +39,13 @@ type ClientConfig struct {
 
 // EndpointConfig 定义跨链桥端点配置
 type EndpointConfig struct {
-	Network         string       `yaml:"network" json:"network"`                   // 网络名称
-	ConfirmBlocks   int32        `yaml:"confirm_blocks" json:"confirm_blocks"`     // 确认块数
-	ContractAddress string       `yaml:"contract_address" json:"contract_address"` // 合约地址
-	Signer          SignerConfig `yaml:"signer" json:"signer"`                     // 签名配置
+	Network        string              `yaml:"network" json:"network"`                   // 网络名称
+	ContractAddr   string              `yaml:"contract_address" json:"contract_address"` // 合约地址
+	ConfirmBlocks  int32               `yaml:"confirm_blocks" json:"confirm_blocks"`     // 确认块数
+	MaxWaitingTime int64               `yaml:"max_waiting_time" json:"max_waiting_time"` // 交易最大等待时间（毫秒）
+	Signer         SignerConfig        `yaml:"signer" json:"signer"`                     // 签名配置
+	MinBalance     string              `yaml:"min_balance" json:"min_balance"`           // 最小余额预留，支持单位如 "0.1 BNB"
+	FeeCalculator  FeeCalculatorConfig `yaml:"fee_calculator" json:"fee_calculator"`     // 费用计算器类型
 }
 
 // RelayConfig 定义跨链桥配置
@@ -83,8 +84,8 @@ type LogConfig struct {
 // ServerConfig 定义服务器总配置
 type ServerConfig struct {
 	API      APIConfig       `yaml:"api" json:"api"`           // API 服务器配置
-	Networks []NetworkConfig `yaml:"chains" json:"chains"`     // 区块链配置列表
-	Relays   []RelayConfig   `yaml:"bridges" json:"bridges"`   // 中继器配置列表
+	Networks []NetworkConfig `yaml:"networks" json:"networks"` // 区块链配置列表
+	Relays   []RelayConfig   `yaml:"relays" json:"relays"`     // 中继器配置列表
 	Postgres PostgresConfig  `yaml:"postgres" json:"postgres"` // PostgreSQL 配置
 	Logger   LogConfig       `yaml:"logger" json:"logger"`     // 日志配置
 	Trace    TraceConfig     `yaml:"trace" json:"trace"`       // 链路追踪配置
