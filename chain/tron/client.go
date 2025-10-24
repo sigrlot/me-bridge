@@ -151,12 +151,29 @@ func (c *Client) WaitTransactionInfo(ctx context.Context, txHash string) (*core.
 func (c *Client) CheckTransaction(ctx context.Context, trackedTx *chain.TrackedTx) error {
 	txInfo, err := c.WaitTransactionInfo(ctx, trackedTx.Hash)
 	if err != nil {
+		// 交易未找到或查询失败
+		trackedTx.Success = false
+		trackedTx.Error = fmt.Errorf("failed to get transaction info: %w", err)
 		return err
 	}
 
-	if txInfo.Receipt != nil && txInfo.Receipt.Result != core.Transaction_Result_SUCCESS {
-		trackedTx.Error = fmt.Errorf("transaction %s failed", trackedTx.Hash)
+	// 检查交易回执
+	if txInfo.Receipt == nil {
+		trackedTx.Success = false
+		trackedTx.Error = fmt.Errorf("transaction receipt is nil")
+		return trackedTx.Error
 	}
 
-	return nil
+	// Result == SUCCESS 表示成功
+	if txInfo.Receipt.Result == core.Transaction_Result_SUCCESS {
+		trackedTx.Success = true
+		trackedTx.Error = nil
+		return nil
+	}
+
+	// 交易失败
+	trackedTx.Success = false
+	trackedTx.Error = fmt.Errorf("transaction %s failed with result: %s",
+		trackedTx.Hash, txInfo.Receipt.Result.String())
+	return trackedTx.Error
 }
