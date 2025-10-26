@@ -9,6 +9,28 @@ import (
 	"github.com/st-chain/me-bridge/log"
 )
 
+type TxChecker interface {
+	// CheckTransaction 检查交易状态
+	CheckTransaction(ctx context.Context, trackedTx *TrackedTx) (err error)
+}
+
+// TxTracker 交易跟踪器
+type TxTracker struct {
+	mu        sync.RWMutex
+	trackedTx TrackedTx // 当前跟踪的交易
+
+	txChecker TxChecker
+	errCh     chan error
+
+	maxWaitingTime time.Duration // 最大交易结果等待时间
+	// stuckTimeout time.Duration // 交易卡住判定时间
+
+	resultCh chan struct{}
+	stopCh   chan struct{}
+	wg       sync.WaitGroup
+	logger   *log.Logger
+}
+
 // TrackedTx 被跟踪的交易
 type TrackedTx struct {
 	Hash    string
@@ -20,27 +42,10 @@ type TrackedTx struct {
 	// SubmitAt time.Time  // 提交时间,在交易重新提交时更新
 }
 
-// TxTracker 交易跟踪器
-type TxTracker struct {
-	mu        sync.RWMutex
-	trackedTx TrackedTx // 当前跟踪的交易
-
-	client Client
-	errCh  chan error
-
-	maxWaitingTime time.Duration // 最大交易结果等待时间
-	// stuckTimeout time.Duration // 交易卡住判定时间
-
-	resultCh chan struct{}
-	stopCh   chan struct{}
-	wg       sync.WaitGroup
-	logger   *log.Logger
-}
-
 // NewTxTracker 创建新的交易跟踪器
-func NewTxTracker(client Client, maxWaitingTime time.Duration) *TxTracker {
+func NewTxTracker(checker TxChecker, maxWaitingTime time.Duration) *TxTracker {
 	return &TxTracker{
-		client:         client,
+		txChecker:      checker,
 		maxWaitingTime: maxWaitingTime,
 
 		resultCh: make(chan struct{}, 1),
@@ -98,13 +103,13 @@ func (t *TxTracker) monitorLoop() {
 	}
 }
 
-// checkTransaction 检查交易状态,并将结果发送到相应的通道
+// checkTransaction 检查交易状态,并将结果发送到相应的通道client
 func (t *TxTracker) checkTransaction(ctx context.Context) {
 	t.mu.RLock()
 	tx := t.trackedTx
 	t.mu.RUnlock()
 
-	err := t.client.CheckTransaction(ctx, &tx)
+	err := t.txChecker.CheckTransaction(ctx, &tx)
 	if err != nil {
 		t.errCh <- err
 	}

@@ -62,7 +62,7 @@ func NewClient(
 	}
 }
 
-func (c *Client) String() string {
+func (c *Client) Name() string {
 	return "bsc"
 }
 

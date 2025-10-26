@@ -6,17 +6,17 @@ import (
 	"github.com/st-chain/me-bridge/relay"
 )
 
-func NewRelayWithConfig(conf config.RelayConfig, clusters map[string]*infra.Cluster) (*relay.Relay, error) {
-	source, err := NewEndpointWithConfig(conf.Source, clusters[conf.Source.Network])
+// NewRelayWithConfig 使用配置创建跨链桥
+func NewRelayWithConfig(clusters map[string]*infra.Cluster, conf config.RelayConfig) (*relay.Relay, error) {
+	source, err := NewEndpointWithConfig(clusters[conf.Source.Network], conf.Source)
 	if err != nil {
 		return nil, err
 	}
 
-	target, err := NewEndpointWithConfig(conf.Target, clusters[conf.Target.Network])
+	target, err := NewEndpointWithConfig(clusters[conf.Target.Network], conf.Target)
 	if err != nil {
 		return nil, err
 	}
 
-	// TODO: 添加名称
-	return relay.NewRelay("", source, target), nil
+	return relay.NewRelay(conf.Name, source, target), nil
 }

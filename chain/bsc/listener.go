@@ -55,8 +55,8 @@ func NewEventListener(client *Client, contractAddress string) *EventListener {
 	}
 }
 
-// Start 准备监听
-func (l *EventListener) Start(errCh chan error) error {
+// Init 初始化监听器
+func (l *EventListener) Init(errCh chan error) error {
 	l.ctx, l.cancel = context.WithCancel(context.Background())
 	l.errCh = errCh
 
@@ -103,15 +103,13 @@ func (l *EventListener) Stop() error {
 	return nil
 }
 
-// Health 返回监听器健康状态
-func (l *EventListener) Health() (*relay.ListenerHealth, error) {
+// Status 返回监听器状态
+func (l *EventListener) Status() (*relay.ListenerStatus, error) {
 	height := l.getCurrentHeight()
 
-	return &relay.ListenerHealth{
-		ChainID:       l.client.chainID,
-		CurrentHeight: height,
-		IsHealthy:     true,
-		Error:         nil,
+	return &relay.ListenerStatus{
+		IsRunning: true,
+		Error:     nil,
 	}, nil
 }
 

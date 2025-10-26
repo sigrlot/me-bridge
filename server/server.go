@@ -17,7 +17,7 @@ type Server struct {
 
 // ServerHealth 服务健康状态
 type ServerHealth struct {
-	relays    map[string]*relay.RelayHealth
+	relays    map[string]*relay.RelayStatus
 	IsHealthy bool
 	Error     error
 }
@@ -32,7 +32,7 @@ func NewServer(relays map[string]*relay.Relay) *Server {
 // Health 返回所有中继器的健康状态
 func (s *Server) Health() (*ServerHealth, error) {
 	health := &ServerHealth{
-		relays:    make(map[string]*relay.RelayHealth),
+		relays:    make(map[string]*relay.RelayStatus),
 		IsHealthy: true,
 	}
 
@@ -49,7 +49,7 @@ func (s *Server) Health() (*ServerHealth, error) {
 		}
 
 		health.relays[name] = bridgeHealth
-		if !bridgeHealth.IsHealthy {
+		if !bridgeHealth.IsRunning {
 			health.IsHealthy = false
 		}
 	}

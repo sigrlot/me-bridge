@@ -4,7 +4,13 @@ import "math/big"
 
 // Message 通用消息接口
 type Message interface {
+	// GetNonce 返回消息的 nonce（用于排序）
 	GetNonce() *big.Int
+
+	// ValidateNonce 验证消息的 nonce 是否符合预期
+	// expectedNonce: 期望的下一个 nonce
+	// 返回: true 表示可以处理此消息，false 表示需要等待
+	ValidateNonce(expectedNonce *big.Int) bool
 }
 
 // AddTokenMsg 代表从源端接收到的添加代币消息
@@ -20,6 +26,10 @@ func (m AddTokenMsg) GetNonce() *big.Int {
 	return m.EventNonce
 }
 
+func (m AddTokenMsg) ValidateNonce(expectedNonce *big.Int) bool {
+	return m.EventNonce.Cmp(expectedNonce) == 0
+}
+
 // SendInMsg 代表从源端接收到的跨入消息
 type SendInMsg struct {
 	TokenContract string   `json:"token"`
@@ -31,6 +41,10 @@ type SendInMsg struct {
 
 func (m SendInMsg) GetNonce() *big.Int {
 	return m.EventNonce
+}
+
+func (m SendInMsg) ValidateNonce(expectedNonce *big.Int) bool {
+	return m.EventNonce.Cmp(expectedNonce) == 0
 }
 
 // PerOutMsg 代表从目标端发送的跨出消息
@@ -46,10 +60,12 @@ func (m PerOutMsg) GetNonce() *big.Int {
 	return m.EventNonce
 }
 
+func (m PerOutMsg) ValidateNonce(expectedNonce *big.Int) bool {
+	return m.EventNonce.Cmp(expectedNonce) == 0
+}
+
 // BatchOutMsg 代表从目标端发送的预签名批量消息
 type BatchOutMsg struct {
-	// Nonces uint64 `json:"nonces"`
-	// Data   []byte `json:"data"`
 	Relayers       []string    `json:"relayers"`
 	Powers         []*big.Int  `json:"powers"`
 	V              []uint8     `json:"v"`
@@ -65,5 +81,22 @@ type BatchOutMsg struct {
 }
 
 func (m BatchOutMsg) GetNonce() *big.Int {
-	return m.CompositeNonce[1]
+	// 使用 CompositeNonce[1] 作为消息 nonce
+	if len(m.CompositeNonce) > 1 && m.CompositeNonce[1] != nil {
+		return m.CompositeNonce[1]
+	}
+	return big.NewInt(0)
+}
+
+func (m BatchOutMsg) ValidateNonce(expectedNonce *big.Int) bool {
+	// BatchOutMsg 使用 CompositeNonce[1]
+	nonce := m.GetNonce()
+
+	// Endpoint 会负责管理 Listener 和 Executor 的生命周期
+	// Relay 只需要清理自己的资源
+	if nonce.Cmp(big.NewInt(0)) == 0 {
+		// 如果 nonce 为 0，可能是未设置，允许通过
+		return true
+	}
+	return nonce.Cmp(expectedNonce) == 0
 }

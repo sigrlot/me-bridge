@@ -104,13 +104,13 @@ func (l *EventListener) Stop() error {
 }
 
 // Health 返回监听器健康状态
-func (l *EventListener) Health() (*relay.ListenerHealth, error) {
+func (l *EventListener) Health() (*relay.ListenerStatus, error) {
 	height := l.getCurrentHeight()
 
-	return &relay.ListenerHealth{
+	return &relay.ListenerStatus{
 		ChainID:       l.client.chainID,
 		CurrentHeight: height,
-		IsHealthy:     true,
+		IsRunning:     true,
 		Error:         nil,
 	}, nil
 }

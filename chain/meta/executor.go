@@ -132,25 +132,25 @@ func (e *TransactionExecutor) Stop() error {
 }
 
 // Health 返回执行器健康状态
-func (e *TransactionExecutor) Health() (*relay.ExecutorHealth, error) {
+func (e *TransactionExecutor) Health() (*relay.ExecutorStatus, error) {
 	// 获取账户余额
 	balance, err := e.client.GetBalance(e.signer.CosmosAddress().String())
 	if err != nil {
-		return &relay.ExecutorHealth{
-			ChainID:      e.client.chainID,
-			CurrentNonce: e.nonce.Load(),
-			Balance:      big.NewInt(0),
-			IsHealthy:    false,
-			Error:        err,
+		return &relay.ExecutorStatus{
+			ChainID:   e.client.chainID,
+			Nonce:     e.nonce.Load(),
+			Balance:   big.NewInt(0),
+			IsRunning: false,
+			Error:     err,
 		}, err
 	}
 
-	return &relay.ExecutorHealth{
-		ChainID:      e.client.chainID,
-		CurrentNonce: e.nonce.Load(),
-		Balance:      balance,
-		IsHealthy:    true,
-		Error:        nil,
+	return &relay.ExecutorStatus{
+		ChainID:   e.client.chainID,
+		Nonce:     e.nonce.Load(),
+		Balance:   balance,
+		IsRunning: true,
+		Error:     nil,
 	}, nil
 }
 

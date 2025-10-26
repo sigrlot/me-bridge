@@ -65,8 +65,8 @@ func NewTransactionExecutor(
 	}
 }
 
-// Start 启动执行器
-func (e *TransactionExecutor) Start(errCh chan error) error {
+// Init 初始化执行器
+func (e *TransactionExecutor) Init(errCh chan error) error {
 	e.ctx, e.cancel = context.WithCancel(context.Background())
 	e.errCh = errCh
 
@@ -120,26 +120,24 @@ func (e *TransactionExecutor) Stop() error {
 	return nil
 }
 
-// Health 返回执行器健康状态
-func (e *TransactionExecutor) Health() (*relay.ExecutorHealth, error) {
+// Status 返回执行器状态
+func (e *TransactionExecutor) Status() (*relay.ExecutorStatus, error) {
 	// 获取账户余额
 	balance, err := e.client.GetBalance(e.signer.TronAddress())
 	if err != nil {
-		return &relay.ExecutorHealth{
-			ChainID:      e.client.chainID,
-			CurrentNonce: 0, // Tron 没有 nonce 概念
-			Balance:      big.NewInt(0),
-			IsHealthy:    false,
-			Error:        err,
+		return &relay.ExecutorStatus{
+			Nonce:     0, // Tron 没有 nonce 概念
+			Balance:   big.NewInt(0),
+			IsRunning: false,
+			Error:     err,
 		}, err
 	}
 
-	return &relay.ExecutorHealth{
-		ChainID:      e.client.chainID,
-		CurrentNonce: 0, // Tron 没有 nonce 概念
-		Balance:      balance,
-		IsHealthy:    true,
-		Error:        nil,
+	return &relay.ExecutorStatus{
+		Nonce:     0, // Tron 没有 nonce 概念
+		Balance:   balance,
+		IsRunning: true,
+		Error:     nil,
 	}, nil
 }
 

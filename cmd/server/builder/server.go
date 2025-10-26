@@ -9,26 +9,26 @@ import (
 	"github.com/st-chain/me-bridge/server"
 )
 
-// NewServerWithConfig 根据配置创建服务器
+// NewServerWithConfig 使用配置创建服务器
 func NewServerWithConfig(conf *config.ServerConfig) (*server.Server, error) {
-	// 创建集群
+	// 使用配置创建节点集群
 	clusters := make(map[string]*infra.Cluster)
-	for _, networkCfg := range conf.Networks {
-		cluster, err := NewClusterWithConfig(networkCfg)
+	for _, networkConf := range conf.Networks {
+		cluster, err := NewClusterWithConfig(networkConf)
 		if err != nil {
-			return nil, fmt.Errorf("failed to create cluster for network %s: %w", networkCfg.Name, err)
+			return nil, fmt.Errorf("failed to create cluster for network %s: %w", networkConf.Name, err)
 		}
-		clusters[networkCfg.Name] = cluster
+		clusters[networkConf.Name] = cluster
 	}
 
-	// 创建中继器
+	// 使用配置创建跨链桥组
 	relays := make(map[string]*relay.Relay)
-	for _, relayConfig := range conf.Relays {
-		rly, err := NewRelayWithConfig(relayConfig, clusters)
+	for _, relayConf := range conf.Relays {
+		rly, err := NewRelayWithConfig(clusters, relayConf)
 		if err != nil {
-			return nil, fmt.Errorf("failed to create relay %s: %w", relayConfig.Name, err)
+			return nil, fmt.Errorf("failed to create relay %s: %w", relayConf.Name, err)
 		}
-		relays[relayConfig.Name] = rly
+		relays[relayConf.Name] = rly
 	}
 
 	return server.NewServer(relays), nil

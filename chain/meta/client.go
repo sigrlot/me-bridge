@@ -103,7 +103,7 @@ func NewClient(chainID *big.Int, rpcURI string) (*Client, error) {
 	return client, nil
 }
 
-func (c *Client) String() string {
+func (c *Client) Name() string {
 	return "meta"
 }
 

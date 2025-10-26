@@ -16,6 +16,10 @@ func (m testMessage) GetNonce() *big.Int {
 	return m.nonce
 }
 
+func (m testMessage) ValidateNonce(expectedNonce *big.Int) bool {
+	return m.nonce.Cmp(expectedNonce) == 0
+}
+
 func TestQueue_OrderedMessages(t *testing.T) {
 	q := NewQueue(nil, 10)
 	defer q.Close()
@@ -156,7 +160,7 @@ func TestQueue_DuplicateMessages(t *testing.T) {
 
 func TestQueue_WithStartNonce(t *testing.T) {
 	startNonce := big.NewInt(100)
-	q := NewQueueWithStartNonce(10, startNonce)
+	q := NewQueue(startNonce, 10)
 	defer q.Close()
 
 	// 验证初始 nonce
