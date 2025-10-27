@@ -14,12 +14,14 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/keepalive"
 
+	rpcclient "github.com/cometbft/cometbft/rpc/client/http"
 	"github.com/cosmos/cosmos-sdk/client/grpc/tmservice"
+	"github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/tx"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 	"github.com/st-chain/me-bridge/chain"
-	gravityypes "github.com/st-chain/me-hub/x/gravity/types"
+	gravitypes "github.com/st-chain/me-hub/x/gravity/types"
 )
 
 var DefaultDenom = "MEC"
@@ -27,17 +29,21 @@ var DefaultDenom = "MEC"
 var _ chain.Client = (*Client)(nil)
 
 type Client struct {
-	chainID *big.Int
-	rpcURI  string
-	wsURI   string
-	conn    *grpc.ClientConn
-	timeout time.Duration
+	chainID   string
+	rpcURI    string
+	grpcURI   string
+	rpcClient *rpcclient.HTTP
 
-	tm      tmservice.ServiceClient
-	auth    authtypes.QueryClient
-	tx      tx.ServiceClient
-	bank    banktypes.QueryClient
-	gravity gravityypes.QueryClient
+	conn *grpc.ClientConn
+	tm   tmservice.ServiceClient
+	auth authtypes.QueryClient
+	tx   tx.ServiceClient
+	bank banktypes.QueryClient
+
+	gravityQuery  gravitypes.QueryClient
+	gravityServer gravitypes.MsgServer
+
+	timeout time.Duration
 
 	ctx     context.Context
 	cancel  context.CancelFunc
@@ -45,11 +51,47 @@ type Client struct {
 	stopped atomic.Bool
 }
 
-func (c *Client) Close() {
-	c.conn.Close()
+func NewClient(chainID *big.Int, grpcURI, rpcURI string) (*Client, error) {
+	ctx, cancel := context.WithCancel(context.Background())
+
+	// 创建RPC客户端
+	rpcClient, err := rpcclient.New(rpcURI, "/websocket")
+	if err != nil {
+		return nil, err
+	}
+	err = rpcClient.Start()
+	if err != nil {
+		return nil, err
+	}
+
+	// 创建gRPC客户端
+	conn, err := NewGRPCConn(rpcURI, "hub")
+	if err != nil {
+		log.Fatalf("Failed to connect to node: %v", err)
+	}
+
+	client := &Client{
+		chainID:   chainID,
+		rpcURI:    rpcURI,
+		grpcURI:   grpcURI,
+		rpcClient: rpcClient,
+
+		conn:          conn,
+		tm:            tmservice.NewServiceClient(conn),
+		auth:          authtypes.NewQueryClient(conn),
+		tx:            tx.NewServiceClient(conn),
+		bank:          banktypes.NewQueryClient(conn),
+		gravityQuery:  gravitypes.NewQueryClient(conn),
+		gravityServer: gravitypes.MsgServer()
+
+		ctx:    ctx,
+		cancel: cancel,
+	}
+
+	return client, nil
 }
 
-func NewConnection(target string, clientName string) (*grpc.ClientConn, error) {
+func NewGRPCConn(target string, clientName string) (*grpc.ClientConn, error) {
 	conn, err := grpc.NewClient(target,
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithKeepaliveParams(keepalive.ClientParameters{
@@ -68,7 +110,6 @@ func NewConnection(target string, clientName string) (*grpc.ClientConn, error) {
 		grpc.WithDefaultCallOptions(
 			grpc.MaxCallSendMsgSize(100*1024*1024),
 			grpc.MaxCallRecvMsgSize(100*1024*1024),
-			// grpc.WaitForReady(true),
 		),
 	)
 	if err != nil {
@@ -76,31 +117,6 @@ func NewConnection(target string, clientName string) (*grpc.ClientConn, error) {
 	}
 
 	return conn, nil
-}
-
-func NewClient(chainID *big.Int, rpcURI string) (*Client, error) {
-	ctx, cancel := context.WithCancel(context.Background())
-	conn, err := NewConnection(rpcURI, "hub")
-	if err != nil {
-		log.Fatalf("Failed to connect to node: %v", err)
-	}
-
-	client := &Client{
-		chainID: chainID,
-		rpcURI:  rpcURI,
-		conn:    conn,
-
-		tm:      tmservice.NewServiceClient(conn),
-		auth:    authtypes.NewQueryClient(conn),
-		tx:      tx.NewServiceClient(conn),
-		bank:    banktypes.NewQueryClient(conn),
-		gravity: gravityypes.NewQueryClient(conn),
-
-		ctx:    ctx,
-		cancel: cancel,
-	}
-
-	return client, nil
 }
 
 func (c *Client) Name() string {
@@ -143,35 +159,39 @@ func (c *Client) GetAccountInfo(address string) (authtypes.AccountI, error) {
 	return resp.Info, nil
 }
 
+// WaitTransactionResponse 等待交易上链并返回回执
+func (c *Client) WaitTransactionResponse(ctx context.Context, txHash string) (*types.TxResponse, error) {
+	for {
+		resp, err := c.tx.GetTx(ctx, &tx.GetTxRequest{
+			Hash: txHash,
+		})
+		if err == nil {
+			return resp.TxResponse, nil
+		}
+
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(3 * time.Second):
+			// 继续轮询
+		}
+	}
+}
+
 func (c *Client) CheckTransaction(ctx context.Context, trackedTx *chain.TrackedTx) error {
-	// 查询交易
-	resp, err := c.tx.GetTx(ctx, &tx.GetTxRequest{
-		Hash: trackedTx.Hash,
-	})
+	resp, err := c.WaitTransactionResponse(ctx, trackedTx.Hash)
 	if err != nil {
-		// 交易未找到，可能还未上链
-		trackedTx.Success = false
-		trackedTx.Error = fmt.Errorf("transaction not found: %w", err)
 		return err
 	}
 
-	// 检查交易结果
-	if resp.TxResponse == nil {
-		trackedTx.Success = false
-		trackedTx.Error = fmt.Errorf("transaction response is nil")
-		return trackedTx.Error
+	if resp.Code != 0 {
+		// TODO: 获取失败原因
+		trackedTx.Error = fmt.Errorf("transaction %s failed", trackedTx.Hash)
 	}
 
-	// Code == 0 表示交易成功
-	if resp.TxResponse.Code == 0 {
-		trackedTx.Success = true
-		trackedTx.Error = nil
-		return nil
-	}
+	return nil
+}
 
-	// 交易失败
-	trackedTx.Success = false
-	trackedTx.Error = fmt.Errorf("transaction failed with code %d: %s",
-		resp.TxResponse.Code, resp.TxResponse.RawLog)
-	return trackedTx.Error
+func (c *Client) Close() {
+	c.conn.Close()
 }
