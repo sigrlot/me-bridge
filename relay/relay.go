@@ -286,14 +286,14 @@ func (r *Relay) processTargetLoop() {
 // processTargetMsg 路由目标链消息到对应的执行器
 func (r *Relay) processTargetMsg(msg Message) error {
 	switch m := msg.(type) {
-	case PerOutMsg:
+	case CreateBatchMsg:
 		// 单笔跨出消息：目标链 → 源链
 		r.logger.Info("Routing PerOut message to source executor (for signing)", map[string]any{
 			"txHash":   m.TxHash,
 			"sender":   m.Sender,
 			"receiver": m.Receiver,
 			"amount":   m.Amount,
-			"nonce":    m.EventNonce.String(),
+			"nonce":    m.BatchNonce.String(),
 		})
 		executor := r.source.Executor()
 		return executor.Execute(r.ctx, msg)

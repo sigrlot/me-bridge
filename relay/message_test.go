@@ -10,7 +10,7 @@ func TestMessageInterface(t *testing.T) {
 	// 使用编译时检查
 	var _ Message = SendInMsg{}
 	var _ Message = AddTokenMsg{}
-	var _ Message = PerOutMsg{}
+	var _ Message = CreateBatchMsg{}
 	var _ Message = BatchOutMsg{}
 }
 
@@ -35,8 +35,8 @@ func TestMessageChannel(t *testing.T) {
 		EventNonce:    big.NewInt(2),
 	}
 
-	perOutMsg := PerOutMsg{
-		EventNonce: big.NewInt(3),
+	perOutMsg := CreateBatchMsg{
+		BatchNonce: big.NewInt(3),
 		TxHash:     "0x789",
 		Sender:     "0xghi",
 		Receiver:   "0xjkl",
@@ -71,7 +71,7 @@ func TestMessageChannel(t *testing.T) {
 			t.Logf("Received SendInMsg with nonce %v", v.GetNonce())
 		case AddTokenMsg:
 			t.Logf("Received AddTokenMsg with nonce %v", v.GetNonce())
-		case PerOutMsg:
+		case CreateBatchMsg:
 			t.Logf("Received PerOutMsg with nonce %v", v.GetNonce())
 		case BatchOutMsg:
 			t.Logf("Received BatchOutMsg with nonce %v", v.GetNonce())
@@ -86,7 +86,7 @@ func TestProcessMessages(t *testing.T) {
 	messages := []Message{
 		SendInMsg{EventNonce: big.NewInt(1)},
 		AddTokenMsg{EventNonce: big.NewInt(2)},
-		PerOutMsg{EventNonce: big.NewInt(3)},
+		CreateBatchMsg{BatchNonce: big.NewInt(3)},
 		BatchOutMsg{CompositeNonce: [2]*big.Int{big.NewInt(0), big.NewInt(4)}},
 	}
 

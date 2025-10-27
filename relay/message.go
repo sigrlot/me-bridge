@@ -4,13 +4,25 @@ import "math/big"
 
 // Message 通用消息接口
 type Message interface {
-	// GetNonce 返回消息的 nonce（用于排序）
+	// GetNonce 返回消息的 nonce
 	GetNonce() *big.Int
 
 	// ValidateNonce 验证消息的 nonce 是否符合预期
-	// expectedNonce: 期望的下一个 nonce
-	// 返回: true 表示可以处理此消息，false 表示需要等待
 	ValidateNonce(expectedNonce *big.Int) bool
+}
+
+// UpdateRelaySetMsg 代表更新中继器的消息
+type UpdateRelaySetMsg struct {
+	RelayNonce uint64 `json:"relay_nonce"`
+	Len        uint8  `json:"len"`
+}
+
+func (m UpdateRelaySetMsg) GetNonce() *big.Int {
+	return new(big.Int).SetUint64(m.RelayNonce)
+}
+
+func (m UpdateRelaySetMsg) ValidateNonce(expectedNonce *big.Int) bool {
+	return m.GetNonce().Cmp(expectedNonce) == 0
 }
 
 // AddTokenMsg 代表从源端接收到的添加代币消息
@@ -33,10 +45,11 @@ func (m AddTokenMsg) ValidateNonce(expectedNonce *big.Int) bool {
 // SendInMsg 代表从源端接收到的跨入消息
 type SendInMsg struct {
 	TokenContract string   `json:"token"`
+	BlockHeight   uint64   `json:"block_height"`
 	Sender        string   `json:"sender"`
 	Receiver      string   `json:"receiver"`
 	Amount        string   `json:"amount"`
-	EventNonce    *big.Int `json:"nonce"`
+	EventNonce    uint64 `json:"nonce"`
 }
 
 func (m SendInMsg) GetNonce() *big.Int {
@@ -47,21 +60,21 @@ func (m SendInMsg) ValidateNonce(expectedNonce *big.Int) bool {
 	return m.EventNonce.Cmp(expectedNonce) == 0
 }
 
-// PerOutMsg 代表从目标端发送的跨出消息
-type PerOutMsg struct {
-	EventNonce *big.Int `json:"nonce"`
+// CreateBatchMsg 代表从目标端发送的跨出消息
+type CreateBatchMsg struct {
+	BatchNonce *big.Int `json:"nonce"`
 	TxHash     string   `json:"hash"`
-	Sender     string   `json:"sender"`
-	Receiver   string   `json:"receiver"`
+	TxIds      string   `json:"tx_ids"`
 	Amount     string   `json:"amount"`
+	Timeout    uint64   `json:"timeout"`
 }
 
-func (m PerOutMsg) GetNonce() *big.Int {
-	return m.EventNonce
+func (m CreateBatchMsg) GetNonce() *big.Int {
+	return m.BatchNonce
 }
 
-func (m PerOutMsg) ValidateNonce(expectedNonce *big.Int) bool {
-	return m.EventNonce.Cmp(expectedNonce) == 0
+func (m CreateBatchMsg) ValidateNonce(expectedNonce *big.Int) bool {
+	return m.BatchNonce.Cmp(expectedNonce) == 0
 }
 
 // BatchOutMsg 代表从目标端发送的预签名批量消息
