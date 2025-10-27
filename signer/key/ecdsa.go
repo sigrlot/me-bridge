@@ -8,6 +8,9 @@ import (
 	"fmt"
 	"math/big"
 
+	cosmostypes "github.com/cosmos/cosmos-sdk/types"
+	"github.com/cosmos/cosmos-sdk/types/tx/signing"
+	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/crypto"
 	ethcrypto "github.com/ethereum/go-ethereum/crypto"
@@ -18,10 +21,11 @@ import (
 	"github.com/st-chain/me-bridge/signer"
 )
 
-var _ signer.ETHSigner = (*ECDSASigner)(nil)
-
-// _ signer.TronSigner   = (*ECDSASigner)(nil)
-// _ signer.CosmosSigner = (*ECDSASigner)(nil)
+var (
+	_ signer.ETHSigner    = (*ECDSASigner)(nil)
+	_ signer.TronSigner   = (*ECDSASigner)(nil)
+	_ signer.CosmosSigner = (*ECDSASigner)(nil)
+)
 
 // ECDSASigner 使用本地 ECDSA 私钥实现 signer.Signer 接口
 type ECDSASigner struct {
@@ -45,17 +49,31 @@ func NewECDSASigner(keyStr string) (*ECDSASigner, error) {
 	}, nil
 }
 
-func (s *ECDSASigner) EthPublicKey() string {
+func (s *ECDSASigner) Address(network string) (string, error) {
+	switch network {
+	case "eth":
+		return s.EthAddress().String(), nil
+	case "tron":
+		return s.TronAddress().String(), nil
+	case "cosmos", "meta":
+		return s.CosmosAddress().String(), nil
+	default:
+		return "", fmt.Errorf("keysigner: unsupported network: %s", network)
+	}
+}
+
+func (s *ECDSASigner) EthAddress() common.Address {
+	return ethcrypto.PubkeyToAddress(*s.pubKey)
+}
+
+func (s *ECDSASigner) TronAddress() tronaddr.Address {
+	return tronaddr.PubkeyToAddress(*s.pubKey)
+}
+
+func (s *ECDSASigner) CosmosAddress() cosmostypes.AccAddress {
 	pubBytes := ethcrypto.FromECDSAPub(s.pubKey)
-	return fmt.Sprintf("0x%x", pubBytes)
-}
-
-func (s *ECDSASigner) EthAddress() string {
-	return ethcrypto.PubkeyToAddress(*s.pubKey).String()
-}
-
-func (s *ECDSASigner) TronAddress() string {
-	return tronaddr.PubkeyToAddress(*s.pubKey).String()
+	sha := sha256.Sum256(pubBytes)
+	return cosmostypes.AccAddress(sha[:])
 }
 
 // SignEthTx 实现 ETHSigner 接口
@@ -69,14 +87,8 @@ func (s *ECDSASigner) SignEthTx(ctx context.Context, tx *types.Transaction, chai
 }
 
 // SignTronTx 实现 TronSigner 接口
-func (s *ECDSASigner) SignTronTx(ctx, tx *core.Transaction) (*core.Transaction, error) {
+func (s *ECDSASigner) SignTronTx(ctx context.Context, tx *core.Transaction) (*core.Transaction, error) {
 	return transaction.SignTransactionECDSA(tx, s.priKey)
-}
-
-// SignCosmosTx 实现 CosmosSigner 接口
-func (s *ECDSASigner) SignCosmosTx(ctx context.Context, rawTx []byte) ([]byte, error) {
-	preHashed := len(rawTx) == crypto.DigestLength
-	return s.SignData(ctx, rawTx, preHashed)
 }
 
 // SignData 使用私钥对数据签名，返回 65 字节签名（R||S||V）

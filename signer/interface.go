@@ -13,7 +13,8 @@ import (
 
 // Signer 定义了签名器的通用接口
 type Signer interface {
-	Address() string
+	// Address 返回签名器在指定网络上的地址
+	Address(network string) string
 	// Close 关闭签名器并清理资源
 	Close() error
 }
