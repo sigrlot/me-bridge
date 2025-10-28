@@ -1,4 +1,4 @@
-package relay
+package relayer
 
 import (
 	"math/big"
@@ -8,18 +8,18 @@ import (
 // 测试所有消息类型是否实现了 Message 接口
 func TestMessageInterface(t *testing.T) {
 	// 使用编译时检查
-	var _ Message = SendInMsg{}
-	var _ Message = AddTokenMsg{}
-	var _ Message = CreateBatchMsg{}
-	var _ Message = BatchOutMsg{}
+	var _ Event = SendToMeMsg{}
+	var _ Event = AddBridgeTokenMsg{}
+	var _ Event = OutgoingBatchConfirmMsg{}
+	var _ Event = OutgoingBatchMsg{}
 }
 
 // 测试通过 Message 接口使用 channel
 func TestMessageChannel(t *testing.T) {
-	msgChan := make(chan Message, 10)
+	msgChan := make(chan Event, 10)
 
 	// 创建不同类型的消息
-	sendMsg := SendInMsg{
+	sendMsg := SendToMeMsg{
 		TokenContract: "0x123",
 		Sender:        "0xabc",
 		Receiver:      "0xdef",
@@ -27,7 +27,7 @@ func TestMessageChannel(t *testing.T) {
 		EventNonce:    big.NewInt(1),
 	}
 
-	addTokenMsg := AddTokenMsg{
+	addTokenMsg := AddBridgeTokenMsg{
 		TokenContract: "0x456",
 		Name:          "Test Token",
 		Symbol:        "TST",
@@ -35,7 +35,7 @@ func TestMessageChannel(t *testing.T) {
 		EventNonce:    big.NewInt(2),
 	}
 
-	perOutMsg := CreateBatchMsg{
+	perOutMsg := OutgoingBatchConfirmMsg{
 		BatchNonce: big.NewInt(3),
 		TxHash:     "0x789",
 		Sender:     "0xghi",
@@ -43,9 +43,9 @@ func TestMessageChannel(t *testing.T) {
 		Amount:     "2000",
 	}
 
-	batchMsg := BatchOutMsg{
+	batchMsg := OutgoingBatchMsg{
 		CompositeNonce: [2]*big.Int{big.NewInt(0), big.NewInt(4)},
-		Token:          "0xmno",
+		TokenContract:  "0xmno",
 		FeeReceiver:    "0xpqr",
 	}
 
@@ -67,13 +67,13 @@ func TestMessageChannel(t *testing.T) {
 
 		// 类型断言测试
 		switch v := msg.(type) {
-		case SendInMsg:
+		case SendToMeMsg:
 			t.Logf("Received SendInMsg with nonce %v", v.GetNonce())
-		case AddTokenMsg:
+		case AddBridgeTokenMsg:
 			t.Logf("Received AddTokenMsg with nonce %v", v.GetNonce())
-		case CreateBatchMsg:
+		case OutgoingBatchConfirmMsg:
 			t.Logf("Received PerOutMsg with nonce %v", v.GetNonce())
-		case BatchOutMsg:
+		case OutgoingBatchMsg:
 			t.Logf("Received BatchOutMsg with nonce %v", v.GetNonce())
 		default:
 			t.Errorf("Unknown message type: %T", v)
@@ -83,11 +83,11 @@ func TestMessageChannel(t *testing.T) {
 
 // 测试处理混合消息的函数
 func TestProcessMessages(t *testing.T) {
-	messages := []Message{
-		SendInMsg{EventNonce: big.NewInt(1)},
-		AddTokenMsg{EventNonce: big.NewInt(2)},
-		CreateBatchMsg{BatchNonce: big.NewInt(3)},
-		BatchOutMsg{CompositeNonce: [2]*big.Int{big.NewInt(0), big.NewInt(4)}},
+	messages := []Event{
+		SendToMeMsg{EventNonce: big.NewInt(1)},
+		AddBridgeTokenMsg{EventNonce: big.NewInt(2)},
+		OutgoingBatchConfirmMsg{BatchNonce: big.NewInt(3)},
+		OutgoingBatchMsg{CompositeNonce: [2]*big.Int{big.NewInt(0), big.NewInt(4)}},
 	}
 
 	for i, msg := range messages {

@@ -1,4 +1,4 @@
-package relay
+package relayer
 
 import (
 	"encoding/json"

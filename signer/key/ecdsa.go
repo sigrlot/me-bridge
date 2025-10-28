@@ -4,12 +4,13 @@ import (
 	"context"
 	"crypto/ecdsa"
 	"crypto/sha256"
-	"errors"
 	"fmt"
 	"math/big"
 
+	// "cosmossdk.io/api/cosmos/crypto/secp256k1"
+	"github.com/cosmos/cosmos-sdk/crypto/keys/secp256k1"
+	cryptotypes "github.com/cosmos/cosmos-sdk/crypto/types"
 	cosmostypes "github.com/cosmos/cosmos-sdk/types"
-	"github.com/cosmos/cosmos-sdk/types/tx/signing"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/crypto"
@@ -49,6 +50,10 @@ func NewECDSASigner(keyStr string) (*ECDSASigner, error) {
 	}, nil
 }
 
+func (s *ECDSASigner) PubKey() *ecdsa.PublicKey {
+	return s.pubKey
+}
+
 func (s *ECDSASigner) Address(network string) (string, error) {
 	switch network {
 	case "eth":
@@ -86,28 +91,35 @@ func (s *ECDSASigner) SignEthTx(ctx context.Context, tx *types.Transaction, chai
 	return signedTx, nil
 }
 
+func (s *ECDSASigner) SignEthData(ctx context.Context, data []byte) ([]byte, error) {
+	hash := crypto.Keccak256(data)
+	sig, err := crypto.Sign(hash, s.priKey)
+	if err != nil {
+		return nil, err
+	}
+	return sig, nil
+}
+
 // SignTronTx 实现 TronSigner 接口
 func (s *ECDSASigner) SignTronTx(ctx context.Context, tx *core.Transaction) (*core.Transaction, error) {
 	return transaction.SignTransactionECDSA(tx, s.priKey)
 }
 
-// SignData 使用私钥对数据签名，返回 65 字节签名（R||S||V）
-func (s *ECDSASigner) SignData(ctx context.Context, data []byte, preHashed bool) ([]byte, error) {
-	if len(data) == 0 {
-		return nil, errors.New("keysigner: data is empty")
-	}
+// CosmosPubKey 实现 CosmosSigner 接口
+func (s *ECDSASigner) CosmosPubKey() cryptotypes.PubKey {
+	pubBytes := ethcrypto.FromECDSAPub(s.pubKey)
 
-	var digest []byte
-	if preHashed {
-		digest = data
-	} else {
-		sum := sha256.Sum256(data)
-		digest = sum[:]
-	}
+	return &secp256k1.PubKey{Key: pubBytes}
+}
+
+// SignCosmosTx 实现 CosmosSigner 接口
+func (s *ECDSASigner) SignCosmosTx(ctx context.Context, data []byte) ([]byte, error) {
+	sum := sha256.Sum256(data)
+	digest := sum[:]
 
 	signature, err := crypto.Sign(digest, s.priKey)
 	if err != nil {
-		return nil, fmt.Errorf("keysigner: failed to sign data: %w", err)
+		return nil, fmt.Errorf("keysigner: failed to sign cosmos tx: %w", err)
 	}
 
 	return signature, nil

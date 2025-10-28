@@ -6,23 +6,22 @@ import (
 	"math/big"
 
 	"github.com/st-chain/me-bridge/log"
-	"github.com/st-chain/me-bridge/relay"
 )
 
 // Server 支持多链的中继服务
 type Server struct {
-	relays map[string]*relay.Relay
+	relays map[string]*relayer.Relay
 	logger *log.Logger
 }
 
 // ServerHealth 服务健康状态
 type ServerHealth struct {
-	relays    map[string]*relay.RelayStatus
+	relays    map[string]*relayer.RelayStatus
 	IsHealthy bool
 	Error     error
 }
 
-func NewServer(relays map[string]*relay.Relay) *Server {
+func NewServer(relays map[string]*relayer.Relay) *Server {
 	return &Server{
 		relays: relays,
 		logger: log.WithComponent("server"),
@@ -32,7 +31,7 @@ func NewServer(relays map[string]*relay.Relay) *Server {
 // Health 返回所有中继器的健康状态
 func (s *Server) Health() (*ServerHealth, error) {
 	health := &ServerHealth{
-		relays:    make(map[string]*relay.RelayStatus),
+		relays:    make(map[string]*relayer.RelayStatus),
 		IsHealthy: true,
 	}
 

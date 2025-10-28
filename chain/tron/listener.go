@@ -15,7 +15,6 @@ import (
 	"github.com/fbsobreira/gotron-sdk/pkg/proto/core"
 
 	"github.com/st-chain/me-bridge/log"
-	"github.com/st-chain/me-bridge/relay"
 )
 
 // Event topic signatures
@@ -24,7 +23,7 @@ var (
 	SendToMeEventTopic  = crypto.Keccak256Hash([]byte("SendToMeEvent(address,address,string,uint256,uint256)"))
 )
 
-// EventListener 实现 relay.Listener 接口，监听 Tron 链上的跨链事件
+// EventListener 实现 relayer.Listener 接口，监听 Tron 链上的跨链事件
 type EventListener struct {
 	client       *Client
 	contractAddr string
@@ -59,7 +58,7 @@ func (l *EventListener) Init(errCh chan error) error {
 }
 
 // Subscribe 开始监听事件
-func (l *EventListener) Subscribe(ctx context.Context, fromHeight *big.Int, msgChan chan<- relay.Message) error {
+func (l *EventListener) Subscribe(ctx context.Context, fromHeight *big.Int, msgChan chan<- relayer.Message) error {
 	l.ctx, l.cancel = context.WithCancel(ctx)
 	l.currentHeight.Store(fromHeight.Int64())
 
@@ -87,17 +86,17 @@ func (l *EventListener) Stop() error {
 }
 
 // Status 返回监听器状态
-func (l *EventListener) Status() (*relay.ListenerStatus, error) {
+func (l *EventListener) Status() (*relayer.ListenerStatus, error) {
 	height := l.currentHeight.Load()
 
-	return &relay.ListenerStatus{
+	return &relayer.ListenerStatus{
 		IsRunning: true,
 		Error:     nil,
 	}, nil
 }
 
 // pollLoop 轮询区块并解析事件
-func (l *EventListener) pollLoop(msgChan chan<- relay.Message) {
+func (l *EventListener) pollLoop(msgChan chan<- relayer.Message) {
 	defer l.wg.Done()
 
 	ticker := time.NewTicker(l.pollInterval)
@@ -154,7 +153,7 @@ func (l *EventListener) pollLoop(msgChan chan<- relay.Message) {
 // }
 
 // processBlock 处理单个区块
-func (l *EventListener) processBlock(height int64, msgChan chan<- relay.Message) error {
+func (l *EventListener) processBlock(height int64, msgChan chan<- relayer.Message) error {
 	block, err := l.client.client.GetBlockByNum(height)
 	if err != nil {
 		return fmt.Errorf("failed to get block %d: %w", height, err)
@@ -191,7 +190,7 @@ func (l *EventListener) processBlock(height int64, msgChan chan<- relay.Message)
 }
 
 // parseEvent 解析事件日志为消息
-func (l *EventListener) parseEvent(txLog *core.TransactionInfo_Log) (relay.Message, error) {
+func (l *EventListener) parseEvent(txLog *core.TransactionInfo_Log) (relayer.Message, error) {
 	// 检查是否是目标合约的事件
 	if !strings.EqualFold(common.BytesToAddress(txLog.Address).Hex(), l.contractAddr) {
 		return nil, nil
@@ -216,7 +215,7 @@ func (l *EventListener) parseEvent(txLog *core.TransactionInfo_Log) (relay.Messa
 }
 
 // parseAddBridgeTokenEvent 解析 AddBridgeTokenEvent 事件
-func (l *EventListener) parseAddBridgeTokenEvent(txLog *core.TransactionInfo_Log) (relay.Message, error) {
+func (l *EventListener) parseAddBridgeTokenEvent(txLog *core.TransactionInfo_Log) (relayer.Message, error) {
 	if len(txLog.Topics) < 2 {
 		return nil, fmt.Errorf("invalid AddBridgeTokenEvent: not enough topics")
 	}
@@ -227,7 +226,7 @@ func (l *EventListener) parseAddBridgeTokenEvent(txLog *core.TransactionInfo_Log
 		return nil, fmt.Errorf("failed to unpack AddBridgeTokenEvent data: %w", err)
 	}
 
-	rawMsg := &relay.AddTokenMsg{
+	rawMsg := &relayer.AddTokenMsg{
 		TokenContract: common.BytesToAddress(txLog.Topics[1][12:]).Hex(),
 		Name:          values[0].(string),
 		Symbol:        values[1].(string),
@@ -247,7 +246,7 @@ func (l *EventListener) parseAddBridgeTokenEvent(txLog *core.TransactionInfo_Log
 }
 
 // parseSendToMeEvent 解析 SendToMeEvent 事件
-func (l *EventListener) parseSendToMeEvent(txLog *core.TransactionInfo_Log) (relay.Message, error) {
+func (l *EventListener) parseSendToMeEvent(txLog *core.TransactionInfo_Log) (relayer.Message, error) {
 	if len(txLog.Topics) < 4 {
 		return nil, fmt.Errorf("invalid SendToMeEvent: not enough topics")
 	}
@@ -258,7 +257,7 @@ func (l *EventListener) parseSendToMeEvent(txLog *core.TransactionInfo_Log) (rel
 		return nil, fmt.Errorf("failed to unpack SendToMeEvent data: %w", err)
 	}
 
-	rawMsg := &relay.SendInMsg{
+	rawMsg := &relayer.SendToMeMsg{
 		TokenContract: common.BytesToAddress(txLog.Topics[1]).Hex(),
 		Sender:        common.BytesToAddress(txLog.Topics[2]).Hex(),
 		Receiver:      common.BytesToHash(txLog.Topics[3]).Hex(),

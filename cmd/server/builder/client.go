@@ -11,7 +11,6 @@ import (
 	"github.com/st-chain/me-bridge/chain/tron"
 	"github.com/st-chain/me-bridge/config"
 	"github.com/st-chain/me-bridge/infra"
-	"github.com/st-chain/me-bridge/relay"
 	sign "github.com/st-chain/me-bridge/signer"
 )
 
@@ -54,7 +53,7 @@ func NewBSCClientWithConfig(network config.NetworkConfig, client config.ClientCo
 }
 
 // NewBSCBuilderWithConfig 使用配置创建BSC监听器和执行器
-func NewBSCBuilderWithConfig(client infra.Node, conf config.EndpointConfig) (relay.Listener, relay.Executor, error) {
+func NewBSCBuilderWithConfig(client infra.Node, conf config.EndpointConfig) (relayer.Listener, relayer.Executor, error) {
 	BSCClient, ok := client.(*bsc.Client)
 	if !ok {
 		return nil, nil, fmt.Errorf("invalid client type for BSC")
@@ -107,7 +106,7 @@ func NewTronClientWithConfig(network config.NetworkConfig, client config.ClientC
 }
 
 // NewTronBuilderWithConfig 使用配置创建Tron监听器和执行器
-func NewTronBuilderWithConfig(client infra.Node, conf config.EndpointConfig) (relay.Listener, relay.Executor, error) {
+func NewTronBuilderWithConfig(client infra.Node, conf config.EndpointConfig) (relayer.Listener, relayer.Executor, error) {
 	tronClient, ok := client.(*tron.Client)
 	if !ok {
 		return nil, nil, fmt.Errorf("invalid client type for Tron")
@@ -145,6 +144,6 @@ func NewMetaClientWithConfig(network config.NetworkConfig, client config.ClientC
 }
 
 // NewMetaBuilderWithConfig 使用配置创建Meta监听器和执行器
-func NewMetaBuilderWithConfig(client infra.Node, conf config.EndpointConfig) (relay.Listener, relay.Executor, error) {
+func NewMetaBuilderWithConfig(client infra.Node, conf config.EndpointConfig) (relayer.Listener, relayer.Executor, error) {
 	return nil, nil, nil
 }

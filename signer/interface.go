@@ -4,6 +4,7 @@ import (
 	"context"
 	"math/big"
 
+	cryptotypes "github.com/cosmos/cosmos-sdk/crypto/types"
 	cosmostypes "github.com/cosmos/cosmos-sdk/types"
 	"github.com/ethereum/go-ethereum/common"
 	ethtypes "github.com/ethereum/go-ethereum/core/types"
@@ -25,6 +26,8 @@ type ETHSigner interface {
 	EthAddress() common.Address
 	// EthPublicKey() string
 	SignEthTx(ctx context.Context, tx *ethtypes.Transaction, chainID *big.Int) (*ethtypes.Transaction, error)
+
+	SignEthData(ctx context.Context, data []byte) ([]byte, error)
 }
 
 // TronSigner 定义 Tron 体系区块链的签名器
@@ -39,6 +42,7 @@ type TronSigner interface {
 type CosmosSigner interface {
 	Signer
 	CosmosAddress() cosmostypes.AccAddress
+	CosmosPubKey() cryptotypes.PubKey
 	// CosmosPublicKey() string
 	SignCosmosTx(ctx context.Context, rawTx []byte) ([]byte, error)
 }

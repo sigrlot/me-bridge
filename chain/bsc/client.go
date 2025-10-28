@@ -206,7 +206,7 @@ func (c *Client) WaitTransactionReceipt(ctx context.Context, txHash common.Hash)
 // CheckTransaction 检查并更新交易状态
 func (c *Client) CheckTransaction(ctx context.Context, trackedTx *chain.TrackedTx) error {
 	txHash := common.HexToHash(trackedTx.Hash)
-	receipt, err := c.client.TransactionReceipt(ctx, txHash)
+	receipt, err := c.WaitTransactionReceipt(ctx, txHash)
 	if err != nil {
 		return err
 	}

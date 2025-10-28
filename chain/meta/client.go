@@ -34,14 +34,12 @@ type Client struct {
 	grpcURI   string
 	rpcClient *rpcclient.HTTP
 
-	conn *grpc.ClientConn
-	tm   tmservice.ServiceClient
-	auth authtypes.QueryClient
-	tx   tx.ServiceClient
-	bank banktypes.QueryClient
-
-	gravityQuery  gravitypes.QueryClient
-	gravityServer gravitypes.MsgServer
+	conn    *grpc.ClientConn
+	tm      tmservice.ServiceClient
+	auth    authtypes.QueryClient
+	tx      tx.ServiceClient
+	bank    banktypes.QueryClient
+	gravity gravitypes.QueryClient
 
 	timeout time.Duration
 
@@ -51,7 +49,7 @@ type Client struct {
 	stopped atomic.Bool
 }
 
-func NewClient(chainID *big.Int, grpcURI, rpcURI string) (*Client, error) {
+func NewClient(chainID string, grpcURI, rpcURI string) (*Client, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 
 	// 创建RPC客户端
@@ -76,13 +74,12 @@ func NewClient(chainID *big.Int, grpcURI, rpcURI string) (*Client, error) {
 		grpcURI:   grpcURI,
 		rpcClient: rpcClient,
 
-		conn:          conn,
-		tm:            tmservice.NewServiceClient(conn),
-		auth:          authtypes.NewQueryClient(conn),
-		tx:            tx.NewServiceClient(conn),
-		bank:          banktypes.NewQueryClient(conn),
-		gravityQuery:  gravitypes.NewQueryClient(conn),
-		gravityServer: gravitypes.MsgServer()
+		conn:    conn,
+		tm:      tmservice.NewServiceClient(conn),
+		auth:    authtypes.NewQueryClient(conn),
+		tx:      tx.NewServiceClient(conn),
+		bank:    banktypes.NewQueryClient(conn),
+		gravity: gravitypes.NewQueryClient(conn),
 
 		ctx:    ctx,
 		cancel: cancel,

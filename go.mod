@@ -3,12 +3,13 @@ module github.com/st-chain/me-bridge
 go 1.24.1
 
 require (
+	github.com/cometbft/cometbft v0.37.5
 	github.com/cosmos/cosmos-sdk v0.47.14
 	github.com/ethereum/go-ethereum v1.16.4
 	github.com/fbsobreira/gotron-sdk v0.24.1
 	github.com/rs/zerolog v1.34.0
 	github.com/st-chain/me-bridge-contract/abigen v0.0.0-20251015094208-4b568b0f0969
-	github.com/st-chain/me-hub v0.0.0-20251022094521-21e10f70c712
+	github.com/st-chain/me-hub v0.0.0-20251027073913-a42ae573cc2e
 	github.com/urfave/cli/v2 v2.27.7
 	google.golang.org/grpc v1.72.2
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1
@@ -34,6 +35,7 @@ require (
 	github.com/bgentry/speakeasy v0.1.1-0.20220910012023-760eaf8b6816 // indirect
 	github.com/bits-and-blooms/bitset v1.22.0 // indirect
 	github.com/btcsuite/btcd/btcec/v2 v2.3.4 // indirect
+	github.com/btcsuite/btcutil v1.0.3-0.20201208143702-a53e38424cce // indirect
 	github.com/cenkalti/backoff/v4 v4.1.3 // indirect
 	github.com/cespare/xxhash v1.1.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
@@ -45,7 +47,6 @@ require (
 	github.com/cockroachdb/redact v1.1.5 // indirect
 	github.com/cockroachdb/tokenbucket v0.0.0-20230807174530-cc333fc44b06 // indirect
 	github.com/coinbase/rosetta-sdk-go v0.7.9 // indirect
-	github.com/cometbft/cometbft v0.37.5 // indirect
 	github.com/cometbft/cometbft-db v0.11.0 // indirect
 	github.com/confio/ics23/go v0.9.0 // indirect
 	github.com/consensys/gnark-crypto v0.18.0 // indirect

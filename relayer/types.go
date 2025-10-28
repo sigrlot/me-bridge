@@ -1,4 +1,4 @@
-package relay
+package relayer
 
 import (
 	"context"
@@ -45,7 +45,7 @@ type Listener interface {
 type ListenerStatus struct {
 	Name       string   // 监听器名称
 	Height     *big.Int // 当前监听到的区块高度
-	EventNonce *big.Int // 当前处理到的消息 nonce
+	EventNonce uint64   // 当前处理到的消息 nonce
 	IsRunning  bool     // 是否健康
 }
 

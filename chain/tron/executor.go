@@ -15,7 +15,6 @@ import (
 
 	"github.com/st-chain/me-bridge/chain"
 	"github.com/st-chain/me-bridge/log"
-	"github.com/st-chain/me-bridge/relay"
 	"github.com/st-chain/me-bridge/signer"
 )
 
@@ -26,13 +25,13 @@ var feeLimits = map[string]int64{
 
 var contractABI abi.ABI
 
-// TransactionExecutor 实现 relay.Executor 接口，执行 Tron 链上的跨链交易
+// TransactionExecutor 实现 relayer.Executor 接口，执行 Tron 链上的跨链交易
 type TransactionExecutor struct {
 	client       *Client
 	contractAddr string
 	contractABI  abi.ABI
 	signer       signer.TronSigner
-	feeCalc      relay.FeeCalculator
+	feeCalc      relayer.FeeCalculator
 	errCh        chan error
 	logger       *log.Logger
 
@@ -52,7 +51,7 @@ func NewTransactionExecutor(
 	client *Client,
 	contractAddr string,
 	signer signer.TronSigner,
-	feeCalc relay.FeeCalculator,
+	feeCalc relayer.FeeCalculator,
 	txTracker *chain.TxTracker,
 ) *TransactionExecutor {
 	return &TransactionExecutor{
@@ -91,9 +90,9 @@ func (e *TransactionExecutor) Init(errCh chan error) error {
 }
 
 // Execute 执行单个消息
-func (e *TransactionExecutor) Execute(ctx context.Context, msg relay.Message) error {
+func (e *TransactionExecutor) Execute(ctx context.Context, msg relayer.Message) error {
 	switch m := msg.(type) {
-	case relay.BatchOutMsg:
+	case relayer.ConfirmBatchMsg:
 		return e.executeBatchOut(ctx, m)
 	default:
 		return fmt.Errorf("unsupported message type: %T", msg)
@@ -121,11 +120,11 @@ func (e *TransactionExecutor) Stop() error {
 }
 
 // Status 返回执行器状态
-func (e *TransactionExecutor) Status() (*relay.ExecutorStatus, error) {
+func (e *TransactionExecutor) Status() (*relayer.ExecutorStatus, error) {
 	// 获取账户余额
 	balance, err := e.client.GetBalance(e.signer.TronAddress())
 	if err != nil {
-		return &relay.ExecutorStatus{
+		return &relayer.ExecutorStatus{
 			Nonce:     0, // Tron 没有 nonce 概念
 			Balance:   big.NewInt(0),
 			IsRunning: false,
@@ -133,7 +132,7 @@ func (e *TransactionExecutor) Status() (*relay.ExecutorStatus, error) {
 		}, err
 	}
 
-	return &relay.ExecutorStatus{
+	return &relayer.ExecutorStatus{
 		Nonce:     0, // Tron 没有 nonce 概念
 		Balance:   balance,
 		IsRunning: true,
@@ -203,7 +202,7 @@ func (e *TransactionExecutor) callContract(ctx context.Context, methodName strin
 }
 
 // executeBatchOut 执行批量跨出消息
-func (e *TransactionExecutor) executeBatchOut(ctx context.Context, msg relay.BatchOutMsg) error {
+func (e *TransactionExecutor) executeBatchOut(ctx context.Context, msg relayer.ConfirmBatchMsg) error {
 	e.logger.Debug("Executing batch out message", map[string]any{
 		"compositeNonce0": msg.CompositeNonce[0].String(),
 		"compositeNonce1": msg.CompositeNonce[1].String(),

@@ -1,4 +1,4 @@
-package relay
+package relayer
 
 import (
 	"context"
@@ -9,8 +9,8 @@ import (
 	"github.com/st-chain/me-bridge/log"
 )
 
-// Relay 跨链中继器
-type Relay struct {
+// Relayer 跨链中继器
+type Relayer struct {
 	name string
 
 	// 区块链端点
@@ -46,8 +46,8 @@ type RelayStatus struct {
 }
 
 // NewRelay 创建新的中继器
-func NewRelay(name string, source, target Endpoint) *Relay {
-	return &Relay{
+func NewRelay(name string, source, target Endpoint) *Relayer {
+	return &Relayer{
 		name:   name,
 		source: source,
 		target: target,
@@ -57,12 +57,12 @@ func NewRelay(name string, source, target Endpoint) *Relay {
 }
 
 // Name 返回中继器名称
-func (r *Relay) Name() string {
+func (r *Relayer) Name() string {
 	return r.name
 }
 
 // Start 启动中继器
-func (r *Relay) Start(ctx context.Context) error {
+func (r *Relayer) Start(ctx context.Context) error {
 	r.ctx, r.cancel = context.WithCancel(ctx)
 
 	// 初始化状态管理器
@@ -97,16 +97,16 @@ func (r *Relay) Start(ctx context.Context) error {
 	r.logger.Info("Relay started", map[string]any{
 		"name":             r.name,
 		"sourceHeight":     r.state.Source.Listener.Height.String(),
-		"sourceEventNonce": r.state.Source.Listener.EventNonce.String(),
+		"sourceEventNonce": r.state.Source.Listener.EventNonce,
 		"targetHeight":     r.state.Target.Listener.Height.String(),
-		"targetEventNonce": r.state.Target.Listener.EventNonce.String(),
+		"targetEventNonce": r.state.Target.Listener.EventNonce,
 	})
 
 	return nil
 }
 
 // initSource 初始化源端点
-func (r *Relay) initSource() error {
+func (r *Relayer) initSource() error {
 	// 加载端点状态
 	state, err := r.stateMgr.Load()
 	if err != nil {
@@ -145,7 +145,7 @@ func (r *Relay) initSource() error {
 }
 
 // initTarget 初始化目标端点
-func (r *Relay) initTarget() error {
+func (r *Relayer) initTarget() error {
 	// 加载端点状态
 	state, err := r.stateMgr.Load()
 	if err != nil {
@@ -184,7 +184,7 @@ func (r *Relay) initTarget() error {
 }
 
 // processSourceLoop 处理源链消息（消息路由）
-func (r *Relay) processSourceLoop() {
+func (r *Relayer) processSourceLoop() {
 	defer r.wg.Done()
 
 	for {
@@ -198,7 +198,7 @@ func (r *Relay) processSourceLoop() {
 			// 根据消息类型路由到不同的执行器
 			if err := r.processSourceMsg(msg); err != nil {
 				r.logger.Error("Failed to route source message", map[string]any{
-					"nonce": msg.GetNonce().String(),
+					"nonce": msg.GetNonce(),
 					"error": err,
 				})
 				r.errCh <- fmt.Errorf("source message routing error: %w", err)
@@ -208,7 +208,7 @@ func (r *Relay) processSourceLoop() {
 			// 更新源链状态
 			r.state.Source.Listener.EventNonce = msg.GetNonce()
 			r.logger.Debug("Source message processed", map[string]any{
-				"nonce": msg.GetNonce().String(),
+				"nonce": msg.GetNonce(),
 			})
 
 		case <-r.ctx.Done():
@@ -219,26 +219,28 @@ func (r *Relay) processSourceLoop() {
 }
 
 // processSourceMsg 源链消息到对应的执行器
-func (r *Relay) processSourceMsg(msg Message) error {
+func (r *Relayer) processSourceMsg(msg Message) error {
 	switch m := msg.(type) {
-	case SendInMsg:
+	case AddBridgeTokenMsg:
+		// 添加跨链代币消息：源链 → 目标链
+		r.logger.Info("Routing AddBridgeTokenMsg to target executor", map[string]any{
+			"eventNonce": m.EventNonce,
+			"token":      m.TokenContract,
+			"name":       m.Name,
+			"symbol":     m.Symbol,
+			"decimals":   m.Decimals,
+		})
+		executor := r.target.Executor()
+		return executor.Execute(r.ctx, msg)
+
+	case SendToMeMsg:
+		// 跨入消息：源链 → 目标链
 		r.logger.Info("Routing SendIn message to target executor", map[string]any{
 			"token":    m.TokenContract,
 			"sender":   m.Sender,
 			"receiver": m.Receiver,
 			"amount":   m.Amount,
-			"nonce":    m.EventNonce.String(),
-		})
-		executor := r.target.Executor()
-		return executor.Execute(r.ctx, msg)
-
-	case AddTokenMsg:
-		r.logger.Info("Routing AddToken message to target executor", map[string]any{
-			"token":    m.TokenContract,
-			"name":     m.Name,
-			"symbol":   m.Symbol,
-			"decimals": m.Decimals,
-			"nonce":    m.EventNonce.String(),
+			"nonce":    m.EventNonce,
 		})
 		executor := r.target.Executor()
 		return executor.Execute(r.ctx, msg)
@@ -249,7 +251,7 @@ func (r *Relay) processSourceMsg(msg Message) error {
 }
 
 // processTargetLoop 处理目标链消息（消息路由）
-func (r *Relay) processTargetLoop() {
+func (r *Relayer) processTargetLoop() {
 	defer r.wg.Done()
 
 	for {
@@ -263,7 +265,7 @@ func (r *Relay) processTargetLoop() {
 			// 根据消息类型路由到不同的执行器
 			if err := r.processTargetMsg(msg); err != nil {
 				r.logger.Error("Failed to route target message", map[string]any{
-					"nonce": msg.GetNonce().String(),
+					"nonce": msg.GetNonce(),
 					"error": err,
 				})
 				r.errCh <- fmt.Errorf("target message routing error: %w", err)
@@ -273,7 +275,7 @@ func (r *Relay) processTargetLoop() {
 			// 更新目标链状态
 			r.state.Target.Listener.EventNonce = msg.GetNonce()
 			r.logger.Debug("Target message processed", map[string]any{
-				"nonce": msg.GetNonce().String(),
+				"nonce": msg.GetNonce(),
 			})
 
 		case <-r.ctx.Done():
@@ -284,28 +286,46 @@ func (r *Relay) processTargetLoop() {
 }
 
 // processTargetMsg 路由目标链消息到对应的执行器
-func (r *Relay) processTargetMsg(msg Message) error {
+func (r *Relayer) processTargetMsg(msg Message) error {
 	switch m := msg.(type) {
-	case CreateBatchMsg:
-		// 单笔跨出消息：目标链 → 源链
-		r.logger.Info("Routing PerOut message to source executor (for signing)", map[string]any{
-			"txHash":   m.TxHash,
-			"sender":   m.Sender,
-			"receiver": m.Receiver,
-			"amount":   m.Amount,
-			"nonce":    m.BatchNonce.String(),
+	case RelaySetConfirmMsg:
+		// RelaySet 确认消息：目标链 → 目标链
+		r.logger.Info("Routing RelaySetConfirmMsg to target executor", map[string]any{
+			"chainName":    m.ChainName,
+			"relayerNonce": m.RelayerNonce,
+		})
+		executor := r.target.Executor()
+		return executor.Execute(r.ctx, msg)
+
+	case RelaySetUpdateMsg:
+		// RelaySet 更新消息：目标链 → 源链
+		r.logger.Info("Routing RelaySetUpdateMsg to source executor", map[string]any{
+			"chainName":    m.RawData.ChainName,
+			"relayerNonce": m.RawData.RelayerNonce,
 		})
 		executor := r.source.Executor()
 		return executor.Execute(r.ctx, msg)
 
-	case BatchOutMsg:
-		// 批量跨出消息：目标链 → 目标链
-		r.logger.Info("Routing BatchOut message to target executor", map[string]any{
-			"token":          m.Token,
-			"compositeNonce": m.CompositeNonce,
-			"receivers":      len(m.Recivers),
+	case OutgoingBatchConfirmMsg:
+		// 批量跨出确认消息：目标链 → 目标链
+		r.logger.Info("Routing batch confirm message to target executor", map[string]any{
+			"token":        m.TokenContract,
+			"batchNonce":   m.BatchNonce,
+			"relayerNonce": m.RelayNonce,
+			"batchTimeout": m.BatchTimeout,
 		})
 		executor := r.target.Executor()
+		return executor.Execute(r.ctx, msg)
+
+	case OutgoingBatchMsg:
+		// 批量跨出消息：目标链 → 源链
+		r.logger.Info("Routing batch message to source executor", map[string]any{
+			"token":        m.RawData.TokenContract,
+			"batchNonce":   m.RawData.BatchNonce,
+			"relayerNonce": m.CompositeNonce[0],
+			"batchTimeout": m.BatchTimeout,
+		})
+		executor := r.source.Executor()
 		return executor.Execute(r.ctx, msg)
 
 	default:
@@ -314,7 +334,7 @@ func (r *Relay) processTargetMsg(msg Message) error {
 }
 
 // persistState 定期持久化状态
-func (r *Relay) stateLoop() {
+func (r *Relayer) stateLoop() {
 	defer r.wg.Done()
 
 	ticker := time.NewTicker(5 * time.Second)
@@ -337,7 +357,7 @@ func (r *Relay) stateLoop() {
 }
 
 // errorLoop 监控错误并处理
-func (r *Relay) errorLoop() {
+func (r *Relayer) errorLoop() {
 	defer r.wg.Done()
 
 	for {
@@ -361,7 +381,7 @@ func (r *Relay) errorLoop() {
 }
 
 // Stop 停止中继器
-func (r *Relay) Stop() error {
+func (r *Relayer) Stop() error {
 	if r.cancel != nil {
 		r.cancel()
 	}
@@ -382,7 +402,7 @@ func (r *Relay) Stop() error {
 }
 
 // HeaStatuslth 返回中继器状态
-func (r *Relay) Status() (*RelayStatus, error) {
+func (r *Relayer) Status() (*RelayStatus, error) {
 	sourceStatus, err := r.source.Status()
 	if err != nil {
 		return nil, fmt.Errorf("failed to get source endpoint status: %w", err)
@@ -406,7 +426,7 @@ func (r *Relay) Status() (*RelayStatus, error) {
 }
 
 // stateCheck 定期进行健康检查
-func (r *Relay) stateCheck() {
+func (r *Relayer) stateCheck() {
 	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()
 

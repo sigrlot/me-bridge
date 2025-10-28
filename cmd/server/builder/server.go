@@ -5,7 +5,6 @@ import (
 
 	"github.com/st-chain/me-bridge/config"
 	"github.com/st-chain/me-bridge/infra"
-	"github.com/st-chain/me-bridge/relay"
 	"github.com/st-chain/me-bridge/server"
 )
 
@@ -22,7 +21,7 @@ func NewServerWithConfig(conf *config.ServerConfig) (*server.Server, error) {
 	}
 
 	// 使用配置创建跨链桥组
-	relays := make(map[string]*relay.Relay)
+	relays := make(map[string]*relayer.Relay)
 	for _, relayConf := range conf.Relays {
 		rly, err := NewRelayWithConfig(clusters, relayConf)
 		if err != nil {
