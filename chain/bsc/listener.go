@@ -103,20 +103,23 @@ func (l *EventListener) Status() (*relayer.ListenerStatus, error) {
 	return &relayer.ListenerStatus{
 		Name:       l.client.Name() + "-listener",
 		Height:     big.NewInt(0), // TODO: 实现当前监听高度
-		EventNonce: big.NewInt(0), // TODO: 实现当前处理的消息 nonce
+		EventNonce: 0,             // TODO: 实现当前处理的消息 nonce
 		IsRunning:  true,
 	}, nil
 }
 
 // subscribeNewEvents 订阅新的跨链事件
 func (l *EventListener) subscribeNewEvents(msgChan chan<- relayer.Message) error {
+	ctx, cancel := context.WithTimeout(l.ctx, l.client.timeout)
+	defer cancel()
+
 	query := ethereum.FilterQuery{
 		Addresses: []common.Address{common.HexToAddress(l.contractAddress)},
 		Topics:    EventTopics,
 	}
 
 	rawLogs := make(chan types.Log)
-	sub, err := l.client.wsClient.SubscribeFilterLogs(l.ctx, query, rawLogs)
+	sub, err := l.client.wsClient.SubscribeFilterLogs(ctx, query, rawLogs)
 	if err != nil {
 		l.logger.Error("Failed to subscribe to relay logs", map[string]any{
 			"address": l.contractAddress,
@@ -173,6 +176,9 @@ func (l *EventListener) subscribeNewEvents(msgChan chan<- relayer.Message) error
 
 // filterHistoricalEvents 获取历史事件
 func (l *EventListener) filterHistoricalEvents(fromHeight, toHeight *big.Int, msgChan chan<- relayer.Message) error {
+	ctx, cancel := context.WithTimeout(l.ctx, l.client.timeout)
+	defer cancel()
+
 	query := ethereum.FilterQuery{
 		FromBlock: fromHeight,
 		ToBlock:   toHeight,
@@ -180,7 +186,7 @@ func (l *EventListener) filterHistoricalEvents(fromHeight, toHeight *big.Int, ms
 		Topics:    EventTopics,
 	}
 
-	rawLogs, err := l.client.client.FilterLogs(context.Background(), query)
+	rawLogs, err := l.client.client.FilterLogs(ctx, query)
 	if err != nil {
 		return err
 	}

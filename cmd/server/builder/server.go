@@ -11,6 +11,7 @@ import (
 // NewServerWithConfig 使用配置创建服务器
 func NewServerWithConfig(conf *config.ServerConfig) (*server.Server, error) {
 	// 使用配置创建节点集群
+	// TODO: 更改创建方式，不使用预先准备的集群，避免不同relay使用冲突
 	clusters := make(map[string]*infra.Cluster)
 	for _, networkConf := range conf.Networks {
 		cluster, err := NewClusterWithConfig(networkConf)

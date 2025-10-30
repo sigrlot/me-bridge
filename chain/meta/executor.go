@@ -29,6 +29,8 @@ var gasLimits = map[string]uint64{
 
 // TransactionExecutor 实现 relayer.Executor 接口，执行 Meta 链上的跨链交易
 type TransactionExecutor struct {
+	gravityId string
+
 	client *Client
 	errCh  chan error
 	logger *log.Logger
@@ -109,6 +111,22 @@ func (e *TransactionExecutor) Init(errCh chan error) error {
 	return nil
 }
 
+// ObservedState 获取当前链上已确认的跨链消息状态
+func (e *TransactionExecutor) ObservedState(network string) (height *big.Int, eventNonce uint64, err error) {
+	ctx, cancel := context.WithTimeout(e.ctx, e.client.timeout)
+	defer cancel()
+
+	// TODO: 获取 eventNonce
+	resp, err := e.client.gravity.LastObservedBlockHeight(ctx, &gravitypes.QueryLastObservedBlockHeightRequest{
+		ChainName: network,
+	})
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to get last observed height: %w", err)
+	}
+
+	return new(big.Int).SetUint64(resp.ExternalBlockHeight), 0, nil
+}
+
 // Execute 执行单个消息
 func (e *TransactionExecutor) Execute(ctx context.Context, msg relayer.Message) error {
 	switch m := msg.(type) {
@@ -118,6 +136,8 @@ func (e *TransactionExecutor) Execute(ctx context.Context, msg relayer.Message) 
 		return e.executeAddBridgeTokenMsg(ctx, m)
 	case relayer.SendToMeMsg:
 		return e.executeSendToMeMsg(ctx, m)
+	case relayer.CreateBatchMsg:
+		return e.executeCreateBatchMsg(ctx, m)
 	case relayer.OutgoingBatchConfirmMsg:
 		return e.executeOutgoingBatchConfirmMsg(ctx, m)
 	default:
@@ -396,6 +416,59 @@ func (e *TransactionExecutor) executeSendToMeMsg(ctx context.Context, msg relaye
 	return nil
 }
 
+// executeCreateBatchMsg 执行创建批次消息
+func (e *TransactionExecutor) executeCreateBatchMsg(ctx context.Context, msg relayer.CreateBatchMsg) error {
+	e.logger.Debug("Executing create batch message", map[string]any{})
+
+	gravityMsg := &gravitypes.MsgRequestBatch{
+		Sender:     e.signer.CosmosAddress().String(),
+		Denom:      msg.TokenContract,
+		MinimumFee: cosmostypes.NewInt(e.feeCalc.CalculateFee()),
+		FeeReceive: e.signer.CosmosAddress().String(),
+		ChainName:  msg.ChainName,
+		BaseFee:    cosmostypes.NewInt(0),
+	}
+
+	txBytes, err := e.buildTx(ctx, gravityMsg)
+	if err != nil {
+		e.failedCount.Add(1)
+		e.logger.Error("Failed to build RequestBatch transaction", map[string]any{
+			"sender":    e.signer.CosmosAddress().String(),
+			"chainName": msg.ChainName,
+			"denom":     msg.TokenContract,
+			"error":     err,
+		})
+		return fmt.Errorf("failed to build RequestBatch transaction: %w", err)
+	}
+
+	txResp, err := e.client.tx.BroadcastTx(ctx, &txtypes.BroadcastTxRequest{
+		TxBytes: txBytes,
+		Mode:    txtypes.BroadcastMode_BROADCAST_MODE_SYNC,
+	})
+	if err != nil {
+		e.failedCount.Add(1)
+		e.logger.Error("Failed to submit create batch transaction", map[string]any{
+			"error": err,
+			"nonce": e.sequence.Load(),
+		})
+		return fmt.Errorf("failed to submit create batch transaction: %w", err)
+	}
+
+	// 成功发送交易
+	e.sequence.Add(1)
+	e.executedCount.Add(1)
+
+	// 跟踪交易
+	e.txTracker.Track(txResp.TxResponse.TxHash, e.signer.Address("cosmos"), e.sequence.Load())
+
+	e.logger.Info("CreateBatch transaction sent", map[string]any{
+		"txHash": txResp.TxResponse.TxHash,
+		"nonce":  e.sequence.Load(),
+	})
+
+	return nil
+}
+
 // executeOutgoingBatchConfirmMsg 执行创建批次确认消息
 func (e *TransactionExecutor) executeOutgoingBatchConfirmMsg(ctx context.Context, msg relayer.OutgoingBatchConfirmMsg) error {
 	e.logger.Debug("Executing create batch message", map[string]any{
@@ -413,7 +486,7 @@ func (e *TransactionExecutor) executeOutgoingBatchConfirmMsg(ctx context.Context
 		TokenContract: msg.TokenContract,
 		Nonce:         msg.BatchNonce,
 	})
-	checkpoint, err := batchResp.Batch.GetCheckpoint("gravityId") // TODO: 添加 gravityId
+	checkpoint, err := batchResp.Batch.GetCheckpoint(e.gravityId) // TODO: 添加 gravityId
 	if err != nil {
 		return fmt.Errorf("failed to get batch checkpoint: %w", err)
 	}

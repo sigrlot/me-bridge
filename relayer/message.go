@@ -42,9 +42,9 @@ type RelaySetUpdateMsg struct {
 }
 
 type RelaySetConfirmEvent struct {
-	ChainName    string `json:"chain_name"`
-	RelayerNonce uint64 `json:"relayer_nonce"` // TODO: 事件中添加 nonce
-	Sender       string `json:"sender"`
+	ChainName string `json:"chain_name"`
+	// RelayerNonce uint64 `json:"relayer_nonce"`
+	Sender string `json:"sender"`
 }
 
 func (m RelaySetUpdateMsg) GetNonce() uint64 {
@@ -106,6 +106,20 @@ func (m SendToMeMsg) Verify(nonce uint64) bool {
 	dataValid := m.Sender != "" && m.Receiver != "" && m.Amount != ""
 
 	return baseValid && dataValid
+}
+
+// CreateBatchMsg 代表创建批次消息
+type CreateBatchMsg struct {
+	ChainName     string `json:"chain_name"`
+	TokenContract string `json:"token_contract"`
+}
+
+func (m CreateBatchMsg) GetNonce() uint64 {
+	return 0
+}
+
+func (m CreateBatchMsg) Verify(nonce uint64) bool {
+	return m.ChainName != "" && m.TokenContract != ""
 }
 
 // OutgoingBatchConfirmMsg 代表批量跨出的确认消息

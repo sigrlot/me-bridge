@@ -7,6 +7,9 @@ import (
 
 // Endpoint 是跨链端点，包含监听器和执行器
 type Endpoint interface {
+	// Name 返回端点名称
+	Name() string
+
 	// Listener 获取当前的 Listener
 	Listener() Listener
 
@@ -56,6 +59,9 @@ type Executor interface {
 
 	// Execute 执行单个跨链消息
 	Execute(ctx context.Context, msg Message) error
+
+	// ObservedHeight 获取当前链上已确认的跨链消息状态
+	ObservedHeight() (height uint64, externalHeight uint64, err error)
 
 	// Status 返回执行器健康状态
 	Status() (*ExecutorStatus, error)

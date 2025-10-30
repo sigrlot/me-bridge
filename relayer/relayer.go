@@ -3,6 +3,7 @@ package relayer
 import (
 	"context"
 	"fmt"
+	"math/big"
 	"sync"
 	"time"
 
@@ -18,8 +19,8 @@ type Relayer struct {
 	target Endpoint
 
 	// 消息队列
-	sourceQueue *Queue
-	targetQueue *Queue
+	sourceQueue chan Message
+	targetQueue chan Message
 
 	// 状态管理
 	state    *RelayStatus
@@ -68,12 +69,25 @@ func (r *Relayer) Start(ctx context.Context) error {
 	// 初始化状态管理器
 	r.stateMgr = NewFileStateManager(r.name)
 
+	// 获取可用的监听器和执行器
+	if err := r.source.Refresh(); err != nil {
+		return fmt.Errorf("failed to refresh source endpoint: %w", err)
+	}
+	if err := r.target.Refresh(); err != nil {
+		return fmt.Errorf("failed to refresh target endpoint: %w", err)
+	}
+
+	targetHeight, sourceHeight, err := r.target.Executor().ObservedHeight()
+	if err != nil {
+		return fmt.Errorf("failed to get observed height from target executor: %w", err)
+	}
+
 	// 初始化源端点
-	if err := r.initSource(); err != nil {
+	if err := r.startSource(new(big.Int).SetUint64(sourceHeight)); err != nil {
 		return fmt.Errorf("failed to init source endpoint: %w", err)
 	}
 	// 初始化目标端点
-	if err := r.initTarget(); err != nil {
+	if err := r.startTarget(new(big.Int).SetUint64(targetHeight)); err != nil {
 		return fmt.Errorf("failed to init target endpoint: %w", err)
 	}
 
@@ -81,6 +95,10 @@ func (r *Relayer) Start(ctx context.Context) error {
 	r.wg.Add(2)
 	go r.processSourceLoop()
 	go r.processTargetLoop()
+
+	// 启动定期批次构建
+	r.wg.Add(1)
+	go r.buildBatchLoop()
 
 	// 启动状态持久化
 	r.wg.Add(1)
@@ -105,21 +123,9 @@ func (r *Relayer) Start(ctx context.Context) error {
 	return nil
 }
 
-// initSource 初始化源端点
-func (r *Relayer) initSource() error {
-	// 加载端点状态
-	state, err := r.stateMgr.Load()
-	if err != nil {
-		return fmt.Errorf("failed to load source state: %w", err)
-	}
-
-	// 初始化消息队列
-	r.sourceQueue = NewQueue(state.Source.Listener.EventNonce, 1024)
-
+// startSource 启动源端点
+func (r *Relayer) startSource(height *big.Int) error {
 	// 获取可用的监听器和执行器
-	if err := r.source.Refresh(); err != nil {
-		return fmt.Errorf("failed to refresh source endpoint: %w", err)
-	}
 	listener := r.source.Listener()
 	executor := r.source.Executor()
 
@@ -127,7 +133,7 @@ func (r *Relayer) initSource() error {
 	if err := listener.Init(r.errCh); err != nil {
 		return fmt.Errorf("failed to init source listener: %w", err)
 	}
-	if err := listener.Subscribe(r.ctx, state.Source.Listener.Height, r.sourceQueue.InChan()); err != nil {
+	if err := listener.Subscribe(r.ctx, height, r.sourceQueue); err != nil {
 		return fmt.Errorf("failed to subscribe source listener: %w", err)
 	}
 
@@ -137,28 +143,15 @@ func (r *Relayer) initSource() error {
 	}
 
 	r.logger.Info("Source chain initialized", map[string]any{
-		"fromHeight": state.Source.Listener.Height,
-		"eventNonce": state.Source.Listener.EventNonce,
+		"fromHeight": height,
 	})
 
 	return nil
 }
 
-// initTarget 初始化目标端点
-func (r *Relayer) initTarget() error {
-	// 加载端点状态
-	state, err := r.stateMgr.Load()
-	if err != nil {
-		return fmt.Errorf("failed to load target state: %w", err)
-	}
-
-	// 初始化消息队列
-	r.targetQueue = NewQueue(state.Target.Listener.EventNonce, 1024)
-
+// startTarget 启动目标端点
+func (r *Relayer) startTarget(height *big.Int) error {
 	// 获取可用的监听器和执行器
-	if err := r.target.Refresh(); err != nil {
-		return fmt.Errorf("failed t6o refresh target endpoint: %w", err)
-	}
 	listener := r.target.Listener()
 	executor := r.target.Executor()
 
@@ -166,7 +159,7 @@ func (r *Relayer) initTarget() error {
 	if err := listener.Init(r.errCh); err != nil {
 		return fmt.Errorf("failed to start target listener: %w", err)
 	}
-	if err := listener.Subscribe(r.ctx, state.Target.Listener.Height, r.targetQueue.InChan()); err != nil {
+	if err := listener.Subscribe(r.ctx, height, r.targetQueue); err != nil {
 		return fmt.Errorf("failed to subscribe target listener: %w", err)
 	}
 
@@ -176,8 +169,7 @@ func (r *Relayer) initTarget() error {
 	}
 
 	r.logger.Info("Target chain initialized", map[string]any{
-		"fromHeight": state.Target.Listener.Height,
-		"eventNonce": state.Target.Listener.EventNonce,
+		"fromHeight": height,
 	})
 
 	return nil
@@ -189,7 +181,7 @@ func (r *Relayer) processSourceLoop() {
 
 	for {
 		select {
-		case msg, ok := <-r.sourceQueue.OutChan():
+		case msg, ok := <-r.sourceQueue:
 			if !ok {
 				r.logger.Info("Source queue closed")
 				return
@@ -256,12 +248,11 @@ func (r *Relayer) processTargetLoop() {
 
 	for {
 		select {
-		case msg, ok := <-r.targetQueue.OutChan():
+		case msg, ok := <-r.targetQueue:
 			if !ok {
 				r.logger.Info("Target queue closed")
 				return
 			}
-
 			// 根据消息类型路由到不同的执行器
 			if err := r.processTargetMsg(msg); err != nil {
 				r.logger.Error("Failed to route target message", map[string]any{
@@ -330,6 +321,33 @@ func (r *Relayer) processTargetMsg(msg Message) error {
 
 	default:
 		return fmt.Errorf("unknown message type from target chain: %T", msg)
+	}
+}
+
+// buildBatchLoop 定期构建批次消息
+func (r *Relayer) buildBatchLoop() {
+	defer r.wg.Done()
+
+	ticker := time.NewTicker(30 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ticker.C:
+			// 构建目标链批次
+			msg := &CreateBatchMsg{
+				ChainName:     r.source.Name(),
+				TokenContract: "",
+			}
+
+			if err := r.target.Executor().Execute(r.ctx, msg); err != nil {
+				r.logger.Error("Failed to build batch in target", map[string]any{"error": err})
+				// TODO: 构建失败处理（已有待处理batch、缺少交易等）
+				r.errCh <- fmt.Errorf("build batch error: %w", err)
+			}
+
+		case <-r.ctx.Done():
+			r.logger.Info("Batch builder stopped")
+		}
 	}
 }
 

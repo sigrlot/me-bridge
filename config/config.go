@@ -1,5 +1,7 @@
 package config
 
+import "google.golang.org/genproto/googleapis/devtools/source/v1"
+
 // APIConfig 定义 API 服务器配置
 type APIConfig struct {
 	IP      string `yaml:"ip" json:"ip"`           // 服务器IP地址
