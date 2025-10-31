@@ -20,19 +20,15 @@ var _ chain.Client = (*Client)(nil)
 
 // BSC 客户端
 type Client struct {
-	chainID  *big.Int
-	rpcURI   string
-	wsURI    string
-	client   *ethclient.Client
-	wsClient *ethclient.Client
-
-	logger  *log.Logger
+	chainID *big.Int
+	rpc     string
+	client  *ethclient.Client
 	timeout time.Duration
+	logger  *log.Logger
 
-	// Gas 价格缓存
-	gasPrice           atomic.Pointer[big.Int]
-	priceUpdatedAt     time.Time
-	priceCacheDuration time.Duration
+	currentHeight   atomic.Uint64
+	currentGasPrice atomic.Uint64
+	maxGasPrice     uint64 // GasPrice上限（wei）
 
 	ctx     context.Context
 	cancel  context.CancelFunc
@@ -43,22 +39,19 @@ type Client struct {
 // 创建新的 BSC 客户端实例
 func NewClient(
 	chainID *big.Int,
-	rpcURI,
-	wsURI string,
+	rpc string,
+	timeout time.Duration,
 ) *Client {
 	ctx, cancel := context.WithCancel(context.Background())
 
 	return &Client{
 		chainID: chainID,
-		rpcURI:  rpcURI,
-		wsURI:   wsURI,
-
+		rpc:     rpc,
+		timeout: timeout,
 		logger:  log.WithComponent("bsc-client"),
-		timeout: 30 * time.Second,
 
-		priceCacheDuration: 60 * time.Second,
-		ctx:                ctx,
-		cancel:             cancel,
+		ctx:    ctx,
+		cancel: cancel,
 	}
 }
 
@@ -66,28 +59,79 @@ func (c *Client) Name() string {
 	return "bsc"
 }
 
-// Connect 创建连接并初始化客户端
-func (c *Client) Connect() error {
-	client, err := ethclient.Dial(c.rpcURI)
+// Init 初始化客户端
+func (c *Client) Init() error {
+	client, err := ethclient.Dial(c.rpc)
 	if err != nil {
 		return err
 	}
+
 	c.client = client
 
-	wsClient, err := ethclient.Dial(c.wsURI)
-	if err != nil {
-		c.client.Close()
-		return err
-	}
-	c.wsClient = wsClient
-
-	// 启动监控循环
-	c.startMonitorLoops()
+	c.updateState()   // 初始化状态
+	go c.updateLoop() // 启动监控循环
 
 	c.logger.Info("Connected to BSC node", map[string]any{
-		"rpcURI": c.rpcURI,
-		"wsURI":  c.wsURI,
+		"chainID": c.chainID.String(),
+		"rpcURI":  c.rpc,
 	})
+
+	return nil
+}
+
+// updateLoop 启动更新循环
+// 重要：用于支持节点区块落后自动报警/更新
+func (c *Client) updateLoop() {
+	// 启动 Gas 价格更新循环
+	c.wg.Add(1)
+	go func() {
+		defer c.wg.Done()
+
+		ticker := time.NewTicker(5 * time.Minute)
+		defer ticker.Stop()
+
+		for {
+			select {
+			case <-c.ctx.Done():
+				c.logger.Info("Gas price updater stopped")
+				return
+			case <-ticker.C:
+				if err := c.updateState(); err != nil {
+					c.logger.Error("Failed to update gas price", map[string]any{"error": err})
+				}
+			}
+		}
+	}()
+}
+
+// updateState 从节点获取最新的状态信息
+func (c *Client) updateState() error {
+	ctx, cancel := context.WithTimeout(context.Background(), c.timeout)
+	defer cancel()
+
+	// 获取最新区块高度
+	header, err := c.client.HeaderByNumber(ctx, nil)
+	if err != nil {
+		c.logger.Warn("Failed to update latest height", map[string]any{"error": err})
+		return err
+	}
+	c.currentHeight.Store(header.Number.Uint64())
+
+	// 获取最新 Gas 价格
+	gasPrice, err := c.client.SuggestGasPrice(ctx)
+	if err != nil {
+		c.logger.Warn("Failed to update gas price", map[string]any{"error": err})
+		return err
+	}
+
+	// 应用 Gas Price 上限
+	maxGasPrice := new(big.Int).SetUint64(c.maxGasPrice)
+	if gasPrice.Cmp(maxGasPrice) > 0 && maxGasPrice.Cmp(big.NewInt(0)) > 0 {
+		gasPrice = maxGasPrice
+	}
+	c.currentGasPrice.Store(gasPrice.Uint64())
+
+	c.logger.Debug("Gas price updated", map[string]any{"gasPrice": gasPrice.String()})
 
 	return nil
 }
@@ -103,24 +147,22 @@ func (c *Client) Close() error {
 	c.wg.Wait()
 
 	c.client.Close()
-	c.wsClient.Close()
 
 	c.logger.Info("BSC client closed")
 	return nil
 }
 
 // LatestHeight 获取最新区块高度
-func (c *Client) LatestHeight() (*big.Int, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), c.timeout)
-	defer cancel()
-
-	header, err := c.client.HeaderByNumber(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	return header.Number, nil
+func (c *Client) LatestHeight() uint64 {
+	return c.currentHeight.Load()
 }
 
+// GasPrice 获取gas价格
+func (c *Client) GasPrice() uint64 {
+	return c.currentGasPrice.Load()
+}
+
+// GetBalance 获取地址余额
 func (c *Client) GetBalance(address string) (*big.Int, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), c.timeout)
 	defer cancel()
@@ -134,56 +176,6 @@ func (c *Client) GetNonce(address string) (uint64, error) {
 	defer cancel()
 
 	return c.client.PendingNonceAt(ctx, common.HexToAddress(address))
-}
-
-// GetGasPrice 获取gas价格(缓存机制)
-func (c *Client) GasPrice() *big.Int {
-	return c.gasPrice.Load()
-}
-
-// UpdateGasPrice 从节点获取最新的gas价格并更新缓存
-func (c *Client) UpdateGasPrice() error {
-	ctx, cancel := context.WithTimeout(context.Background(), c.timeout)
-	defer cancel()
-
-	gasPrice, err := c.client.SuggestGasPrice(ctx)
-	if err != nil {
-		c.logger.Warn("Failed to update gas price", map[string]any{"error": err})
-		return err
-	}
-
-	c.gasPrice.Store(gasPrice)
-	c.priceUpdatedAt = time.Now()
-	c.logger.Debug("Gas price updated", map[string]any{"gasPrice": gasPrice.String()})
-
-	return nil
-}
-
-// startMonitorLoops 启动所有监控循环
-func (c *Client) startMonitorLoops() {
-	// 首次更新
-	c.UpdateGasPrice()
-
-	// 启动 Gas 价格更新循环
-	c.wg.Add(1)
-	go func() {
-		defer c.wg.Done()
-
-		ticker := time.NewTicker(c.priceCacheDuration)
-		defer ticker.Stop()
-
-		for {
-			select {
-			case <-c.ctx.Done():
-				c.logger.Info("Gas price updater stopped")
-				return
-			case <-ticker.C:
-				if err := c.UpdateGasPrice(); err != nil {
-					c.logger.Error("Failed to update gas price", map[string]any{"error": err})
-				}
-			}
-		}
-	}()
 }
 
 // WaitTransactionReceipt 等待交易上链并返回回执

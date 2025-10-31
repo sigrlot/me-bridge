@@ -1,32 +1,49 @@
 package relayer
 
+type NonceType string
+
+const (
+	RelayerNonce NonceType = "RelayerNonce"
+	EventNonce   NonceType = "EventNonce"
+	BatchNonce   NonceType = "BatchNonce"
+)
+
 // Message 通用消息接口
 type Message interface {
-	// GetNonce 返回消息的nonce
-	GetNonce() uint64
+	// GetNonce 返回消息的nonce类型和值
+	GetNonce() (nonceType NonceType, nonce uint64)
 
 	// Verify 验证消息内容是否合法
-	Verify(nonce uint64) bool
+	Verify() bool
+}
+
+type BaseMessage struct {
+	ChainName string `json:"chain_name"`
+	Height    uint64 `json:"Height"`
+	TxHash    string `json:"tx_hash"`
 }
 
 // RelaySetConfirmMsg 代表中继器集合更新的确认消息
 type RelaySetConfirmMsg struct {
+	BaseMsg BaseMessage
+
 	ChainName    string `json:"chain_name"`
 	RelayerNonce uint64 `json:"relayer_nonce"`
 	Len          uint64 `json:"len"`
 }
 
-func (m RelaySetConfirmMsg) GetNonce() uint64 {
-	return m.RelayerNonce
+func (m RelaySetConfirmMsg) GetNonce() (NonceType, uint64) {
+	return RelayerNonce, m.RelayerNonce
 }
 
-func (m RelaySetConfirmMsg) Verify(nonce uint64) bool {
-	return m.ChainName != "" && m.RelayerNonce == nonce && m.Len > 0
+func (m RelaySetConfirmMsg) Verify() bool {
+	return m.ChainName != "" && m.Len > 0
 }
 
 // RelaySetUpdateMsg 代表中继器集合更新消息
 type RelaySetUpdateMsg struct {
-	RawData *RelaySetConfirmEvent `json:"raw_data"`
+	BaseMsg  BaseMessage
+	RawEvent *RelaySetConfirmEvent `json:"raw_data"`
 
 	// 交易参数
 	CurrentRelayers     []string `json:"current_relayers"`
@@ -47,13 +64,13 @@ type RelaySetConfirmEvent struct {
 	Sender string `json:"sender"`
 }
 
-func (m RelaySetUpdateMsg) GetNonce() uint64 {
-	return m.RawData.RelayerNonce
+func (m RelaySetUpdateMsg) GetNonce() (NonceType, uint64) {
+	return RelayerNonce, 0
 }
 
-func (m RelaySetUpdateMsg) Verify(nonce uint64) bool {
-	dataValid := m.RawData != nil && m.RawData.ChainName != "" && m.RawData.RelayerNonce == nonce && m.RawData.Sender != ""
-	nonceValid := m.NewRelayerNonce == nonce && m.CurrentRelayerNonce == nonce-1
+func (m RelaySetUpdateMsg) Verify() bool {
+	dataValid := m.RawEvent != nil && m.RawEvent.ChainName != "" && m.RawEvent.Sender != ""
+	nonceValid := m.NewRelayerNonce == m.CurrentRelayerNonce+1
 
 	newLen := len(m.NewRelayers)
 	newValid := len(m.NewRelayers) == newLen && len(m.NewPowers) == newLen && len(m.Vs) == newLen && len(m.Rs) == newLen && len(m.Ss) == newLen
@@ -64,6 +81,8 @@ func (m RelaySetUpdateMsg) Verify(nonce uint64) bool {
 
 // AddBridgeTokenMsg 代表添加代币消息
 type AddBridgeTokenMsg struct {
+	BaseMsg BaseMessage
+
 	ChainName     string `json:"chain_name"`
 	BlockHeight   uint64 `json:"block_height"`
 	TokenContract string `json:"token_contract"` // token合约名字
@@ -74,12 +93,12 @@ type AddBridgeTokenMsg struct {
 	Decimals uint64 `json:"decimals"`
 }
 
-func (m AddBridgeTokenMsg) GetNonce() uint64 {
-	return m.EventNonce
+func (m AddBridgeTokenMsg) GetNonce() (NonceType, uint64) {
+	return EventNonce, m.EventNonce
 }
 
-func (m AddBridgeTokenMsg) Verify(nonce uint64) bool {
-	baseValid := m.ChainName != "" && m.BlockHeight != 0 && m.TokenContract != "" && m.EventNonce == nonce
+func (m AddBridgeTokenMsg) Verify() bool {
+	baseValid := m.ChainName != "" && m.BlockHeight != 0 && m.TokenContract != ""
 	tokenValid := m.Name != "" && m.Symbol != "" && m.Decimals > 0
 
 	return baseValid && tokenValid
@@ -87,6 +106,8 @@ func (m AddBridgeTokenMsg) Verify(nonce uint64) bool {
 
 // SendToMeMsg 代表跨入消息
 type SendToMeMsg struct {
+	BaseMsg BaseMessage
+
 	ChainName     string `json:"chain_name"`
 	TokenContract string `json:"token_contract"` // token合约名字
 	BlockHeight   uint64 `json:"block_height"`
@@ -97,12 +118,12 @@ type SendToMeMsg struct {
 	Amount   string `json:"amount"`
 }
 
-func (m SendToMeMsg) GetNonce() uint64 {
-	return m.EventNonce
+func (m SendToMeMsg) GetNonce() (NonceType, uint64) {
+	return EventNonce, m.EventNonce
 }
 
-func (m SendToMeMsg) Verify(nonce uint64) bool {
-	baseValid := m.ChainName != "" && m.TokenContract != "" && m.BlockHeight != 0 && m.EventNonce == nonce
+func (m SendToMeMsg) Verify() bool {
+	baseValid := m.ChainName != "" && m.TokenContract != "" && m.BlockHeight != 0
 	dataValid := m.Sender != "" && m.Receiver != "" && m.Amount != ""
 
 	return baseValid && dataValid
@@ -110,20 +131,24 @@ func (m SendToMeMsg) Verify(nonce uint64) bool {
 
 // CreateBatchMsg 代表创建批次消息
 type CreateBatchMsg struct {
+	BaseMsg BaseMessage
+
 	ChainName     string `json:"chain_name"`
 	TokenContract string `json:"token_contract"`
 }
 
-func (m CreateBatchMsg) GetNonce() uint64 {
-	return 0
+func (m CreateBatchMsg) GetNonce() (NonceType, uint64) {
+	return BatchNonce, 0
 }
 
-func (m CreateBatchMsg) Verify(nonce uint64) bool {
+func (m CreateBatchMsg) Verify() bool {
 	return m.ChainName != "" && m.TokenContract != ""
 }
 
 // OutgoingBatchConfirmMsg 代表批量跨出的确认消息
 type OutgoingBatchConfirmMsg struct {
+	BaseMsg BaseMessage
+
 	ChainName     string `json:"chain_name"`  // TODO: 事件中添加 chain_name 字段
 	TokenContract string `json:"token"`       // TODO: 事件中添加 token 字段
 	RelayNonce    uint64 `json:"relay_nonce"` // TODO: 事件中添加 relay_nonce 字段(避免同一区块中存在更新relaySet交易，导致查询的relayNonce不正确)
@@ -132,17 +157,18 @@ type OutgoingBatchConfirmMsg struct {
 	BatchTimeout  uint64 `json:"timeout"`
 }
 
-func (m OutgoingBatchConfirmMsg) GetNonce() uint64 {
-	return m.BatchNonce
+func (m OutgoingBatchConfirmMsg) GetNonce() (NonceType, uint64) {
+	return BatchNonce, m.BatchNonce
 }
 
-func (m OutgoingBatchConfirmMsg) Verify(nonce uint64) bool {
-	return m.ChainName != "" && m.TokenContract != "" && m.BatchNonce == nonce && m.TxIds != "" && m.BatchTimeout > 0
+func (m OutgoingBatchConfirmMsg) Verify() bool {
+	return m.ChainName != "" && m.TokenContract != "" && m.TxIds != "" && m.BatchTimeout > 0
 }
 
 // OutgoingBatchMsg 代表批量跨出消息
 type OutgoingBatchMsg struct {
-	RawData *OutgoingBatchConfirmEvent `json:"raw_data"`
+	BaseMsg  BaseMessage
+	RawEvent *OutgoingBatchConfirmEvent `json:"raw_data"`
 
 	// 交易参数
 	CompositeNonce [2]uint64 `json:"composite_nonce"` // nonce[0]：代表中继器状态；nonce[1]：实际消息nonce
@@ -166,13 +192,13 @@ type OutgoingBatchConfirmEvent struct {
 	Sender        string `json:"sender"`
 }
 
-func (m OutgoingBatchMsg) GetNonce() uint64 {
-	return m.RawData.BatchNonce
+func (m OutgoingBatchMsg) GetNonce() (NonceType, uint64) {
+	return BatchNonce, m.RawEvent.BatchNonce
 }
 
-func (m OutgoingBatchMsg) Verify(nonce uint64) bool {
-	dataValid := m.RawData != nil && m.RawData.ChainName != "" && m.RawData.TokenContract != "" && m.RawData.BatchNonce == nonce && m.RawData.Sender != ""
-	baseValid := m.BatchTimeout > 0 && len(m.CompositeNonce) == 2 && m.CompositeNonce[1] == nonce // 使用 CompositeNonce[1] 作为消息 nonce
+func (m OutgoingBatchMsg) Verify() bool {
+	dataValid := m.RawEvent != nil && m.RawEvent.ChainName != "" && m.RawEvent.TokenContract != "" && m.RawEvent.Sender != ""
+	baseValid := m.BatchTimeout > 0 && len(m.CompositeNonce) == 2
 
 	relayLen := len(m.Relayers)
 	relayersValid := relayLen != 0 && len(m.Powers) == relayLen && len(m.Vs) == relayLen && len(m.Rs) == relayLen && len(m.Ss) == relayLen

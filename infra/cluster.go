@@ -2,7 +2,7 @@ package infra
 
 import (
 	"context"
-	"math/big"
+	"fmt"
 	"math/rand"
 	"sync"
 	"time"
@@ -16,7 +16,13 @@ type Node interface {
 	Name() string
 
 	// LatestHeight 获取最新高度
-	LatestHeight() (*big.Int, error)
+	LatestHeight() uint64
+
+	// Init 初始化节点
+	Init() error
+
+	// Close 关闭节点
+	Close() error
 }
 
 type cluster interface {
@@ -25,27 +31,30 @@ type cluster interface {
 
 // Cluster 管理一组区块链节点，并提供最佳的当前节点
 type Cluster struct {
-	mu    sync.RWMutex
-	bests []Node
+	currentBest Node // TODO: 自动替换节点，实现服务级的自动节点路由
+	bests       []Node
+	nodes       []Node
+	mu          sync.RWMutex
+	errCh       chan error
+	logger      *log.Logger
 
-	nodes           []Node
 	monitorInterval time.Duration
-	stopCh          chan struct{}
+	maxHeightLag    uint64 // 允许的最大块高落后数
 
-	errorHandler types.ErrorHandler
-	logger       *log.Logger
+	ctx    context.Context
+	cancel context.CancelFunc
 }
 
 // NewCluster 使用给定的节点和监控间隔创建新的集群
-func NewCluster(nodes []Node, monitorInterval time.Duration) *Cluster {
+func NewCluster(nodes []Node, monitorInterval time.Duration, maxHeightLag uint64, errCh chan error) *Cluster {
 	c := &Cluster{
 		nodes:           nodes,
 		monitorInterval: monitorInterval,
-		stopCh:          make(chan struct{}),
+		maxHeightLag:    maxHeightLag,
+		errCh:           errCh,
 		logger:          log.WithComponent("cluster"),
-		errorHandler:    nil,
 	}
-	c.RecomputeBest()
+	// c.RecomputeBest()
 	return c
 }
 
@@ -76,11 +85,13 @@ func (c *Cluster) SetNodes(Nodes []Node) {
 	c.mu.Lock()
 	c.nodes = append([]Node(nil), Nodes...)
 	c.mu.Unlock()
-	c.RecomputeBest()
+	c.recomputeBest()
 }
 
 // Start 开启后台监控并自动选择最新的节点
-func (c *Cluster) Start() error {
+func (c *Cluster) Start(ctx context.Context) error {
+	c.ctx, c.cancel = context.WithCancel(ctx)
+
 	if c.monitorInterval <= 0 {
 		c.logger.Fatal("invalid monitor interval", map[string]any{"interval": c.monitorInterval})
 	}
@@ -92,12 +103,9 @@ func (c *Cluster) Start() error {
 
 // Stop 停止后台监控
 func (c *Cluster) Stop() error {
-	select {
-	case <-c.stopCh:
-	default:
-		close(c.stopCh)
+	if c.cancel != nil {
+		c.cancel()
 	}
-
 	return nil
 }
 
@@ -109,7 +117,10 @@ func (c *Cluster) monitorLoop() {
 		select {
 		case <-ticker.C:
 			c.recomputeBest()
-		case <-c.stopCh:
+		case <-c.ctx.Done():
+			c.logger.Info("cluster monitor loop stopped", map[string]any{
+				"reason": c.ctx.Err(),
+			})
 			return
 		}
 	}
@@ -127,23 +138,24 @@ func (c *Cluster) recomputeBest() {
 
 	var (
 		bests      []Node
-		bestHeight = big.NewInt(0)
+		bestHeight uint64
 	)
 
 	for _, client := range Nodes {
-		height, err := client.LatestHeight()
-		if err != nil {
+		height := client.LatestHeight()
+		if height == 0 {
 			c.logger.Warn("failed to get latest height from client", map[string]any{
-				"error":  err.Error(),
 				"client": client.Name(),
+				"height": height,
 			})
 			continue
 		}
-		if height.Cmp(bestHeight) > 0 {
+
+		if height > bestHeight {
 			// 块高更高，重置最佳列表
 			bestHeight = height
 			bests = []Node{client}
-		} else if height.Cmp(bestHeight) == 0 {
+		} else if height == bestHeight {
 			// 块高相同，添加到最佳列表
 			bests = append(bests, client)
 		}
@@ -155,14 +167,39 @@ func (c *Cluster) recomputeBest() {
 		return
 	}
 
+	// 检查当前最佳节点是否落后
+	c.checkHeightLag(bestHeight)
+
 	c.mu.Lock()
 	c.bests = bests
 	c.mu.Unlock()
 }
 
-// RecomputeBest 选择具有最高块高的节点
-func (c *Cluster) RecomputeBest() {
-	c.recomputeBest()
+// checkHeightLag 检查当前最佳节点是否落后于集群中的最高块高
+func (c *Cluster) checkHeightLag(bestHeight uint64) {
+	if c.currentBest.LatestHeight()+c.maxHeightLag < bestHeight {
+		c.logger.Warn("current node is lagging behind", map[string]any{
+			"node":          c.currentBest.Name(),
+			"currentHeight": c.currentBest.LatestHeight(),
+			"bestHeight":    bestHeight,
+			"lag":           bestHeight - c.currentBest.LatestHeight(),
+			"maxLag":        c.maxHeightLag,
+		})
+
+		// 发送错误信号
+		select {
+		case c.errCh <- fmt.Errorf("%w: node=%s, currentHeight=%d, bestHeight=%d, lag=%d",
+			types.ErrNodeLagging, c.currentBest.Name(), c.currentBest.LatestHeight(), bestHeight, bestHeight-c.currentBest.LatestHeight()):
+		default:
+			c.logger.Error("error channel is full, skipping lag notification", map[string]any{
+				"node":          c.currentBest.Name(),
+				"currentHeight": c.currentBest.LatestHeight(),
+				"bestHeight":    bestHeight,
+				"lag":           bestHeight - c.currentBest.LatestHeight(),
+				"maxLag":        c.maxHeightLag,
+			})
+		}
+	}
 }
 
 // HandleError 处理集群级别的错误

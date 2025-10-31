@@ -29,11 +29,11 @@ var gasLimits = map[string]uint64{
 
 // TransactionExecutor 实现 relayer.Executor 接口，执行 Meta 链上的跨链交易
 type TransactionExecutor struct {
+	client    *Client
 	gravityId string
-
-	client *Client
-	errCh  chan error
-	logger *log.Logger
+	status    *relayer.ExecutorStatus
+	errCh     chan error
+	logger    *log.Logger
 
 	signer     sign.CosmosSigner
 	accNumber  uint64
@@ -58,20 +58,31 @@ type TransactionExecutor struct {
 // NewTransactionExecutor 创建新的 ME 交易执行器
 func NewTransactionExecutor(
 	client *Client,
-	signer sign.CosmosSigner,
+	cosmosSigner sign.CosmosSigner,
 	minBalance *big.Int,
 	maxGasPrice *big.Int,
 	feeCalc relayer.FeeCalculator,
 	txTracker *chain.TxTracker,
 ) *TransactionExecutor {
+	status := &relayer.ExecutorStatus{
+		Name: client.Name() + "-executor",
+	}
+	status.Nonce.Store(0)
+	status.Height.Store(0)
+	status.RelayerNonce.Store(0)
+	status.EventNonce.Store(0)
+	status.BatchNonce.Store(0)
+	status.IsRunning.Store(false)
+
 	return &TransactionExecutor{
 		client:      client,
-		signer:      signer,
+		status:      status,
+		signer:      cosmosSigner,
 		minBalance:  minBalance,
 		maxGasPrice: maxGasPrice,
 		feeCalc:     feeCalc,
 		txTracker:   txTracker,
-		logger:      log.WithComponent("bsc-executor"),
+		logger:      log.WithComponent("meta-executor"),
 	}
 }
 
@@ -111,6 +122,31 @@ func (e *TransactionExecutor) Init(errCh chan error) error {
 	return nil
 }
 
+// Close 关闭执行器
+func (e *TransactionExecutor) Close() error {
+	if e.cancel != nil {
+		e.cancel()
+	}
+
+	// 停止交易跟踪器
+	if e.txTracker != nil {
+		e.txTracker.Stop()
+	}
+
+	e.wg.Wait()
+
+	e.logger.Info("BSC TransactionExecutor stopped", map[string]any{
+		"executedCount": e.executedCount.Load(),
+		"failedCount":   e.failedCount.Load(),
+	})
+	return nil
+}
+
+// Status 返回执行器状态
+func (e *TransactionExecutor) Status() relayer.ExecutorStatus {
+	return *e.status
+}
+
 // ObservedState 获取当前链上已确认的跨链消息状态
 func (e *TransactionExecutor) ObservedState(network string) (height *big.Int, eventNonce uint64, err error) {
 	ctx, cancel := context.WithTimeout(e.ctx, e.client.timeout)
@@ -143,43 +179,6 @@ func (e *TransactionExecutor) Execute(ctx context.Context, msg relayer.Message) 
 	default:
 		return fmt.Errorf("unsupported message type: %T", msg)
 	}
-}
-
-// Stop 停止执行器
-func (e *TransactionExecutor) Stop() error {
-	if e.cancel != nil {
-		e.cancel()
-	}
-
-	// 停止交易跟踪器
-	if e.txTracker != nil {
-		e.txTracker.Stop()
-	}
-
-	e.wg.Wait()
-
-	e.logger.Info("BSC TransactionExecutor stopped", map[string]any{
-		"executedCount": e.executedCount.Load(),
-		"failedCount":   e.failedCount.Load(),
-	})
-	return nil
-}
-
-// Status 返回执行器状态
-func (e *TransactionExecutor) Status() (*relayer.ExecutorStatus, error) {
-	// 获取账户余额
-	balance, err := e.client.GetBalance(e.signer.CosmosAddress().String())
-	if err != nil {
-		return nil, err
-	}
-
-	return &relayer.ExecutorStatus{
-		Name:      "",
-		Address:   e.signer.Address("cosmos"),
-		Nonce:     e.sequence.Load(),
-		Balance:   balance,
-		IsRunning: true,
-	}, err
 }
 
 // BuildTx 构建交易
@@ -423,7 +422,7 @@ func (e *TransactionExecutor) executeCreateBatchMsg(ctx context.Context, msg rel
 	gravityMsg := &gravitypes.MsgRequestBatch{
 		Sender:     e.signer.CosmosAddress().String(),
 		Denom:      msg.TokenContract,
-		MinimumFee: cosmostypes.NewInt(e.feeCalc.CalculateFee()),
+		MinimumFee: cosmostypes.NewInt(0), // TODO: 计算合适的最低费用
 		FeeReceive: e.signer.CosmosAddress().String(),
 		ChainName:  msg.ChainName,
 		BaseFee:    cosmostypes.NewInt(0),

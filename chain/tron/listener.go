@@ -6,15 +6,14 @@ import (
 	"math/big"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
-	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/fbsobreira/gotron-sdk/pkg/proto/core"
 
 	"github.com/st-chain/me-bridge/log"
+	"github.com/st-chain/me-bridge/relayer"
 )
 
 // Event topic signatures
@@ -25,102 +24,154 @@ var (
 
 // EventListener 实现 relayer.Listener 接口，监听 Tron 链上的跨链事件
 type EventListener struct {
-	client       *Client
-	contractAddr string
-	contractABI  abi.ABI
-	errCh        chan error
-	logger       log.Logger
+	client        *Client
+	contract      *Contract
+	confirmBlocks uint64 // 确认区块数
+	status        *relayer.ListenerStatus
+
+	errCh  chan error
+	logger *log.Logger
 
 	ctx    context.Context
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
-
-	currentHeight atomic.Int64
-	pollInterval  time.Duration
 }
 
 // NewEventListener 创建新的 Tron 事件监听器
-func NewEventListener(client *Client, contractAddress string) *EventListener {
+func NewEventListener(client *Client, contract string, confirmBlocks uint64) *EventListener {
+	status := &relayer.ListenerStatus{
+		Name: client.Name() + "-listener",
+	}
+	status.Height.Store(0)
+	status.EventNonce.Store(0)
+	status.IsRunning.Store(false)
+
 	return &EventListener{
-		client:       client,
-		contractAddr: contractAddress,
-		logger:       *log.WithComponent("tron-listener"),
-		pollInterval: 3 * time.Second, // 波场出块时间约3秒
+		client:        client,
+		contract:      NewContract(contract, DefaultContractABI),
+		confirmBlocks: confirmBlocks,
+		status:        status,
+		logger:        log.WithComponent(client.Name() + "-listener"),
 	}
 }
 
 // Init 初始化监听器
 func (l *EventListener) Init(errCh chan error) error {
-	l.ctx, l.cancel = context.WithCancel(context.Background())
 	l.errCh = errCh
 
 	return nil
 }
 
-// Subscribe 开始监听事件
-func (l *EventListener) Subscribe(ctx context.Context, fromHeight *big.Int, msgChan chan<- relayer.Message) error {
-	l.ctx, l.cancel = context.WithCancel(ctx)
-	l.currentHeight.Store(fromHeight.Int64())
-
-	// 启动轮询循环
-	l.wg.Add(1)
-	go l.pollLoop(msgChan)
-
-	l.logger.Info("Tron EventListener started", map[string]any{
-		"fromHeight":   fromHeight.String(),
-		"pollInterval": l.pollInterval.String(),
-	})
-
-	return nil
-}
-
-// Stop 停止监听
-func (l *EventListener) Stop() error {
+// Close 关闭监听器
+func (l *EventListener) Close() error {
 	if l.cancel != nil {
 		l.cancel()
 	}
 	l.wg.Wait()
 
-	l.logger.Info("Tron EventListener stopped")
+	l.logger.Info("Tron EventListener closed")
 	return nil
 }
 
 // Status 返回监听器状态
-func (l *EventListener) Status() (*relayer.ListenerStatus, error) {
-	height := l.currentHeight.Load()
-
-	return &relayer.ListenerStatus{
-		IsRunning: true,
-		Error:     nil,
-	}, nil
+func (l *EventListener) Status() relayer.ListenerStatus {
+	return *l.status
 }
 
-// pollLoop 轮询区块并解析事件
-func (l *EventListener) pollLoop(msgChan chan<- relayer.Message) {
-	defer l.wg.Done()
+// sendError 非阻塞发送错误
+func (l *EventListener) sendError(err error) {
+	select {
+	case l.errCh <- err:
+		// 错误已发送
+	case <-l.ctx.Done():
+		return
+	}
+}
 
-	ticker := time.NewTicker(l.pollInterval)
+// Subscribe 开始监听事件
+func (l *EventListener) Subscribe(ctx context.Context, fromHeight uint64, msgChan chan<- relayer.Message) error {
+	l.ctx, l.cancel = context.WithCancel(ctx)
+
+	// 更新状态
+	l.status.Height.Store(fromHeight)
+	l.status.IsRunning.Store(true)
+
+	// 启动解析循环
+	l.wg.Add(1)
+	go func() {
+		defer l.wg.Done()
+		defer l.status.IsRunning.Store(false)
+
+		l.parseLoop(l.ctx, msgChan)
+	}()
+
+	l.logger.Info("Tron EventListener started", map[string]any{
+		"fromHeight": fromHeight,
+	})
+
+	return nil
+}
+
+// parseLoop 解析区块并提取跨链事件
+func (l *EventListener) parseLoop(ctx context.Context, msgChan chan<- relayer.Message) {
+	ticker := time.NewTicker(3 * time.Second) // Tron 出块时间约 3 秒
 	defer ticker.Stop()
 
 	for {
 		select {
-		case <-l.ctx.Done():
-			l.logger.Debug("Stopping Tron event polling")
+		case <-ctx.Done():
+			l.logger.Info("parseLoop stopped", map[string]any{
+				"reason": ctx.Err(),
+				"height": l.status.Height.Load(),
+			})
 			return
 
 		case <-ticker.C:
-			height := l.currentHeight.Load()
-			if err := l.processBlock(height, msgChan); err != nil {
-				l.logger.Debug("Failed to process block", map[string]any{
-					"height": height,
-					"error":  err,
-				})
-				l.errCh <- fmt.Errorf("tron listener: failed to process block %d: %w", height, err)
-				continue
-			}
+			latestHeight := l.client.LatestHeight()
+			parseHeight := l.status.Height.Load()
 
-			// 成功处理，增加高度
-			l.currentHeight.Add(1)
+			// 解析所有待处理区块
+			for parseHeight <= latestHeight-l.confirmBlocks {
+				// 过程中响应退出信号
+				select {
+				case <-ctx.Done():
+					return
+				default:
+				}
+
+				// 解析单个区块
+				msgs, err := l.parseBlock(ctx, int64(parseHeight))
+				if err != nil {
+					l.logger.Error("Failed to parse block", map[string]any{
+						"block": parseHeight,
+						"error": err,
+					})
+
+					// 发送错误并退出
+					l.sendError(err)
+					return
+				}
+
+				// 推送消息
+				for _, msg := range msgs {
+					select {
+					case msgChan <- msg:
+						nonceType, nonce := msg.GetNonce()
+						l.logger.Debug("Message sent", map[string]any{
+							"msgType":   fmt.Sprintf("%T", msg),
+							"nonceType": nonceType,
+							"nonce":     nonce,
+							"height":    parseHeight,
+						})
+					case <-ctx.Done():
+						return
+					}
+				}
+
+				// 更新解析高度
+				parseHeight++
+				l.status.Height.Store(parseHeight)
+			}
 		}
 	}
 }
@@ -152,12 +203,16 @@ func (l *EventListener) pollLoop(msgChan chan<- relayer.Message) {
 // 	return c.contractABI.Unpack(methodName, result.GetConstantResult()[0])
 // }
 
-// processBlock 处理单个区块
-func (l *EventListener) processBlock(height int64, msgChan chan<- relayer.Message) error {
+// parseBlock 解析单个区块
+func (l *EventListener) parseBlock(ctx context.Context, height int64) ([]relayer.Message, error) {
+	msgs := []relayer.Message{}
+
 	block, err := l.client.client.GetBlockByNum(height)
 	if err != nil {
-		return fmt.Errorf("failed to get block %d: %w", height, err)
+		return nil, fmt.Errorf("failed to get block %d: %w", height, err)
 	}
+
+	blockHeight := uint64(height)
 
 	// 解析区块中的所有交易日志
 	for _, tx := range block.Transactions {
@@ -165,34 +220,37 @@ func (l *EventListener) processBlock(height int64, msgChan chan<- relayer.Messag
 			continue
 		}
 
-		for _, log := range tx.GetLogs() {
-			msg, err := l.parseEvent(log)
+		for _, txLog := range tx.GetLogs() {
+			msg, err := l.parseEventWithHeight(txLog, blockHeight)
 			if err != nil {
 				l.logger.Error("Failed to parse log", map[string]any{
-					"block": getHeight(block),
+					"block": height,
 					"error": err,
 				})
-				continue
+				return nil, fmt.Errorf("parse event failed: %w", err)
 			}
 
-			// 如果解析成功且消息不为空，推送消息
+			// 如果解析成功且消息不为空，添加到消息列表
 			if msg != nil {
-				select {
-				case msgChan <- msg:
-				case <-l.ctx.Done():
-					return l.ctx.Err()
-				}
+				msgs = append(msgs, msg)
 			}
 		}
 	}
 
-	return nil
+	if len(msgs) > 0 {
+		l.logger.Info("Found events", map[string]any{
+			"height": height,
+			"count":  len(msgs),
+		})
+	}
+
+	return msgs, nil
 }
 
-// parseEvent 解析事件日志为消息
-func (l *EventListener) parseEvent(txLog *core.TransactionInfo_Log) (relayer.Message, error) {
+// parseEventWithHeight 解析事件日志为消息（带区块高度）
+func (l *EventListener) parseEventWithHeight(txLog *core.TransactionInfo_Log, blockHeight uint64) (relayer.Message, error) {
 	// 检查是否是目标合约的事件
-	if !strings.EqualFold(common.BytesToAddress(txLog.Address).Hex(), l.contractAddr) {
+	if !strings.EqualFold(common.BytesToAddress(txLog.Address).Hex(), l.contract.Address) {
 		return nil, nil
 	}
 
@@ -205,9 +263,9 @@ func (l *EventListener) parseEvent(txLog *core.TransactionInfo_Log) (relayer.Mes
 	topic := common.BytesToHash(txLog.Topics[0])
 	switch topic {
 	case AddBridgeTokenTopic:
-		return l.parseAddBridgeTokenEvent(txLog)
+		return l.parseAddBridgeTokenEvent(txLog, blockHeight)
 	case SendToMeEventTopic:
-		return l.parseSendToMeEvent(txLog)
+		return l.parseSendToMeEvent(txLog, blockHeight)
 	default:
 		// 不是目标事件，忽略
 		return nil, nil
@@ -215,63 +273,75 @@ func (l *EventListener) parseEvent(txLog *core.TransactionInfo_Log) (relayer.Mes
 }
 
 // parseAddBridgeTokenEvent 解析 AddBridgeTokenEvent 事件
-func (l *EventListener) parseAddBridgeTokenEvent(txLog *core.TransactionInfo_Log) (relayer.Message, error) {
+func (l *EventListener) parseAddBridgeTokenEvent(txLog *core.TransactionInfo_Log, blockHeight uint64) (relayer.Message, error) {
 	if len(txLog.Topics) < 2 {
 		return nil, fmt.Errorf("invalid AddBridgeTokenEvent: not enough topics")
 	}
 
-	event := l.contractABI.Events["AddBridgeTokenEvent"]
+	event := l.contract.ABI.Events["AddBridgeTokenEvent"]
 	values, err := event.Inputs.NonIndexed().Unpack(txLog.Data)
 	if err != nil {
 		return nil, fmt.Errorf("failed to unpack AddBridgeTokenEvent data: %w", err)
 	}
 
-	rawMsg := &relayer.AddTokenMsg{
-		TokenContract: common.BytesToAddress(txLog.Topics[1][12:]).Hex(),
-		Name:          values[0].(string),
-		Symbol:        values[1].(string),
-		Decimals:      values[2].(uint8),
-		EventNonce:    values[3].(*big.Int),
-	}
+	tokenContract := common.BytesToAddress(txLog.Topics[1][12:]).Hex()
+	name := values[0].(string)
+	symbol := values[1].(string)
+	decimals := uint64(values[2].(uint8))
+	eventNonce := values[3].(*big.Int).Uint64()
 
-	l.logger.Info("Received AddBridgeToken event", map[string]any{
-		"token":    rawMsg.TokenContract,
-		"name":     rawMsg.Name,
-		"symbol":   rawMsg.Symbol,
-		"decimals": rawMsg.Decimals,
-		"nonce":    rawMsg.EventNonce.String(),
+	l.logger.Info("Parsed AddBridgeTokenEvent", map[string]any{
+		"token":    tokenContract,
+		"name":     name,
+		"symbol":   symbol,
+		"decimals": decimals,
+		"nonce":    eventNonce,
 	})
 
-	return rawMsg, nil
+	return relayer.AddBridgeTokenMsg{
+		ChainName:     l.client.Name(),
+		TokenContract: tokenContract,
+		BlockHeight:   blockHeight,
+		Name:          name,
+		Symbol:        symbol,
+		Decimals:      decimals,
+		EventNonce:    eventNonce,
+	}, nil
 }
 
 // parseSendToMeEvent 解析 SendToMeEvent 事件
-func (l *EventListener) parseSendToMeEvent(txLog *core.TransactionInfo_Log) (relayer.Message, error) {
+func (l *EventListener) parseSendToMeEvent(txLog *core.TransactionInfo_Log, blockHeight uint64) (relayer.Message, error) {
 	if len(txLog.Topics) < 4 {
 		return nil, fmt.Errorf("invalid SendToMeEvent: not enough topics")
 	}
 
-	event := l.contractABI.Events["SendToMeEvent"]
+	event := l.contract.ABI.Events["SendToMeEvent"]
 	values, err := event.Inputs.NonIndexed().Unpack(txLog.Data)
 	if err != nil {
 		return nil, fmt.Errorf("failed to unpack SendToMeEvent data: %w", err)
 	}
 
-	rawMsg := &relayer.SendToMeMsg{
-		TokenContract: common.BytesToAddress(txLog.Topics[1]).Hex(),
-		Sender:        common.BytesToAddress(txLog.Topics[2]).Hex(),
-		Receiver:      common.BytesToHash(txLog.Topics[3]).Hex(),
-		Amount:        values[0].(*big.Int).String(),
-		EventNonce:    values[1].(*big.Int),
-	}
+	tokenContract := common.BytesToAddress(txLog.Topics[1]).Hex()
+	sender := common.BytesToAddress(txLog.Topics[2]).Hex()
+	receiver := common.BytesToHash(txLog.Topics[3]).Hex()
+	amount := values[0].(*big.Int).String()
+	eventNonce := values[1].(*big.Int).Uint64()
 
-	l.logger.Info("Received SendToMe event", map[string]any{
-		"token":    rawMsg.TokenContract,
-		"sender":   rawMsg.Sender,
-		"receiver": rawMsg.Receiver,
-		"amount":   rawMsg.Amount,
-		"nonce":    rawMsg.EventNonce.String(),
+	l.logger.Info("Parsed SendToMeEvent", map[string]any{
+		"token":    tokenContract,
+		"sender":   sender,
+		"receiver": receiver,
+		"amount":   amount,
+		"nonce":    eventNonce,
 	})
 
-	return rawMsg, nil
+	return relayer.SendToMeMsg{
+		ChainName:     l.client.Name(),
+		TokenContract: tokenContract,
+		BlockHeight:   blockHeight,
+		Sender:        sender,
+		Receiver:      receiver,
+		Amount:        amount,
+		EventNonce:    eventNonce,
+	}, nil
 }

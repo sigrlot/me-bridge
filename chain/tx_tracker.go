@@ -15,6 +15,7 @@ type TxChecker interface {
 }
 
 // TxTracker 交易跟踪器
+// TODO: 支持全量交易结果入库，可能影响性能
 type TxTracker struct {
 	mu        sync.RWMutex
 	trackedTx TrackedTx // 当前跟踪的交易

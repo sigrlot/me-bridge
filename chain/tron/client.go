@@ -35,6 +35,8 @@ type Client struct {
 	logger  *log.Logger
 	timeout time.Duration
 
+	currentHeight atomic.Uint64
+
 	ctx     context.Context
 	cancel  context.CancelFunc
 	wg      sync.WaitGroup
@@ -63,8 +65,8 @@ func (c *Client) Name() string {
 	return "tron"
 }
 
-// Connect 创建连接并初始化客户端
-func (c *Client) Connect() error {
+// Init 初始化客户端
+func (c *Client) Init() error {
 	cli := client.NewGrpcClient(c.rpcURI)
 	cli.SetTimeout(c.timeout)
 	err := cli.Start(grpc.WithTransportCredentials(insecure.NewCredentials()))
@@ -73,9 +75,52 @@ func (c *Client) Connect() error {
 	}
 	c.client = cli
 
+	c.updateState()   // 初始化状态
+	go c.updateLoop() // 启动监控循环
+
 	c.logger.Info("Connected to Tron node", map[string]any{
 		"rpcURI": c.rpcURI,
 	})
+
+	return nil
+}
+
+// updateLoop 启动更新循环
+// 重要：用于支持节点区块落后自动报警/更新
+func (c *Client) updateLoop() {
+	c.wg.Add(1)
+	go func() {
+		defer c.wg.Done()
+
+		ticker := time.NewTicker(3 * time.Second)
+		defer ticker.Stop()
+
+		for {
+			select {
+			case <-c.ctx.Done():
+				c.logger.Info("Block height updater stopped")
+				return
+			case <-ticker.C:
+				if err := c.updateState(); err != nil {
+					c.logger.Error("Failed to update block height", map[string]any{"error": err})
+				}
+			}
+		}
+	}()
+}
+
+// updateState 从节点获取最新的状态信息
+func (c *Client) updateState() error {
+	block, err := c.client.GetNowBlock()
+	if err != nil {
+		c.logger.Warn("Failed to update latest height", map[string]any{"error": err})
+		return err
+	}
+
+	height := uint64(block.GetBlockHeader().GetRawData().GetNumber())
+	c.currentHeight.Store(height)
+
+	c.logger.Debug("Block height updated", map[string]any{"height": height})
 
 	return nil
 }
@@ -97,12 +142,8 @@ func (c *Client) Close() error {
 }
 
 // LatestHeight 获取最新区块高度（从缓存）
-func (c *Client) LatestHeight() (*big.Int, error) {
-	block, err := c.client.GetNowBlock()
-	if err != nil {
-		return nil, err
-	}
-	return big.NewInt(block.GetBlockHeader().GetRawData().GetNumber()), nil
+func (c *Client) LatestHeight() uint64 {
+	return c.currentHeight.Load()
 }
 
 // GetAccount 获取账户信息

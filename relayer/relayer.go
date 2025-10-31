@@ -3,12 +3,17 @@ package relayer
 import (
 	"context"
 	"fmt"
-	"math/big"
 	"sync"
 	"time"
 
 	"github.com/st-chain/me-bridge/log"
 )
+
+// RelayerManager 管理跨链状态
+type RelayerManager interface {
+	// GetStartPoints 获取当前链上已确认的跨链区块状态
+	GetStartPoints() (height uint64, externalHeight uint64, err error)
+}
 
 // Relayer 跨链中继器
 type Relayer struct {
@@ -39,11 +44,11 @@ type Relayer struct {
 
 // RelayStatus 中继器状态
 type RelayStatus struct {
-	Name        string          // 中继器名称
-	Source      *EndpointStatus // 源链健康状态
-	Target      *EndpointStatus // 目标链健康状态
-	IsRunning   bool            // 整体是否健康
-	LastChecked string          // 最后检查时间
+	Name        string         // 中继器名称
+	Source      EndpointStatus // 源链健康状态
+	Target      EndpointStatus // 目标链健康状态
+	IsRunning   bool           // 整体是否健康
+	LastChecked string         // 最后检查时间
 }
 
 // NewRelay 创建新的中继器
@@ -77,17 +82,17 @@ func (r *Relayer) Start(ctx context.Context) error {
 		return fmt.Errorf("failed to refresh target endpoint: %w", err)
 	}
 
-	targetHeight, sourceHeight, err := r.target.Executor().ObservedHeight()
+	targetHeight, sourceHeight, err := r.startPoints()
 	if err != nil {
 		return fmt.Errorf("failed to get observed height from target executor: %w", err)
 	}
 
 	// 初始化源端点
-	if err := r.startSource(new(big.Int).SetUint64(sourceHeight)); err != nil {
+	if err := r.startSource(sourceHeight); err != nil {
 		return fmt.Errorf("failed to init source endpoint: %w", err)
 	}
 	// 初始化目标端点
-	if err := r.startTarget(new(big.Int).SetUint64(targetHeight)); err != nil {
+	if err := r.startTarget(targetHeight); err != nil {
 		return fmt.Errorf("failed to init target endpoint: %w", err)
 	}
 
@@ -114,17 +119,26 @@ func (r *Relayer) Start(ctx context.Context) error {
 
 	r.logger.Info("Relay started", map[string]any{
 		"name":             r.name,
-		"sourceHeight":     r.state.Source.Listener.Height.String(),
-		"sourceEventNonce": r.state.Source.Listener.EventNonce,
-		"targetHeight":     r.state.Target.Listener.Height.String(),
-		"targetEventNonce": r.state.Target.Listener.EventNonce,
+		"sourceHeight":     r.state.Source.Listener.Height.Load(),
+		"sourceEventNonce": r.state.Source.Listener.EventNonce.Load(),
+		"targetHeight":     r.state.Target.Listener.Height.Load(),
+		"targetEventNonce": r.state.Target.Listener.EventNonce.Load(),
 	})
 
 	return nil
 }
 
+func (r *Relayer) startPoints() (uint64, uint64, error) {
+	mrg, ok := r.target.Executor().(RelayerManager)
+	if !ok {
+		return 0, 0, fmt.Errorf("target endpoint does not implement StartManager")
+	}
+
+	return mrg.GetStartPoints()
+}
+
 // startSource 启动源端点
-func (r *Relayer) startSource(height *big.Int) error {
+func (r *Relayer) startSource(height uint64) error {
 	// 获取可用的监听器和执行器
 	listener := r.source.Listener()
 	executor := r.source.Executor()
@@ -150,7 +164,7 @@ func (r *Relayer) startSource(height *big.Int) error {
 }
 
 // startTarget 启动目标端点
-func (r *Relayer) startTarget(height *big.Int) error {
+func (r *Relayer) startTarget(height uint64) error {
 	// 获取可用的监听器和执行器
 	listener := r.target.Listener()
 	executor := r.target.Executor()
@@ -186,21 +200,24 @@ func (r *Relayer) processSourceLoop() {
 				r.logger.Info("Source queue closed")
 				return
 			}
+			nonceType, nonce := msg.GetNonce()
 
 			// 根据消息类型路由到不同的执行器
 			if err := r.processSourceMsg(msg); err != nil {
+
 				r.logger.Error("Failed to route source message", map[string]any{
-					"nonce": msg.GetNonce(),
-					"error": err,
+					"nonceType": nonceType,
+					"nonce":     nonce,
+					"error":     err,
 				})
 				r.errCh <- fmt.Errorf("source message routing error: %w", err)
 				continue
 			}
 
 			// 更新源链状态
-			r.state.Source.Listener.EventNonce = msg.GetNonce()
+			r.state.Source.Listener.EventNonce.Store(nonce)
 			r.logger.Debug("Source message processed", map[string]any{
-				"nonce": msg.GetNonce(),
+				"nonce": nonce,
 			})
 
 		case <-r.ctx.Done():
@@ -253,20 +270,23 @@ func (r *Relayer) processTargetLoop() {
 				r.logger.Info("Target queue closed")
 				return
 			}
+			nonceType, nonce := msg.GetNonce()
+
 			// 根据消息类型路由到不同的执行器
 			if err := r.processTargetMsg(msg); err != nil {
 				r.logger.Error("Failed to route target message", map[string]any{
-					"nonce": msg.GetNonce(),
-					"error": err,
+					"nonceType": nonceType,
+					"nonce":     nonce,
+					"error":     err,
 				})
 				r.errCh <- fmt.Errorf("target message routing error: %w", err)
 				continue
 			}
 
 			// 更新目标链状态
-			r.state.Target.Listener.EventNonce = msg.GetNonce()
+			r.state.Target.Listener.EventNonce.Store(nonce)
 			r.logger.Debug("Target message processed", map[string]any{
-				"nonce": msg.GetNonce(),
+				"nonce": nonce,
 			})
 
 		case <-r.ctx.Done():
@@ -291,8 +311,8 @@ func (r *Relayer) processTargetMsg(msg Message) error {
 	case RelaySetUpdateMsg:
 		// RelaySet 更新消息：目标链 → 源链
 		r.logger.Info("Routing RelaySetUpdateMsg to source executor", map[string]any{
-			"chainName":    m.RawData.ChainName,
-			"relayerNonce": m.RawData.RelayerNonce,
+			"chainName": m.RawEvent.ChainName,
+			// "relayerNonce": m.RawEvent.RelayerNonce,
 		})
 		executor := r.source.Executor()
 		return executor.Execute(r.ctx, msg)
@@ -311,8 +331,8 @@ func (r *Relayer) processTargetMsg(msg Message) error {
 	case OutgoingBatchMsg:
 		// 批量跨出消息：目标链 → 源链
 		r.logger.Info("Routing batch message to source executor", map[string]any{
-			"token":        m.RawData.TokenContract,
-			"batchNonce":   m.RawData.BatchNonce,
+			"token":        m.RawEvent.TokenContract,
+			"batchNonce":   m.RawEvent.BatchNonce,
 			"relayerNonce": m.CompositeNonce[0],
 			"batchTimeout": m.BatchTimeout,
 		})
@@ -419,22 +439,15 @@ func (r *Relayer) Stop() error {
 	return nil
 }
 
-// HeaStatuslth 返回中继器状态
-func (r *Relayer) Status() (*RelayStatus, error) {
-	sourceStatus, err := r.source.Status()
-	if err != nil {
-		return nil, fmt.Errorf("failed to get source endpoint status: %w", err)
-	}
-
-	targetStatus, err := r.target.Status()
-	if err != nil {
-		return nil, fmt.Errorf("failed to get target endpoint status: %w", err)
-	}
+// Status 返回中继器状态
+func (r *Relayer) Status() (RelayStatus, error) {
+	sourceStatus := r.source.Status()
+	targetStatus := r.target.Status()
 
 	// 整体健康状态
 	isHealthy := sourceStatus.IsRunning && targetStatus.IsRunning
 
-	return &RelayStatus{
+	return RelayStatus{
 		Name:        r.name,
 		Source:      sourceStatus,
 		Target:      targetStatus,

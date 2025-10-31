@@ -43,6 +43,8 @@ type Client struct {
 
 	timeout time.Duration
 
+	currentHeight atomic.Uint64
+
 	ctx     context.Context
 	cancel  context.CancelFunc
 	wg      sync.WaitGroup
@@ -63,7 +65,7 @@ func NewClient(chainID string, grpcURI, rpcURI string) (*Client, error) {
 	}
 
 	// 创建gRPC客户端
-	conn, err := NewGRPCConn(rpcURI, "hub")
+	conn, err := newConn(rpcURI, "hub")
 	if err != nil {
 		log.Fatalf("Failed to connect to node: %v", err)
 	}
@@ -88,7 +90,7 @@ func NewClient(chainID string, grpcURI, rpcURI string) (*Client, error) {
 	return client, nil
 }
 
-func NewGRPCConn(target string, clientName string) (*grpc.ClientConn, error) {
+func newConn(target string, clientName string) (*grpc.ClientConn, error) {
 	conn, err := grpc.NewClient(target,
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithKeepaliveParams(keepalive.ClientParameters{
@@ -120,12 +122,63 @@ func (c *Client) Name() string {
 	return "meta"
 }
 
-func (c *Client) LatestHeight() (*big.Int, error) {
+// Init 初始化客户端
+func (c *Client) Init() error {
+	c.updateState()   // 初始化状态
+	go c.updateLoop() // 启动监控循环
+	return nil
+}
+
+// updateLoop 启动更新循环
+// 重要：用于支持节点区块落后自动报警/更新
+func (c *Client) updateLoop() {
+	c.wg.Add(1)
+	go func() {
+		defer c.wg.Done()
+
+		ticker := time.NewTicker(5 * time.Second)
+		defer ticker.Stop()
+
+		for {
+			select {
+			case <-c.ctx.Done():
+				return
+			case <-ticker.C:
+				if err := c.updateState(); err != nil {
+					// Log error but don't crash
+				}
+			}
+		}
+	}()
+}
+
+// updateState 从节点获取最新的状态信息
+func (c *Client) updateState() error {
 	h, err := c.tm.GetLatestBlock(c.ctx, &tmservice.GetLatestBlockRequest{})
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return big.NewInt(h.SdkBlock.Header.Height), nil
+	c.currentHeight.Store(uint64(h.SdkBlock.Header.Height))
+	return nil
+}
+
+// Close 关闭并退出客户端
+func (c *Client) Close() error {
+	if c.stopped.Load() {
+		return nil
+	}
+
+	c.stopped.Store(true)
+	c.cancel()
+	c.wg.Wait()
+
+	c.conn.Close()
+	return nil
+}
+
+// LatestHeight 获取最新区块高度（从缓存）
+func (c *Client) LatestHeight() uint64 {
+	return c.currentHeight.Load()
 }
 
 func (c *Client) GetBalance(address string) (*big.Int, error) {
@@ -187,8 +240,4 @@ func (c *Client) CheckTransaction(ctx context.Context, trackedTx *chain.TrackedT
 	}
 
 	return nil
-}
-
-func (c *Client) Close() {
-	c.conn.Close()
 }

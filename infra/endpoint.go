@@ -2,6 +2,7 @@ package infra
 
 import (
 	"github.com/st-chain/me-bridge/config"
+	"github.com/st-chain/me-bridge/relayer"
 )
 
 // ClientBuilder 定义了用于创建监听器和执行器的函数
@@ -23,6 +24,23 @@ func NewEndpoint(clus cluster, conf config.EndpointConfig, builder ClientBuilder
 		cluster: clus,
 		config:  conf,
 		builder: builder,
+	}
+}
+
+// Name 返回端点名称
+func (e *Endpoint) Name() string {
+	return e.config.Network + "-" + e.config.ChainID
+}
+
+func (e *Endpoint) Status() relayer.EndpointStatus {
+	listenerStatue := e.currentListener.Status()
+	executorStatus := e.currentExecutor.Status()
+
+	return relayer.EndpointStatus{
+		Name:      e.Name(),
+		Listener:  listenerStatue,
+		Executor:  executorStatus,
+		IsRunning: listenerStatue.IsRunning.Load() && executorStatus.IsRunning.Load(),
 	}
 }
 

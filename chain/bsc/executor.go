@@ -5,17 +5,14 @@ import (
 	"fmt"
 	"math/big"
 	"sync"
-	"sync/atomic"
 
-	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 
-	"github.com/st-chain/me-bridge-contract/abigen/eth"
 	"github.com/st-chain/me-bridge/chain"
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/relayer"
-	"github.com/st-chain/me-bridge/signer"
+	sign "github.com/st-chain/me-bridge/signer"
 )
 
 // gasLimits 定义了不同交易类型的默认 Gas 限制
@@ -26,49 +23,41 @@ var gasLimits = map[string]uint64{
 
 // TransactionExecutor 实现 relayer.Executor 接口，执行 BSC 链上的跨链交易
 type TransactionExecutor struct {
-	client       *Client
-	contract     *eth.BridgeLogicETH
-	contractAddr string
-	contractABI  abi.ABI
-	errCh        chan error
-	logger       *log.Logger
+	client   *Client
+	contract *Contract
+	status   *relayer.ExecutorStatus
+	errCh    chan error
+	logger   *log.Logger
 
-	signer     signer.ETHSigner
-	nonce      atomic.Uint64
+	signer     sign.ETHSigner
 	minBalance *big.Int // 最小BSC余额预留
 
-	maxGasPrice *big.Int
-	feeCalc     relayer.FeeCalculator
-	txTracker   *chain.TxTracker // 交易跟踪器
+	feeCalc   relayer.FeeCalculator
+	txTracker *chain.TxTracker // 交易跟踪器
 
 	ctx    context.Context
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
-
-	// 执行统计
-	executedCount atomic.Uint64
-	failedCount   atomic.Uint64
 }
 
 // NewTransactionExecutor 创建新的 BSC 交易执行器
 func NewTransactionExecutor(
 	client *Client,
-	contractAddr string,
-	signer signer.ETHSigner,
+	contract string,
+	signer sign.ETHSigner,
 	minBalance *big.Int,
-	maxGasPrice *big.Int,
+	maxGasPrice uint64,
 	feeCalc relayer.FeeCalculator,
 	txTracker *chain.TxTracker,
 ) *TransactionExecutor {
 	return &TransactionExecutor{
-		client:       client,
-		contractAddr: contractAddr,
-		signer:       signer,
-		minBalance:   minBalance,
-		maxGasPrice:  maxGasPrice,
-		feeCalc:      feeCalc,
-		txTracker:    txTracker,
-		logger:       log.WithComponent("bsc-executor"),
+		client:     client,
+		contract:   NewContract(contract, DefaultContractABI),
+		signer:     signer,
+		minBalance: minBalance,
+		feeCalc:    feeCalc,
+		txTracker:  txTracker,
+		logger:     log.WithComponent("bsc-executor"),
 	}
 }
 
@@ -76,18 +65,6 @@ func NewTransactionExecutor(
 func (e *TransactionExecutor) Init(errCh chan error) error {
 	e.ctx, e.cancel = context.WithCancel(context.Background())
 	e.errCh = errCh
-
-	contract, err := eth.NewBridgeLogicETH(common.HexToAddress(e.contractAddr), e.client.client)
-	if err != nil {
-		return err
-	}
-	e.contract = contract
-
-	contractABI, err := eth.BridgeLogicETHMetaData.GetAbi()
-	if err != nil {
-		return fmt.Errorf("failed to get contract ABI: %w", err)
-	}
-	e.contractABI = *contractABI
 
 	// 检查签名器余额
 	balance, err := e.client.GetBalance(e.signer.EthAddress().Hex())
@@ -107,7 +84,7 @@ func (e *TransactionExecutor) Init(errCh chan error) error {
 	if err != nil {
 		return fmt.Errorf("failed to get nonce: %w", err)
 	}
-	e.nonce.Store(nonce)
+	e.status.Nonce.Store(nonce)
 
 	// 启动交易跟踪器
 	e.txTracker.Start(errCh)
@@ -118,6 +95,28 @@ func (e *TransactionExecutor) Init(errCh chan error) error {
 	})
 
 	return nil
+}
+
+// Close 关闭执行器
+func (e *TransactionExecutor) Close() error {
+	if e.cancel != nil {
+		e.cancel()
+	}
+
+	// 停止交易跟踪器
+	if e.txTracker != nil {
+		e.txTracker.Stop()
+	}
+
+	e.wg.Wait()
+
+	e.logger.Info("BSC TransactionExecutor stopped")
+	return nil
+}
+
+// Status 返回执行器状态
+func (e *TransactionExecutor) Status() relayer.ExecutorStatus {
+	return *e.status
 }
 
 // Execute 执行单个消息
@@ -132,56 +131,14 @@ func (e *TransactionExecutor) Execute(ctx context.Context, msg relayer.Message) 
 	}
 }
 
-// Stop 停止执行器
-func (e *TransactionExecutor) Stop() error {
-	if e.cancel != nil {
-		e.cancel()
-	}
-
-	// 停止交易跟踪器
-	if e.txTracker != nil {
-		e.txTracker.Stop()
-	}
-
-	e.wg.Wait()
-
-	e.logger.Info("BSC TransactionExecutor stopped", map[string]any{
-		"executedCount": e.executedCount.Load(),
-		"failedCount":   e.failedCount.Load(),
-	})
-	return nil
-}
-
-// Status 返回执行器状态
-func (e *TransactionExecutor) Status() (*relayer.ExecutorStatus, error) {
-	// 获取账户余额
-	balance, err := e.client.GetBalance(e.signer.EthAddress().Hex())
-	if err != nil {
-		return &relayer.ExecutorStatus{
-			Nonce:     e.nonce.Load(),
-			Balance:   big.NewInt(0),
-			IsRunning: false,
-		}, err
-	}
-
-	return &relayer.ExecutorStatus{
-		Nonce:     e.nonce.Load(),
-		Balance:   balance,
-		IsRunning: true,
-	}, nil
-}
-
 // buildTx 构建交易
 func (e *TransactionExecutor) buildTx(ctx context.Context, to common.Address, data []byte) (*types.Transaction, error) {
 	// 获取当前 nonce 和 gas price
-	nonce := e.nonce.Load()
+	nonce := e.status.Nonce.Load()
 	gasPrice := e.client.GasPrice()
-	if e.maxGasPrice != nil && gasPrice.Cmp(e.maxGasPrice) > 0 {
-		gasPrice = e.maxGasPrice
-	}
 
 	// 构建交易
-	tx := types.NewTransaction(nonce, to, big.NewInt(0), gasLimits[""], gasPrice, data)
+	tx := types.NewTransaction(nonce, to, big.NewInt(0), gasLimits[""], new(big.Int).SetUint64(gasPrice), data)
 	return tx, nil
 }
 
@@ -198,8 +155,7 @@ func (e *TransactionExecutor) sendTx(ctx context.Context, tx *types.Transaction)
 	}
 
 	// 成功发送交易
-	e.nonce.Add(1)
-	e.executedCount.Add(1)
+	e.status.Nonce.Add(1)
 
 	// 跟踪交易
 	e.txTracker.Track(signedTx.Hash().Hex(), e.signer.EthAddress().Hex(), tx.Nonce())
@@ -215,12 +171,12 @@ func (e *TransactionExecutor) sendTx(ctx context.Context, tx *types.Transaction)
 
 func (e *TransactionExecutor) executeRelaySetUpdateMsg(ctx context.Context, msg relayer.RelaySetUpdateMsg) error {
 	e.logger.Debug("Executing confirm relay set message", map[string]any{
-		"chain":      msg.RawData.ChainName,
+		"chain":      msg.RawEvent.ChainName,
 		"relayNonce": msg.NewRelayerNonce,
 	})
 
 	// 获取方法的ABI
-	method, ok := e.contractABI.Methods["updateRelayerSet"]
+	method, ok := e.contract.ABI.Methods["updateRelayerSet"]
 	if !ok {
 		return fmt.Errorf("contract ABI does not contain method: updateRelayerSet")
 	}
@@ -247,7 +203,7 @@ func (e *TransactionExecutor) executeRelaySetUpdateMsg(ctx context.Context, msg 
 	})
 
 	// 构建并发送交易
-	tx, err := e.buildTx(ctx, common.HexToAddress(e.contractAddr), append(method.ID, data...))
+	tx, err := e.buildTx(ctx, common.HexToAddress(e.contract.Address), append(method.ID, data...))
 	if err != nil {
 		return fmt.Errorf("failed to build tx: %w", err)
 	}
@@ -269,7 +225,7 @@ func (e *TransactionExecutor) executeOutgoingBatchMsg(ctx context.Context, msg r
 	})
 
 	// 获取方法的ABI
-	method, ok := e.contractABI.Methods["submitBatch"]
+	method, ok := e.contract.ABI.Methods["submitBatch"]
 	if !ok {
 		return fmt.Errorf("contract ABI does not contain method: submitBatch")
 	}
@@ -286,7 +242,7 @@ func (e *TransactionExecutor) executeOutgoingBatchMsg(ctx context.Context, msg r
 		msg.Receivers,
 		msg.Fees,
 		msg.CompositeNonce,
-		msg.RawData.TokenContract,
+		msg.RawEvent.TokenContract,
 		msg.BatchTimeout,
 		e.signer.EthAddress().Hex(),
 	)
@@ -299,7 +255,7 @@ func (e *TransactionExecutor) executeOutgoingBatchMsg(ctx context.Context, msg r
 	})
 
 	// 构建并发送交易
-	tx, err := e.buildTx(ctx, common.HexToAddress(e.contractAddr), append(method.ID, data...))
+	tx, err := e.buildTx(ctx, common.HexToAddress(e.contract.Address), append(method.ID, data...))
 	if err != nil {
 		return fmt.Errorf("failed to build tx: %w", err)
 	}

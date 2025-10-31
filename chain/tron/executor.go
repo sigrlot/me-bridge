@@ -4,63 +4,53 @@ import (
 	"context"
 	"encoding/hex"
 	"fmt"
-	"math/big"
 	"sync"
-	"sync/atomic"
 
-	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
-	"github.com/fbsobreira/gotron-sdk/pkg/address"
-	"github.com/fbsobreira/gotron-sdk/pkg/proto/core"
 
 	"github.com/st-chain/me-bridge/chain"
 	"github.com/st-chain/me-bridge/log"
-	"github.com/st-chain/me-bridge/signer"
+	"github.com/st-chain/me-bridge/relayer"
+	sign "github.com/st-chain/me-bridge/signer"
 )
 
 var feeLimits = map[string]int64{
-	"transfer": 21000,
-	"BatchOut": 60000,
+	"updateRelayerSet": 100000,
+	"submitBatch":      200000,
 }
-
-var contractABI abi.ABI
 
 // TransactionExecutor 实现 relayer.Executor 接口，执行 Tron 链上的跨链交易
 type TransactionExecutor struct {
-	client       *Client
-	contractAddr string
-	contractABI  abi.ABI
-	signer       signer.TronSigner
-	feeCalc      relayer.FeeCalculator
-	errCh        chan error
-	logger       *log.Logger
+	client   *Client
+	contract *Contract
+	status   *relayer.ExecutorStatus
+	errCh    chan error
+	logger   *log.Logger
 
+	signer    sign.TronSigner
+	feeCalc   relayer.FeeCalculator
 	txTracker *chain.TxTracker // 交易跟踪器
 
 	ctx    context.Context
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
-
-	// 执行统计
-	executedCount atomic.Uint64
-	failedCount   atomic.Uint64
 }
 
 // NewTransactionExecutor 创建新的 Tron 交易执行器
 func NewTransactionExecutor(
 	client *Client,
-	contractAddr string,
-	signer signer.TronSigner,
+	contract string,
+	signer sign.TronSigner,
 	feeCalc relayer.FeeCalculator,
 	txTracker *chain.TxTracker,
 ) *TransactionExecutor {
 	return &TransactionExecutor{
-		client:       client,
-		contractAddr: contractAddr,
-		signer:       signer,
-		feeCalc:      feeCalc,
-		txTracker:    txTracker,
-		logger:       log.WithComponent("tron-executor"),
+		client:    client,
+		contract:  NewContract(contract, DefaultContractABI),
+		signer:    signer,
+		feeCalc:   feeCalc,
+		txTracker: txTracker,
+		logger:    log.WithComponent("tron-executor"),
 	}
 }
 
@@ -89,18 +79,8 @@ func (e *TransactionExecutor) Init(errCh chan error) error {
 	return nil
 }
 
-// Execute 执行单个消息
-func (e *TransactionExecutor) Execute(ctx context.Context, msg relayer.Message) error {
-	switch m := msg.(type) {
-	case relayer.ConfirmBatchMsg:
-		return e.executeBatchOut(ctx, m)
-	default:
-		return fmt.Errorf("unsupported message type: %T", msg)
-	}
-}
-
-// Stop 停止执行器
-func (e *TransactionExecutor) Stop() error {
+// Close 关闭执行器
+func (e *TransactionExecutor) Close() error {
 	if e.cancel != nil {
 		e.cancel()
 	}
@@ -112,77 +92,66 @@ func (e *TransactionExecutor) Stop() error {
 
 	e.wg.Wait()
 
-	e.logger.Info("Tron TransactionExecutor stopped", map[string]any{
-		"executedCount": e.executedCount.Load(),
-		"failedCount":   e.failedCount.Load(),
-	})
+	e.logger.Info("Tron TransactionExecutor stopped")
 	return nil
 }
 
 // Status 返回执行器状态
-func (e *TransactionExecutor) Status() (*relayer.ExecutorStatus, error) {
-	// 获取账户余额
-	balance, err := e.client.GetBalance(e.signer.TronAddress())
-	if err != nil {
-		return &relayer.ExecutorStatus{
-			Nonce:     0, // Tron 没有 nonce 概念
-			Balance:   big.NewInt(0),
-			IsRunning: false,
-			Error:     err,
-		}, err
-	}
-
-	return &relayer.ExecutorStatus{
-		Nonce:     0, // Tron 没有 nonce 概念
-		Balance:   balance,
-		IsRunning: true,
-		Error:     nil,
-	}, nil
+func (e *TransactionExecutor) Status() relayer.ExecutorStatus {
+	return *e.status
 }
 
-// CallContract 发送交易调用合约
-func (e *TransactionExecutor) callContract(ctx context.Context, methodName string, args ...interface{}) (string, error) {
-	// 构造交易信息
-	data, err := e.contractABI.Pack(methodName, args...)
-	if err != nil {
-		return "", fmt.Errorf("failed to pack method arguments: %w", err)
+// Execute 执行单个消息
+func (e *TransactionExecutor) Execute(ctx context.Context, msg relayer.Message) error {
+	switch m := msg.(type) {
+	case relayer.RelaySetUpdateMsg:
+		return e.executeRelaySetUpdateMsg(ctx, m)
+	case relayer.OutgoingBatchMsg:
+		return e.executeOutgoingBatchMsg(ctx, m)
+	default:
+		return fmt.Errorf("unsupported message type: %T", msg)
 	}
-	contractAddress, err := address.Base58ToAddress(e.contractAddr)
-	if err != nil {
-		return "", fmt.Errorf("invalid contract address: %w", err)
-	}
-	contractCall := &core.TriggerSmartContract{
-		OwnerAddress:    e.signer.TronAddress(),
-		ContractAddress: contractAddress.Bytes(),
-		Data:            data,
-		CallValue:       0,
+}
+
+// triggerContract 发送交易调用合约
+func (e *TransactionExecutor) triggerContract(ctx context.Context, methodName string, data []byte) (string, error) {
+	// 设置 fee limit
+	feeLimit := feeLimits["submitBatch"]
+	if limit, ok := feeLimits[methodName]; ok {
+		feeLimit = limit
 	}
 
-	// 模拟执行并评估能量消耗
-	// TODO: 直接构造交易时设置能量限制
-	txExt, err := e.client.client.Client.TriggerContract(ctx, contractCall)
+	// 使用 TriggerContract 创建实际交易
+	txExt, err := e.client.client.TriggerContract(
+		e.signer.TronAddress().String(),
+		e.contract.Address,
+		"triggersmartcontract",
+		fmt.Sprintf("%x", data),
+		feeLimit,
+		0,  // tokenValue
+		"", // tokenId
+		0,  // callValue
+	)
 	if err != nil {
 		return "", fmt.Errorf("failed to trigger contract: %w", err)
 	}
-	if txExt.Result == nil || !txExt.Result.Result {
-		return "", fmt.Errorf("trigger contract failed: %s", string(txExt.Result.GetMessage()))
-	}
 
-	// 设置交易参数
-	if txExt.Transaction.RawData != nil {
-		txExt.Transaction.RawData.FeeLimit = feeLimits["BatchOut"]
-		// 无效：手动设置时间戳，确保交易的唯一性和顺序
-		// txExt.Transaction.RawData.Timestamp = c.getTimeSquence()
+	if txExt.Result == nil || !txExt.Result.Result {
+		msg := "unknown error"
+		if txExt.Result != nil {
+			msg = string(txExt.Result.GetMessage())
+		}
+		return "", fmt.Errorf("trigger contract failed: %s", msg)
 	}
 
 	// 签名交易
-	tx, err := e.signer.SignTronTx(ctx, txExt.Transaction)
+	signedTx, err := e.signer.SignTronTx(ctx, txExt.Transaction)
 	if err != nil {
 		return "", fmt.Errorf("failed to sign transaction: %w", err)
 	}
 
 	// 广播交易
-	result, err := e.client.client.Broadcast(tx)
+	result, err := e.client.client.Broadcast(signedTx)
 	if err != nil {
 		return "", fmt.Errorf("failed to broadcast transaction: %w", err)
 	}
@@ -193,6 +162,10 @@ func (e *TransactionExecutor) callContract(ctx context.Context, methodName strin
 
 	// 计算交易 ID
 	txID := hex.EncodeToString(txExt.Txid)
+
+	// 跟踪交易
+	e.txTracker.Track(txID, e.signer.TronAddress().String(), 0)
+
 	e.logger.Info("Transaction sent", map[string]any{
 		"txID":   txID,
 		"method": methodName,
@@ -201,59 +174,113 @@ func (e *TransactionExecutor) callContract(ctx context.Context, methodName strin
 	return txID, nil
 }
 
-// executeBatchOut 执行批量跨出消息
-func (e *TransactionExecutor) executeBatchOut(ctx context.Context, msg relayer.ConfirmBatchMsg) error {
-	e.logger.Debug("Executing batch out message", map[string]any{
-		"compositeNonce0": msg.CompositeNonce[0].String(),
-		"compositeNonce1": msg.CompositeNonce[1].String(),
-		"relayersCount":   len(msg.Relayers),
-		"receiversCount":  len(msg.Recivers),
+// executeRelaySetUpdateMsg 执行中继器集合更新消息
+func (e *TransactionExecutor) executeRelaySetUpdateMsg(ctx context.Context, msg relayer.RelaySetUpdateMsg) error {
+	e.logger.Debug("Executing relay set update message", map[string]any{
+		"chain":      msg.RawEvent.ChainName,
+		"relayNonce": msg.NewRelayerNonce,
 	})
 
-	// 准备地址列表
-	relays := make([]common.Address, len(msg.Relayers))
-	for i, r := range msg.Relayers {
-		relays[i] = common.HexToAddress(r)
+	// 获取方法的ABI
+	method, ok := e.contract.ABI.Methods["updateRelayerSet"]
+	if !ok {
+		return fmt.Errorf("contract ABI does not contain method: updateRelayerSet")
 	}
 
-	receivers := make([]common.Address, len(msg.Recivers))
-	for i, r := range msg.Recivers {
-		receivers[i] = common.HexToAddress(r)
+	// 将 string 地址转换为 common.Address
+	newRelayers := make([]common.Address, len(msg.NewRelayers))
+	for i, addr := range msg.NewRelayers {
+		newRelayers[i] = common.HexToAddress(addr)
 	}
 
-	// 调用合约方法
-	txId, err := e.callContract(ctx,
-		"SubmitBatch",
-		relays,
+	currentRelayers := make([]common.Address, len(msg.CurrentRelayers))
+	for i, addr := range msg.CurrentRelayers {
+		currentRelayers[i] = common.HexToAddress(addr)
+	}
+
+	// 编码参数
+	data, err := method.Inputs.Pack(
+		newRelayers,
+		msg.NewPowers,
+		msg.NewRelayerNonce,
+		currentRelayers,
+		msg.CurrentPowers,
+		msg.CurrentRelayerNonce,
+		msg.Vs,
+		msg.Rs,
+		msg.Ss,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to pack updateRelayerSet params: %w", err)
+	}
+
+	e.logger.Debug("Encoded updateRelayerSet data", map[string]any{
+		"data": fmt.Sprintf("%x", data),
+	})
+
+	// 调用合约
+	_, err = e.triggerContract(ctx, "updateRelayerSet", append(method.ID, data...))
+	if err != nil {
+		return fmt.Errorf("failed to call contract: %w", err)
+	}
+
+	return nil
+}
+
+// executeOutgoingBatchMsg 执行批量跨出消息
+func (e *TransactionExecutor) executeOutgoingBatchMsg(ctx context.Context, msg relayer.OutgoingBatchMsg) error {
+	e.logger.Debug("Executing outgoing batch message", map[string]any{
+		"relayNonce":   msg.CompositeNonce[0],
+		"batchNonce":   msg.CompositeNonce[1],
+		"relayerCount": len(msg.Relayers),
+		"txCount":      len(msg.Receivers),
+	})
+
+	// 获取方法的ABI
+	method, ok := e.contract.ABI.Methods["submitBatch"]
+	if !ok {
+		return fmt.Errorf("contract ABI does not contain method: submitBatch")
+	}
+
+	// 将 string 地址转换为 common.Address
+	relayers := make([]common.Address, len(msg.Relayers))
+	for i, addr := range msg.Relayers {
+		relayers[i] = common.HexToAddress(addr)
+	}
+
+	receivers := make([]common.Address, len(msg.Receivers))
+	for i, addr := range msg.Receivers {
+		receivers[i] = common.HexToAddress(addr)
+	}
+
+	// 编码参数
+	data, err := method.Inputs.Pack(
+		relayers,
 		msg.Powers,
-		msg.V,
-		msg.R,
-		msg.S,
+		msg.Vs,
+		msg.Rs,
+		msg.Ss,
 		msg.Amounts,
 		receivers,
 		msg.Fees,
 		msg.CompositeNonce,
-		common.HexToAddress(msg.Token),
-		new(big.Int).SetUint64(msg.BatchTimeout),
-		common.HexToAddress(msg.FeeReceiver),
+		common.HexToAddress(msg.RawEvent.TokenContract),
+		msg.BatchTimeout,
+		e.signer.TronAddress(), // feeReceiver
 	)
 	if err != nil {
-		e.failedCount.Add(1)
-		e.logger.Error("Failed to submit batch transaction", map[string]any{
-			"error": err,
-		})
-		return fmt.Errorf("failed to submit batch transaction: %w", err)
+		return fmt.Errorf("failed to pack submitBatch params: %w", err)
 	}
 
-	// 成功发送交易
-	e.executedCount.Add(1)
-
-	// 跟踪交易
-	e.txTracker.Track(txId, e.signer.TronAddress().String(), 0)
-
-	e.logger.Info("SubmitBatch transaction sent", map[string]any{
-		"txHash": txId,
+	e.logger.Debug("Encoded submitBatch data", map[string]any{
+		"data": fmt.Sprintf("%x", data),
 	})
+
+	// 调用合约
+	_, err = e.triggerContract(ctx, "submitBatch", append(method.ID, data...))
+	if err != nil {
+		return fmt.Errorf("failed to call contract: %w", err)
+	}
 
 	return nil
 }
