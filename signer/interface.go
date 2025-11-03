@@ -14,8 +14,9 @@ import (
 
 // Signer 定义了签名器的通用接口
 type Signer interface {
-	// Address 返回签名器在指定网络上的地址
-	Address(network string) string
+	// SignData 使用签名器对任意数据进行签名
+	SignData(ctx context.Context, data []byte) ([]byte, error)
+
 	// Close 关闭签名器并清理资源
 	Close() error
 }
@@ -23,26 +24,50 @@ type Signer interface {
 // ETHSigner 定义 ETH 体系区块链（Ethereum/BSC 等）的签名器
 type ETHSigner interface {
 	Signer
+
+	// EthAddress 返回签名器在 Ethereum 网络上的地址
 	EthAddress() common.Address
-	// EthPublicKey() string
+
+	// EthPublicKey 返回签名器在 Ethereum 网络上的公钥
+	EthPublicKey() []byte
+
+	// SignEthTx 使用签名器对 Ethereum 交易进行签名
 	SignEthTx(ctx context.Context, tx *ethtypes.Transaction, chainID *big.Int) (*ethtypes.Transaction, error)
 
+	// SignEthData 使用签名器对 Ethereum 数据进行签名
 	SignEthData(ctx context.Context, data []byte) ([]byte, error)
 }
 
 // TronSigner 定义 Tron 体系区块链的签名器
 type TronSigner interface {
 	Signer
+
+	// TronAddress 返回签名器在 Tron 网络上的地址
 	TronAddress() address.Address
-	// TronPublicKey() string
+
+	// TronPublicKey 返回签名器在 Tron 网络上的公钥
+	TronPublicKey() []byte
+
+	// SignTronTx 使用签名器对 Tron 交易进行签名
 	SignTronTx(ctx context.Context, tx *core.Transaction) (*core.Transaction, error)
+
+	// SignTronData 使用签名器对 Tron 数据进行签名
+	SignTronData(ctx context.Context, data []byte) ([]byte, error)
 }
 
 // CosmosSigner 定义 cosmos 体系区块链（Cosmos/Meta 等）的签名器
 type CosmosSigner interface {
 	Signer
+
+	// CosmosAddress 返回签名器在 Cosmos 网络上的地址
 	CosmosAddress() cosmostypes.AccAddress
+
+	// CosmosPublicKey 返回签名器在 Cosmos 网络上的公钥
 	CosmosPubKey() cryptotypes.PubKey
-	// CosmosPublicKey() string
+
+	// SignCosmosTx 使用签名器对 Cosmos 交易进行签名
 	SignCosmosTx(ctx context.Context, rawTx []byte) ([]byte, error)
+
+	// SignCosmosData 使用签名器对 Cosmos 数据进行签名
+	SignCosmosData(ctx context.Context, data []byte) ([]byte, error)
 }

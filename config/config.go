@@ -58,8 +58,8 @@ type ClientConfig struct {
 
 // SignerConfig 定义签名器配置
 type SignerConfig struct {
-	Type   string `yaml:"type" json:"type"`     // 签名器类型，支持："ipcServer"
-	Config any    `yaml:"config" json:"config"` // 具体签名器配置
+	Type       string `yaml:"type" json:"type"`               // 签名器类型，支持："ipc", "local"
+	SocketPath string `yaml:"socket_path" json:"socket_path"` // IPC 套接字路径（仅当 Type 为 "ipc" 时使用）
 }
 
 type FeeCalculatorConfig struct {

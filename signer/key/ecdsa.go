@@ -3,6 +3,7 @@ package key
 import (
 	"context"
 	"crypto/ecdsa"
+	"crypto/rand"
 	"crypto/sha256"
 	"fmt"
 	"math/big"
@@ -23,6 +24,7 @@ import (
 )
 
 var (
+	_ signer.Signer       = (*ECDSASigner)(nil)
 	_ signer.ETHSigner    = (*ECDSASigner)(nil)
 	_ signer.TronSigner   = (*ECDSASigner)(nil)
 	_ signer.CosmosSigner = (*ECDSASigner)(nil)
@@ -50,38 +52,42 @@ func NewECDSASigner(keyStr string) (*ECDSASigner, error) {
 	}, nil
 }
 
+// PubKey 返回 ECDSA 公钥
 func (s *ECDSASigner) PubKey() *ecdsa.PublicKey {
 	return s.pubKey
 }
 
-func (s *ECDSASigner) Address(network string) (string, error) {
-	switch network {
-	case "eth":
-		return s.EthAddress().String(), nil
-	case "tron":
-		return s.TronAddress().String(), nil
-	case "cosmos", "meta":
-		return s.CosmosAddress().String(), nil
-	default:
-		return "", fmt.Errorf("keysigner: unsupported network: %s", network)
+// SignData 实现 Signer 接口，使用 ECDSA 私钥对任意数据进行签名
+func (s *ECDSASigner) SignData(ctx context.Context, data []byte) ([]byte, error) {
+	hash := sha256.Sum256(data)
+
+	sig_r, sig_s, err := ecdsa.Sign(rand.Reader, s.priKey, hash[:])
+	if err != nil {
+		return nil, fmt.Errorf("keysigner: failed to sign data: %w", err)
 	}
+
+	// 将 r 和 s 序列化为字节（各 32 字节）
+	signature := make([]byte, 64)
+	sig_r.FillBytes(signature[:32])
+	sig_s.FillBytes(signature[32:64])
+
+	return signature, nil
 }
+
+func (s *ECDSASigner) Close() error {
+	return nil
+}
+
+/* 实现 ETHSigner 接口 */
 
 func (s *ECDSASigner) EthAddress() common.Address {
 	return ethcrypto.PubkeyToAddress(*s.pubKey)
 }
 
-func (s *ECDSASigner) TronAddress() tronaddr.Address {
-	return tronaddr.PubkeyToAddress(*s.pubKey)
+func (s *ECDSASigner) EthPublicKey() []byte {
+	return ethcrypto.FromECDSAPub(s.pubKey)
 }
 
-func (s *ECDSASigner) CosmosAddress() cosmostypes.AccAddress {
-	pubBytes := ethcrypto.FromECDSAPub(s.pubKey)
-	sha := sha256.Sum256(pubBytes)
-	return cosmostypes.AccAddress(sha[:])
-}
-
-// SignEthTx 实现 ETHSigner 接口
 func (s *ECDSASigner) SignEthTx(ctx context.Context, tx *types.Transaction, chainID *big.Int) (*types.Transaction, error) {
 	ethSigner := types.LatestSignerForChainID(chainID)
 	signedTx, err := types.SignTx(tx, ethSigner, s.priKey)
@@ -100,31 +106,54 @@ func (s *ECDSASigner) SignEthData(ctx context.Context, data []byte) ([]byte, err
 	return sig, nil
 }
 
-// SignTronTx 实现 TronSigner 接口
+/* 实现 TronSigner 接口 */
+
+func (s *ECDSASigner) TronAddress() tronaddr.Address {
+	return tronaddr.PubkeyToAddress(*s.pubKey)
+}
+
+func (s *ECDSASigner) TronPublicKey() []byte {
+	return ethcrypto.FromECDSAPub(s.pubKey)
+}
+
 func (s *ECDSASigner) SignTronTx(ctx context.Context, tx *core.Transaction) (*core.Transaction, error) {
 	return transaction.SignTransactionECDSA(tx, s.priKey)
 }
 
-// CosmosPubKey 实现 CosmosSigner 接口
+func (s *ECDSASigner) SignTronData(ctx context.Context, data []byte) ([]byte, error) {
+	hash := sha256.Sum256(data)
+	signature, err := crypto.Sign(hash[:], s.priKey)
+	if err != nil {
+		return nil, fmt.Errorf("keysigner: failed to sign tron data: %w", err)
+	}
+	return signature, nil
+}
+
+/* 实现 CosmosSigner 接口 */
+
+func (s *ECDSASigner) CosmosAddress() cosmostypes.AccAddress {
+	pubBytes := ethcrypto.FromECDSAPub(s.pubKey)
+	sha := sha256.Sum256(pubBytes)
+	return cosmostypes.AccAddress(sha[:])
+}
+
 func (s *ECDSASigner) CosmosPubKey() cryptotypes.PubKey {
 	pubBytes := ethcrypto.FromECDSAPub(s.pubKey)
-
 	return &secp256k1.PubKey{Key: pubBytes}
 }
 
-// SignCosmosTx 实现 CosmosSigner 接口
 func (s *ECDSASigner) SignCosmosTx(ctx context.Context, data []byte) ([]byte, error) {
+	return s.SignCosmosData(ctx, data)
+}
+
+func (s *ECDSASigner) SignCosmosData(ctx context.Context, data []byte) ([]byte, error) {
 	sum := sha256.Sum256(data)
 	digest := sum[:]
 
 	signature, err := crypto.Sign(digest, s.priKey)
 	if err != nil {
-		return nil, fmt.Errorf("keysigner: failed to sign cosmos tx: %w", err)
+		return nil, fmt.Errorf("keysigner: failed to sign cosmos data: %w", err)
 	}
 
 	return signature, nil
-}
-
-func (s *ECDSASigner) Close() error {
-	return nil
 }

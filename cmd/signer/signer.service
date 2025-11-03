@@ -1,0 +1,28 @@
+[Unit]
+Description=ECDSA Signer Service
+After=network.target
+
+[Service]
+Type=simple
+User=signer
+Group=signer
+WorkingDirectory=/opt/me-bridge
+ExecStart=/opt/me-bridge/signer \
+    --socket-path=/var/run/signer/signer.sock \
+    --log-level=info \
+    --log-format=json
+Restart=always
+RestartSec=10
+
+# 安全设置
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/run/signer
+
+# 环境变量文件
+EnvironmentFile=/etc/signer/signer.env
+
+[Install]
+WantedBy=multi-user.target
