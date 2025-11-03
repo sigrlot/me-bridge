@@ -87,16 +87,6 @@ func (l *EventListener) Status() relayer.ListenerStatus {
 	return *l.status
 }
 
-// sendError 非阻塞发送错误
-func (l *EventListener) sendError(err error) {
-	select {
-	case l.errCh <- err:
-		// 错误已发送
-	case <-l.ctx.Done():
-		return
-	}
-}
-
 // Subscribe 开始监听事件
 func (l *EventListener) Subscribe(ctx context.Context, fromHeight uint64, msgChan chan<- relayer.Message) error {
 	l.ctx, l.cancel = context.WithCancel(ctx)
@@ -157,7 +147,18 @@ func (l *EventListener) parseLoop(ctx context.Context, msgChan chan<- relayer.Me
 					})
 
 					// 发送错误并退出
-					l.sendError(err)
+					select {
+					case l.errCh <- err:
+						l.logger.Info("Sent error to error channel", map[string]any{
+							"block": parseHeight,
+							"error": err,
+						})
+					default:
+						l.logger.Warn("Error channel is full, dropping error", map[string]any{
+							"block": parseHeight,
+							"error": err,
+						})
+					}
 					return
 				}
 
@@ -254,7 +255,7 @@ func (l *EventListener) parseEvent(ctx context.Context, height int64, event abci
 		return l.parseRelayerSetConfirmEvent(ctx, event)
 	case gravitypes.EventTypeOutgoingBatch:
 		// 批量转账事件
-		return l.parseOutgoingBatch(ctx, event)
+		return l.parseOutgoingBatchEvent(ctx, event)
 	case gravitypes.EventTypeOutgoingBatchConfirm:
 		// 批量转账确认事件
 		return l.parseOutgoingBatchConfirmEvent(ctx, event)
@@ -281,6 +282,16 @@ func (l *EventListener) parseRelayerSetUpdateEvent(ctx context.Context, event ab
 	if err := l.updateRelayerCache(ctx); err != nil {
 		return msg, fmt.Errorf("failed to update relayer cache: %w", err)
 	}
+
+	if !msg.Verify() {
+		return relayer.RelaySetConfirmMsg{}, fmt.Errorf("invalid RelaySetConfirmMsg data")
+	}
+
+	l.logger.Info("Parsed RelayerSetUpdateEvent", map[string]any{
+		"chainName":    msg.ChainName,
+		"relayerNonce": msg.RelayerNonce,
+		"len":          msg.Len,
+	})
 
 	return msg, nil
 }
@@ -407,11 +418,21 @@ func (l *EventListener) parseRelayerSetConfirmEvent(ctx context.Context, event a
 		}
 	}
 
+	if !msg.Verify() {
+		return msg, fmt.Errorf("invalid RelayerSetConfirmMsg data")
+	}
+
+	l.logger.Info("Parsed RelayerSetConfirmEvent", map[string]any{
+		"chainName":    msg.RawEvent.ChainName,
+		"relayerNonce": msg.NewRelayerNonce,
+		"len":          len(msg.NewRelayers),
+	})
+
 	return msg, nil
 }
 
 // parseRelayerSetConfirmEvent 解析批量转账事件
-func (l *EventListener) parseOutgoingBatch(ctx context.Context, event abcitypes.Event) (relayer.OutgoingBatchConfirmMsg, error) {
+func (l *EventListener) parseOutgoingBatchEvent(ctx context.Context, event abcitypes.Event) (relayer.OutgoingBatchConfirmMsg, error) {
 	msg := relayer.OutgoingBatchConfirmMsg{}
 	for _, attr := range event.Attributes {
 		switch attr.Key {
@@ -423,6 +444,16 @@ func (l *EventListener) parseOutgoingBatch(ctx context.Context, event abcitypes.
 			msg.BatchTimeout = utils.MustStringToUint64(attr.Value)
 		}
 	}
+
+	if !msg.Verify() {
+		return relayer.OutgoingBatchConfirmMsg{}, fmt.Errorf("invalid OutgoingBatchConfirmMsg data")
+	}
+
+	l.logger.Info("Parsed OutgoingBatchEvent", map[string]any{
+		"batchNonce":   msg.BatchNonce,
+		"txIds":        msg.TxIds,
+		"batchTimeout": msg.BatchTimeout,
+	})
 
 	return msg, nil
 }
@@ -561,6 +592,17 @@ func (l *EventListener) parseOutgoingBatchConfirmEvent(ctx context.Context, even
 	}
 
 	msg.CompositeNonce = [2]uint64{0, rawEvent.BatchNonce} // TODO: 填充正确的 CompositeNonce[0]
+
+	if !msg.Verify() {
+		return msg, fmt.Errorf("invalid OutgoingBatchMsg data")
+	}
+
+	l.logger.Info("Parsed OutgoingBatchConfirmEvent", map[string]any{
+		"chainName":     rawEvent.ChainName,
+		"tokenContract": rawEvent.TokenContract,
+		"batchNonce":    rawEvent.BatchNonce,
+		"relayerCount":  len(msg.Relayers),
+	})
 
 	return msg, nil
 }

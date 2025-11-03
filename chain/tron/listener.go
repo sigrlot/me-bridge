@@ -78,16 +78,6 @@ func (l *EventListener) Status() relayer.ListenerStatus {
 	return *l.status
 }
 
-// sendError 非阻塞发送错误
-func (l *EventListener) sendError(err error) {
-	select {
-	case l.errCh <- err:
-		// 错误已发送
-	case <-l.ctx.Done():
-		return
-	}
-}
-
 // Subscribe 开始监听事件
 func (l *EventListener) Subscribe(ctx context.Context, fromHeight uint64, msgChan chan<- relayer.Message) error {
 	l.ctx, l.cancel = context.WithCancel(ctx)
@@ -148,7 +138,18 @@ func (l *EventListener) parseLoop(ctx context.Context, msgChan chan<- relayer.Me
 					})
 
 					// 发送错误并退出
-					l.sendError(err)
+					select {
+					case l.errCh <- err:
+						l.logger.Info("Sent error to error channel", map[string]any{
+							"block": parseHeight,
+							"error": err,
+						})
+					default:
+						l.logger.Warn("Error channel is full, dropping error", map[string]any{
+							"block": parseHeight,
+							"error": err,
+						})
+					}
 					return
 				}
 
@@ -290,6 +291,19 @@ func (l *EventListener) parseAddBridgeTokenEvent(txLog *core.TransactionInfo_Log
 	decimals := uint64(values[2].(uint8))
 	eventNonce := values[3].(*big.Int).Uint64()
 
+	msg := relayer.AddBridgeTokenMsg{
+		ChainName:     l.client.Name(),
+		TokenContract: tokenContract,
+		BlockHeight:   blockHeight,
+		Name:          name,
+		Symbol:        symbol,
+		Decimals:      decimals,
+		EventNonce:    eventNonce,
+	}
+	if !msg.Verify() {
+		return relayer.AddBridgeTokenMsg{}, fmt.Errorf("invalid AddBridgeTokenMsg data")
+	}
+
 	l.logger.Info("Parsed AddBridgeTokenEvent", map[string]any{
 		"token":    tokenContract,
 		"name":     name,
@@ -298,15 +312,7 @@ func (l *EventListener) parseAddBridgeTokenEvent(txLog *core.TransactionInfo_Log
 		"nonce":    eventNonce,
 	})
 
-	return relayer.AddBridgeTokenMsg{
-		ChainName:     l.client.Name(),
-		TokenContract: tokenContract,
-		BlockHeight:   blockHeight,
-		Name:          name,
-		Symbol:        symbol,
-		Decimals:      decimals,
-		EventNonce:    eventNonce,
-	}, nil
+	return msg, nil
 }
 
 // parseSendToMeEvent 解析 SendToMeEvent 事件
@@ -327,6 +333,19 @@ func (l *EventListener) parseSendToMeEvent(txLog *core.TransactionInfo_Log, bloc
 	amount := values[0].(*big.Int).String()
 	eventNonce := values[1].(*big.Int).Uint64()
 
+	msg := relayer.SendToMeMsg{
+		ChainName:     l.client.Name(),
+		TokenContract: tokenContract,
+		BlockHeight:   blockHeight,
+		Sender:        sender,
+		Receiver:      receiver,
+		Amount:        amount,
+		EventNonce:    eventNonce,
+	}
+	if !msg.Verify() {
+		return relayer.SendToMeMsg{}, fmt.Errorf("invalid SendToMeMsg data")
+	}
+
 	l.logger.Info("Parsed SendToMeEvent", map[string]any{
 		"token":    tokenContract,
 		"sender":   sender,
@@ -335,13 +354,5 @@ func (l *EventListener) parseSendToMeEvent(txLog *core.TransactionInfo_Log, bloc
 		"nonce":    eventNonce,
 	})
 
-	return relayer.SendToMeMsg{
-		ChainName:     l.client.Name(),
-		TokenContract: tokenContract,
-		BlockHeight:   blockHeight,
-		Sender:        sender,
-		Receiver:      receiver,
-		Amount:        amount,
-		EventNonce:    eventNonce,
-	}, nil
+	return msg, nil
 }

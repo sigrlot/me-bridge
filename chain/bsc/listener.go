@@ -145,7 +145,7 @@ func (l *EventListener) parseLoop(ctx context.Context, msgChan chan<- relayer.Me
 					// 发送错误并退出
 					select {
 					case l.errCh <- err:
-						l.logger.Info("Error sent to channel", map[string]any{
+						l.logger.Info("Sent error to error channel", map[string]any{
 							"block": parseHeight,
 							"error": err,
 						})
@@ -260,6 +260,19 @@ func (l *EventListener) parseAddBridgeTokenEvent(rawLog types.Log) (relayer.AddB
 		return relayer.AddBridgeTokenMsg{}, fmt.Errorf("failed to unpack AddBridgeTokenEvent data: %w", err)
 	}
 
+	msg := relayer.AddBridgeTokenMsg{
+		ChainName:     l.client.Name(),
+		TokenContract: tokenContract,
+		BlockHeight:   rawLog.BlockNumber,
+		Name:          values[0].(string),
+		Symbol:        values[1].(string),
+		Decimals:      values[2].(uint64),
+		EventNonce:    values[3].(uint64),
+	}
+	if !msg.Verify() {
+		return relayer.AddBridgeTokenMsg{}, fmt.Errorf("invalid AddBridgeTokenMsg data")
+	}
+
 	l.logger.Info("Parsed AddBridgeTokenEvent", map[string]any{
 		"token":    tokenContract,
 		"name":     values[0].(string),
@@ -268,15 +281,7 @@ func (l *EventListener) parseAddBridgeTokenEvent(rawLog types.Log) (relayer.AddB
 		"nonce":    values[3].(*big.Int).String(),
 	})
 
-	return relayer.AddBridgeTokenMsg{
-		ChainName:     l.client.Name(),
-		TokenContract: tokenContract,
-		BlockHeight:   rawLog.BlockNumber,
-		Name:          values[0].(string),
-		Symbol:        values[1].(string),
-		Decimals:      values[2].(uint64),
-		EventNonce:    values[3].(uint64),
-	}, nil
+	return msg, nil
 }
 
 // parseSendToMeEvent 解析 SendToMeEvent
@@ -297,6 +302,19 @@ func (l *EventListener) parseSendToMeEvent(rawLog types.Log) (relayer.SendToMeMs
 	amount := values[0].(*big.Int)
 	nonce := values[1].(uint64)
 
+	msg := relayer.SendToMeMsg{
+		ChainName:     l.client.Name(),
+		TokenContract: tokenContract,
+		BlockHeight:   rawLog.BlockNumber,
+		Sender:        sender,
+		Receiver:      receiver,
+		Amount:        amount.String(),
+		EventNonce:    nonce,
+	}
+	if !msg.Verify() {
+		return relayer.SendToMeMsg{}, fmt.Errorf("invalid SendToMeMsg data")
+	}
+
 	l.logger.Info("Parsed SendToMeEvent", map[string]any{
 		"token":    tokenContract,
 		"sender":   sender,
@@ -305,13 +323,5 @@ func (l *EventListener) parseSendToMeEvent(rawLog types.Log) (relayer.SendToMeMs
 		"nonce":    nonce,
 	})
 
-	return relayer.SendToMeMsg{
-		ChainName:     l.client.Name(),
-		TokenContract: tokenContract,
-		BlockHeight:   rawLog.BlockNumber,
-		Sender:        sender,
-		Receiver:      receiver,
-		Amount:        amount.String(),
-		EventNonce:    nonce,
-	}, nil
+	return msg, nil
 }
