@@ -18,16 +18,17 @@ type Message interface {
 }
 
 type BaseMessage struct {
-	ChainName string `json:"chain_name"`
-	Height    uint64 `json:"Height"`
-	TxHash    string `json:"tx_hash"`
+	Network string `json:"network"`
+	Height  uint64 `json:"Height"`
+	TxHash  string `json:"tx_hash"`
 }
 
 // RelaySetConfirmMsg 代表中继器集合更新的确认消息
 type RelaySetConfirmMsg struct {
-	BaseMsg BaseMessage
+	BaseMsg  BaseMessage
+	RawEvent *RelaySetUpdateEvent `json:"raw_data"`
 
-	ChainName    string `json:"chain_name"`
+	Network      string `json:"network"`
 	RelayerNonce uint64 `json:"relayer_nonce"`
 	Len          uint64 `json:"len"`
 }
@@ -37,7 +38,7 @@ func (m RelaySetConfirmMsg) GetNonce() (NonceType, uint64) {
 }
 
 func (m RelaySetConfirmMsg) Verify() bool {
-	return m.ChainName != "" && m.Len > 0
+	return m.Network != "" && m.Len > 0
 }
 
 // RelaySetUpdateMsg 代表中继器集合更新消息
@@ -58,18 +59,12 @@ type RelaySetUpdateMsg struct {
 	Ss              [][32]byte `json:"ss"`
 }
 
-type RelaySetConfirmEvent struct {
-	ChainName string `json:"chain_name"`
-	// RelayerNonce uint64 `json:"relayer_nonce"`
-	Sender string `json:"sender"`
-}
-
 func (m RelaySetUpdateMsg) GetNonce() (NonceType, uint64) {
 	return RelayerNonce, 0
 }
 
 func (m RelaySetUpdateMsg) Verify() bool {
-	dataValid := m.RawEvent != nil && m.RawEvent.ChainName != "" && m.RawEvent.Sender != ""
+	dataValid := m.RawEvent != nil && m.RawEvent.Network != "" && m.RawEvent.Sender != ""
 	nonceValid := m.NewRelayerNonce == m.CurrentRelayerNonce+1
 
 	newLen := len(m.NewRelayers)
@@ -83,7 +78,7 @@ func (m RelaySetUpdateMsg) Verify() bool {
 type AddBridgeTokenMsg struct {
 	BaseMsg BaseMessage
 
-	ChainName     string `json:"chain_name"`
+	Network       string `json:"network"`
 	BlockHeight   uint64 `json:"block_height"`
 	TokenContract string `json:"token_contract"` // token合约名字
 	EventNonce    uint64 `json:"event_nonce"`
@@ -98,7 +93,7 @@ func (m AddBridgeTokenMsg) GetNonce() (NonceType, uint64) {
 }
 
 func (m AddBridgeTokenMsg) Verify() bool {
-	baseValid := m.ChainName != "" && m.BlockHeight != 0 && m.TokenContract != ""
+	baseValid := m.Network != "" && m.BlockHeight != 0 && m.TokenContract != ""
 	tokenValid := m.Name != "" && m.Symbol != "" && m.Decimals > 0
 
 	return baseValid && tokenValid
@@ -108,7 +103,7 @@ func (m AddBridgeTokenMsg) Verify() bool {
 type SendToMeMsg struct {
 	BaseMsg BaseMessage
 
-	ChainName     string `json:"chain_name"`
+	Network       string `json:"network"`
 	TokenContract string `json:"token_contract"` // token合约名字
 	BlockHeight   uint64 `json:"block_height"`
 	EventNonce    uint64 `json:"event_nonce"`
@@ -123,7 +118,7 @@ func (m SendToMeMsg) GetNonce() (NonceType, uint64) {
 }
 
 func (m SendToMeMsg) Verify() bool {
-	baseValid := m.ChainName != "" && m.TokenContract != "" && m.BlockHeight != 0
+	baseValid := m.Network != "" && m.TokenContract != "" && m.BlockHeight != 0
 	dataValid := m.Sender != "" && m.Receiver != "" && m.Amount != ""
 
 	return baseValid && dataValid
@@ -133,7 +128,7 @@ func (m SendToMeMsg) Verify() bool {
 type CreateBatchMsg struct {
 	BaseMsg BaseMessage
 
-	ChainName     string `json:"chain_name"`
+	Network       string `json:"network"`
 	TokenContract string `json:"token_contract"`
 }
 
@@ -142,14 +137,14 @@ func (m CreateBatchMsg) GetNonce() (NonceType, uint64) {
 }
 
 func (m CreateBatchMsg) Verify() bool {
-	return m.ChainName != "" && m.TokenContract != ""
+	return m.Network != "" && m.TokenContract != ""
 }
 
 // OutgoingBatchConfirmMsg 代表批量跨出的确认消息
 type OutgoingBatchConfirmMsg struct {
 	BaseMsg BaseMessage
 
-	ChainName     string `json:"chain_name"`  // TODO: 事件中添加 chain_name 字段
+	Network       string `json:"network"`     // TODO: 事件中添加 network 字段
 	TokenContract string `json:"token"`       // TODO: 事件中添加 token 字段
 	RelayNonce    uint64 `json:"relay_nonce"` // TODO: 事件中添加 relay_nonce 字段(避免同一区块中存在更新relaySet交易，导致查询的relayNonce不正确)
 	BatchNonce    uint64 `json:"nonce"`
@@ -162,7 +157,7 @@ func (m OutgoingBatchConfirmMsg) GetNonce() (NonceType, uint64) {
 }
 
 func (m OutgoingBatchConfirmMsg) Verify() bool {
-	return m.ChainName != "" && m.TokenContract != "" && m.TxIds != "" && m.BatchTimeout > 0
+	return m.Network != "" && m.TokenContract != "" && m.TxIds != "" && m.BatchTimeout > 0
 }
 
 // OutgoingBatchMsg 代表批量跨出消息
@@ -185,19 +180,12 @@ type OutgoingBatchMsg struct {
 	Fees      []uint64 `json:"fees"`
 }
 
-type OutgoingBatchConfirmEvent struct {
-	ChainName     string `json:"chain_name"`
-	TokenContract string `json:"token_contract"`
-	BatchNonce    uint64 `json:"batch_nonce"`
-	Sender        string `json:"sender"`
-}
-
 func (m OutgoingBatchMsg) GetNonce() (NonceType, uint64) {
 	return BatchNonce, m.RawEvent.BatchNonce
 }
 
 func (m OutgoingBatchMsg) Verify() bool {
-	dataValid := m.RawEvent != nil && m.RawEvent.ChainName != "" && m.RawEvent.TokenContract != "" && m.RawEvent.Sender != ""
+	dataValid := m.RawEvent != nil && m.RawEvent.Network != "" && m.RawEvent.TokenContract != "" && m.RawEvent.Sender != ""
 	baseValid := m.BatchTimeout > 0 && len(m.CompositeNonce) == 2
 
 	relayLen := len(m.Relayers)

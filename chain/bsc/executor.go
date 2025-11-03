@@ -171,7 +171,7 @@ func (e *TransactionExecutor) sendTx(ctx context.Context, tx *types.Transaction)
 
 func (e *TransactionExecutor) executeRelaySetUpdateMsg(ctx context.Context, msg relayer.RelaySetUpdateMsg) error {
 	e.logger.Debug("Executing confirm relay set message", map[string]any{
-		"chain":      msg.RawEvent.ChainName,
+		"chain":      msg.RawEvent.Network,
 		"relayNonce": msg.NewRelayerNonce,
 	})
 

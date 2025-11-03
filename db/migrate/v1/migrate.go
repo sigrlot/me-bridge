@@ -11,25 +11,24 @@ func Migrate(db *gorm.DB) error {
 
 func Seed(db *gorm.DB) error {
 	// 初始化区块链数据
-	chains := []model.Network{
+	networks := []model.Network{
 		{Name: "BSC", ChainID: 1, Desc: "Binance Smart Chain", Explorer: "https://bscscan.com"},
 		{Name: "Tron", ChainID: 2, Desc: "Tron Network", Explorer: "https://tronscan.org"},
 		{Name: "ME", ChainID: 3, Desc: "Meta Earth", Explorer: "https://etherscan.io"},
 	}
-	for _, c := range chains {
+	for _, c := range networks {
 		db.FirstOrCreate(&c, model.Network{Name: c.Name})
 	}
 
 	// 初始化Token数据
 	tokens := []model.Token{
-		{Name: "USDT", Symbol: "USDT", Chain: "BSC", Address: "", Decimals: 8},
-		{Name: "USDC", Symbol: "USDC", Chain: "BSC", Address: "", Decimals: 8},
-
-		{Name: "USDT", Symbol: "USDT", Chain: "Tron", Address: "", Decimals: 8},
-		{Name: "USDC", Symbol: "USDC", Chain: "Tron", Address: "", Decimals: 8},
+		{Name: "USDT", Symbol: "USDT", Network: "BSC", Address: "", Decimals: 8},
+		{Name: "USDC", Symbol: "USDC", Network: "BSC", Address: "", Decimals: 8},
+		{Name: "USDT", Symbol: "USDT", Network: "Tron", Address: "", Decimals: 8},
+		{Name: "USDC", Symbol: "USDC", Network: "Tron", Address: "", Decimals: 8},
 	}
 	for _, t := range tokens {
-		db.FirstOrCreate(&t, model.Token{Symbol: t.Symbol, Chain: t.Chain})
+		db.FirstOrCreate(&t, model.Token{Symbol: t.Symbol, Network: t.Network})
 	}
 
 	// 初始化交易类型数据

@@ -32,6 +32,11 @@ func (e *Endpoint) Name() string {
 	return e.config.Network + "-" + e.config.ChainID
 }
 
+// Config 返回端点配置
+func (e *Endpoint) Config() config.EndpointConfig {
+	return e.config
+}
+
 func (e *Endpoint) Status() relayer.EndpointStatus {
 	listenerStatue := e.currentListener.Status()
 	executorStatus := e.currentExecutor.Status()

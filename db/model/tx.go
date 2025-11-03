@@ -6,17 +6,23 @@ import (
 	"gorm.io/gorm"
 )
 
+// Tx 表示交易表
+// TODO: 添加监听器交易记录
 type Tx struct {
-	ID        uint    `gorm:"primaryKey"`
-	Network   string  `gorm:"size:32;not null;index:idx_network_txhash,unique"` // 网络标识
-	TxHash    string  `gorm:"size:66;not null;index:idx_network_txhash,unique"` // 交易哈希
-	Type      string  `gorm:"not null"`                                         // 交易类型，关联交易类型表
-	Nonce     uint64  `gorm:"not null"`                                         // 交易 nonce
-	FromChain string  `gorm:"size:32;not null"`                                 // 源链
-	ToChain   string  `gorm:"size:32;not null"`                                 // 目标链
-	Token     string  `gorm:"size:64;not null"`                                 // 币种
-	Amount    float64 `gorm:"not null"`                                         // 金额
-	Status    string  `gorm:"size:16;not null"`                                 // 交易状态，0-未完成，1-成功，2-失败
+	ID        uint   `gorm:"primaryKey"`
+	Network   string `gorm:"size:32;not null;index:idx_network_txhash,unique"` // 网络标识
+	Height    uint64 `gorm:"not null"`                                         // 区块高度
+	Hash      string `gorm:"size:66;not null;index:idx_network_txhash,unique"` // 交易哈希
+	Type      string `gorm:"not null"`                                         // 交易类型，关联交易类型表
+	Direction string `gorm:"size:32;not null"`                                 // 交易方向
+	NonceType string `gorm:"size:32;not null"`                                 // 交易 nonce 类型
+	Nonce     uint64 `gorm:"not null"`                                         // 交易 nonce
+	RelayName string `gorm:"size:255;not null"`                                // 中继名称
+	RelayTx   string `gorm:"size:66"`                                          // 中继触发交易哈希(不做强制检查)
+	Msg       string `gorm:"type:jsonb"`                                       // 交易消息
+	// Event        string `gorm:"type:jsonb"`                                       // 事件
+	// RawLogs      string `gorm:"type:jsonb"`                                       // 交易原始日志
+	// Status string `gorm:"size:16;not null"` // 交易状态，0-未完成，1-成功，2-失败
 
 	CreatedAt time.Time      // 创建时间
 	UpdatedAt time.Time      // 更新时间

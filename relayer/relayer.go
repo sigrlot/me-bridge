@@ -82,6 +82,7 @@ func (r *Relayer) Start(ctx context.Context) error {
 		return fmt.Errorf("failed to refresh target endpoint: %w", err)
 	}
 
+	// 获取启动块高
 	targetHeight, sourceHeight, err := r.startPoints()
 	if err != nil {
 		return fmt.Errorf("failed to get observed height from target executor: %w", err)
@@ -302,7 +303,7 @@ func (r *Relayer) processTargetMsg(msg Message) error {
 	case RelaySetConfirmMsg:
 		// RelaySet 确认消息：目标链 → 目标链
 		r.logger.Info("Routing RelaySetConfirmMsg to target executor", map[string]any{
-			"chainName":    m.ChainName,
+			"network":      m.Network,
 			"relayerNonce": m.RelayerNonce,
 		})
 		executor := r.target.Executor()
@@ -311,7 +312,7 @@ func (r *Relayer) processTargetMsg(msg Message) error {
 	case RelaySetUpdateMsg:
 		// RelaySet 更新消息：目标链 → 源链
 		r.logger.Info("Routing RelaySetUpdateMsg to source executor", map[string]any{
-			"chainName": m.RawEvent.ChainName,
+			"network": m.RawEvent.Network,
 			// "relayerNonce": m.RawEvent.RelayerNonce,
 		})
 		executor := r.source.Executor()
@@ -355,7 +356,7 @@ func (r *Relayer) buildBatchLoop() {
 		case <-ticker.C:
 			// 构建目标链批次
 			msg := &CreateBatchMsg{
-				ChainName:     r.source.Name(),
+				Network:       r.source.Name(),
 				TokenContract: "",
 			}
 

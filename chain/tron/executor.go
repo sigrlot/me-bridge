@@ -177,7 +177,7 @@ func (e *TransactionExecutor) triggerContract(ctx context.Context, methodName st
 // executeRelaySetUpdateMsg 执行中继器集合更新消息
 func (e *TransactionExecutor) executeRelaySetUpdateMsg(ctx context.Context, msg relayer.RelaySetUpdateMsg) error {
 	e.logger.Debug("Executing relay set update message", map[string]any{
-		"chain":      msg.RawEvent.ChainName,
+		"chain":      msg.RawEvent.Network,
 		"relayNonce": msg.NewRelayerNonce,
 	})
 

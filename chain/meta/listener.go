@@ -270,7 +270,7 @@ func (l *EventListener) parseRelayerSetUpdateEvent(ctx context.Context, event ab
 	for _, attr := range event.Attributes {
 		switch attr.Key {
 		case sdk.AttributeKeyModule:
-			msg.ChainName = attr.Value
+			msg.Network = attr.Value
 		case gravitypes.AttributeKeyRelayerSetNonce:
 			msg.RelayerNonce = utils.MustStringToUint64(attr.Value)
 		case gravitypes.AttributeKeyRelayerSetLen:
@@ -288,7 +288,7 @@ func (l *EventListener) parseRelayerSetUpdateEvent(ctx context.Context, event ab
 	}
 
 	l.logger.Info("Parsed RelayerSetUpdateEvent", map[string]any{
-		"chainName":    msg.ChainName,
+		"network":      msg.Network,
 		"relayerNonce": msg.RelayerNonce,
 		"len":          msg.Len,
 	})
@@ -310,7 +310,7 @@ func (l *EventListener) parseRelayerSetConfirmEvent(ctx context.Context, event a
 	for _, attr := range event.Attributes {
 		switch attr.Key {
 		case sdk.AttributeKeyModule:
-			rawEvent.ChainName = attr.Value
+			rawEvent.Network = attr.Value
 		case sdk.AttributeKeySender:
 			rawEvent.Sender = attr.Value
 		}
@@ -320,14 +320,14 @@ func (l *EventListener) parseRelayerSetConfirmEvent(ctx context.Context, event a
 	// 获取relay确认信息
 	msg.NewRelayerNonce = l.currentRelayer.Nonce.Load()
 	newResp, err := l.client.gravity.RelayerSetConfirmsByNonce(ctx, &gravitypes.QueryRelayerSetConfirmsByNonceRequest{
-		ChainName: msg.RawEvent.ChainName,
-		Nonce:     msg.NewRelayerNonce,
+		ChainName: msg.RawEvent.Network,
+		Nonce:   msg.NewRelayerNonce,
 	})
 	if err != nil {
 		l.logger.Error("failed to get relayer set confirm by nonce", map[string]any{
-			"chainName": msg.RawEvent.ChainName,
-			"nonce":     msg.NewRelayerNonce,
-			"error":     err,
+			"network": msg.RawEvent.Network,
+			"nonce":   msg.NewRelayerNonce,
+			"error":   err,
 		})
 		return nil, err
 	}
@@ -339,9 +339,9 @@ func (l *EventListener) parseRelayerSetConfirmEvent(ctx context.Context, event a
 		powerAny, ok := l.currentRelayer.Powers.Load(confirm.ExternalAddress)
 		if !ok {
 			l.logger.Error("can not get relayer power in relayer set confirm", map[string]any{
-				"chainName": msg.RawEvent.ChainName,
-				"nonce":     msg.NewRelayerNonce,
-				"relayer":   confirm.ExternalAddress,
+				"network": msg.RawEvent.Network,
+				"nonce":   msg.NewRelayerNonce,
+				"relayer": confirm.ExternalAddress,
 			})
 
 			// 注意: 验证人不在当前验证人集合中
@@ -361,9 +361,9 @@ func (l *EventListener) parseRelayerSetConfirmEvent(ctx context.Context, event a
 		v, r, s := utils.MustSignatureToVRS([]byte(confirm.Signature))
 		if err != nil {
 			l.logger.Error("failed to parse signature", map[string]any{
-				"chainName": msg.RawEvent.ChainName,
-				"nonce":     msg.NewRelayerNonce,
-				"error":     err,
+				"network": msg.RawEvent.Network,
+				"nonce":   msg.NewRelayerNonce,
+				"error":   err,
 			})
 			return nil, err
 		}
@@ -377,7 +377,7 @@ func (l *EventListener) parseRelayerSetConfirmEvent(ctx context.Context, event a
 	// 判断确认权重阈值
 	if ConfirmPowerSum.Cmp(l.currentRelayer.Quorum.Load()) < 0 {
 		l.logger.Error("not enough power confirmations for relayer set update", map[string]any{
-			"chainName":    msg.RawEvent.ChainName,
+			"network":      msg.RawEvent.Network,
 			"nonce":        msg.NewRelayerNonce,
 			"confirmPower": ConfirmPowerSum.String(),
 			"threshold":    l.currentRelayer.Quorum.Load().String(),
@@ -388,14 +388,14 @@ func (l *EventListener) parseRelayerSetConfirmEvent(ctx context.Context, event a
 	// 获取当前relay集合信息
 	msg.CurrentRelayerNonce = msg.NewRelayerNonce - 1
 	currentResp, err := l.client.gravity.RelayerSetConfirmsByNonce(ctx, &gravitypes.QueryRelayerSetConfirmsByNonceRequest{
-		ChainName: msg.RawEvent.ChainName,
+		ChainName: msg.RawEvent.Network,
 		Nonce:     msg.CurrentRelayerNonce,
 	})
 	if err != nil {
 		l.logger.Error("failed to get relayer set confirm by nonce", map[string]any{
-			"chainName": msg.RawEvent.ChainName,
-			"nonce":     msg.CurrentRelayerNonce,
-			"error":     err,
+			"network": msg.RawEvent.Network,
+			"nonce":   msg.CurrentRelayerNonce,
+			"error":   err,
 		})
 		return nil, err
 	}
@@ -423,7 +423,7 @@ func (l *EventListener) parseRelayerSetConfirmEvent(ctx context.Context, event a
 	}
 
 	l.logger.Info("Parsed RelayerSetConfirmEvent", map[string]any{
-		"chainName":    msg.RawEvent.ChainName,
+		"network":      msg.RawEvent.Network,
 		"relayerNonce": msg.NewRelayerNonce,
 		"len":          len(msg.NewRelayers),
 	})
@@ -472,7 +472,7 @@ func (l *EventListener) parseOutgoingBatchConfirmEvent(ctx context.Context, even
 	for _, attr := range event.Attributes {
 		switch attr.Key {
 		case sdk.AttributeKeyModule:
-			rawEvent.ChainName = attr.Value
+			rawEvent.Network = attr.Value
 		case gravitypes.AttributeKeyTokenContract:
 			rawEvent.TokenContract = attr.Value
 		case gravitypes.AttributeKeyOutgoingBatchNonce:
@@ -485,13 +485,13 @@ func (l *EventListener) parseOutgoingBatchConfirmEvent(ctx context.Context, even
 
 	// 获取batch交易信息
 	batchResp, err := l.client.gravity.BatchRequestByNonce(ctx, &gravitypes.QueryBatchRequestByNonceRequest{
-		ChainName:     rawEvent.ChainName,
+		ChainName:     rawEvent.Network,
 		TokenContract: rawEvent.TokenContract,
 		Nonce:         rawEvent.BatchNonce,
 	})
 	if err != nil {
 		l.logger.Error("failed to get batch info", map[string]any{
-			"chainName":     rawEvent.ChainName,
+			"network":       rawEvent.Network,
 			"tokenContract": rawEvent.TokenContract,
 			"nonce":         rawEvent.BatchNonce,
 			"error":         err,
@@ -510,13 +510,13 @@ func (l *EventListener) parseOutgoingBatchConfirmEvent(ctx context.Context, even
 
 	// 获取relay集合信息
 	relaysResp, err := l.client.gravity.CurrentRelayerSet(ctx, &gravitypes.QueryCurrentRelayerSetRequest{
-		ChainName: rawEvent.ChainName,
+		ChainName: rawEvent.Network,
 	})
 	if err != nil {
 		l.logger.Error("failed to get relayer set request", map[string]any{
-			"chainName": rawEvent.ChainName,
-			"nonce":     rawEvent.BatchNonce,
-			"error":     err,
+			"network": rawEvent.Network,
+			"nonce":   rawEvent.BatchNonce,
+			"error":   err,
 		})
 		return nil, err
 	}
@@ -529,13 +529,13 @@ func (l *EventListener) parseOutgoingBatchConfirmEvent(ctx context.Context, even
 
 	// 获取batch确认信息
 	confirmResp, err := l.client.gravity.BatchConfirms(ctx, &gravitypes.QueryBatchConfirmsRequest{
-		ChainName:     rawEvent.ChainName,
+		ChainName:     rawEvent.Network,
 		TokenContract: rawEvent.TokenContract,
 		Nonce:         rawEvent.BatchNonce,
 	})
 	if err != nil {
 		l.logger.Error("failed to get batch confirms", map[string]any{
-			"chainName":     rawEvent.ChainName,
+			"network":       rawEvent.Network,
 			"tokenContract": rawEvent.TokenContract,
 			"nonce":         rawEvent.BatchNonce,
 			"error":         err,
@@ -549,7 +549,7 @@ func (l *EventListener) parseOutgoingBatchConfirmEvent(ctx context.Context, even
 		power := relayPowers[confirm.ExternalAddress]
 		if power == 0 {
 			l.logger.Error("can not get relayer power in batch confirm", map[string]any{
-				"chainName":     rawEvent.ChainName,
+				"network":       rawEvent.Network,
 				"tokenContract": rawEvent.TokenContract,
 				"batchNonce":    rawEvent.BatchNonce,
 
@@ -566,7 +566,7 @@ func (l *EventListener) parseOutgoingBatchConfirmEvent(ctx context.Context, even
 		v, r, s := utils.MustSignatureToVRS([]byte(confirm.Signature))
 		if err != nil {
 			l.logger.Error("failed to parse signature", map[string]any{
-				"chainName":     rawEvent.ChainName,
+				"network":       rawEvent.Network,
 				"tokenContract": rawEvent.TokenContract,
 				"nonce":         rawEvent.BatchNonce,
 				"error":         err,
@@ -582,7 +582,7 @@ func (l *EventListener) parseOutgoingBatchConfirmEvent(ctx context.Context, even
 	quorum := l.currentRelayer.Quorum.Load()
 	if quorum != nil && confirmPowerSum.Cmp(quorum) < 0 {
 		l.logger.Error("not enough power confirmations for outgoing batch", map[string]any{
-			"chainName":     rawEvent.ChainName,
+			"network":       rawEvent.Network,
 			"tokenContract": rawEvent.TokenContract,
 			"batchNonce":    rawEvent.BatchNonce,
 			"confirmPower":  confirmPowerSum.String(),
@@ -598,7 +598,7 @@ func (l *EventListener) parseOutgoingBatchConfirmEvent(ctx context.Context, even
 	}
 
 	l.logger.Info("Parsed OutgoingBatchConfirmEvent", map[string]any{
-		"chainName":     rawEvent.ChainName,
+		"network":       rawEvent.Network,
 		"tokenContract": rawEvent.TokenContract,
 		"batchNonce":    rawEvent.BatchNonce,
 		"relayerCount":  len(msg.Relayers),
@@ -608,15 +608,15 @@ func (l *EventListener) parseOutgoingBatchConfirmEvent(ctx context.Context, even
 }
 
 func (l *EventListener) updateRelayerCache(ctx context.Context) error {
-	chainName := l.client.Name()
+	Network := l.client.Name()
 
 	resp, err := l.client.gravity.CurrentRelayerSet(ctx, &gravitypes.QueryCurrentRelayerSetRequest{
-		ChainName: chainName,
+		ChainName: Network,
 	})
 	if err != nil {
 		l.logger.Error("failed to get relayer set request", map[string]any{
-			"chainName": chainName,
-			"error":     err,
+			"network": Network,
+			"error":   err,
 		})
 		return err
 	}
@@ -632,9 +632,9 @@ func (l *EventListener) updateRelayerCache(ctx context.Context) error {
 	l.currentRelayer.Nonce.Store(resp.RelayerSet.Nonce)
 
 	l.logger.Info("cache relayer nonce and quorum", map[string]any{
-		"chainName": chainName,
-		"nonce":     resp.RelayerSet.Nonce,
-		"quorum":    quorum,
+		"network": Network,
+		"nonce":   resp.RelayerSet.Nonce,
+		"quorum":  quorum,
 	})
 
 	return nil

@@ -274,7 +274,7 @@ func (e *TransactionExecutor) executeRelaySetConfirmMsg(ctx context.Context, msg
 	})
 
 	resp, err := e.client.gravity.RelayerSetRequest(ctx, &gravitypes.QueryRelayerSetRequestRequest{
-		ChainName: msg.ChainName,
+		ChainName: msg.Network,
 		Nonce:     msg.RelayerNonce,
 	})
 	if err != nil {
@@ -298,7 +298,7 @@ func (e *TransactionExecutor) executeRelaySetConfirmMsg(ctx context.Context, msg
 		RelayerAddress:  e.signer.CosmosAddress().String(),
 		ExternalAddress: "",
 		Signature:       hex.EncodeToString(signature),
-		ChainName:       msg.ChainName,
+		ChainName:       msg.Network,
 	}
 
 	txBytes, err := e.buildTx(ctx, gravityMsg)
@@ -340,7 +340,7 @@ func (e *TransactionExecutor) executeAddBridgeTokenMsg(ctx context.Context, msg 
 		Symbol:         msg.Symbol,
 		Decimals:       msg.Decimals,
 		RelayerAddress: e.signer.CosmosAddress().String(),
-		ChainName:      msg.ChainName,
+		ChainName:      msg.Network,
 	}
 
 	txBytes, err := e.buildTx(ctx, gravityMsg)
@@ -389,7 +389,7 @@ func (e *TransactionExecutor) executeSendToMeMsg(ctx context.Context, msg relaye
 		Sender:         msg.Sender,
 		Receiver:       msg.Receiver,
 		RelayerAddress: e.signer.CosmosAddress().String(),
-		ChainName:      msg.ChainName,
+		ChainName:      msg.Network,
 	}
 
 	txBytes, err := e.buildTx(ctx, gravityMsg)
@@ -424,7 +424,7 @@ func (e *TransactionExecutor) executeCreateBatchMsg(ctx context.Context, msg rel
 		Denom:      msg.TokenContract,
 		MinimumFee: cosmostypes.NewInt(0), // TODO: 计算合适的最低费用
 		FeeReceive: e.signer.CosmosAddress().String(),
-		ChainName:  msg.ChainName,
+		ChainName:  msg.Network,
 		BaseFee:    cosmostypes.NewInt(0),
 	}
 
@@ -432,10 +432,10 @@ func (e *TransactionExecutor) executeCreateBatchMsg(ctx context.Context, msg rel
 	if err != nil {
 		e.failedCount.Add(1)
 		e.logger.Error("Failed to build RequestBatch transaction", map[string]any{
-			"sender":    e.signer.CosmosAddress().String(),
-			"chainName": msg.ChainName,
-			"denom":     msg.TokenContract,
-			"error":     err,
+			"sender":  e.signer.CosmosAddress().String(),
+			"network": msg.Network,
+			"denom":   msg.TokenContract,
+			"error":   err,
 		})
 		return fmt.Errorf("failed to build RequestBatch transaction: %w", err)
 	}
@@ -481,7 +481,7 @@ func (e *TransactionExecutor) executeOutgoingBatchConfirmMsg(ctx context.Context
 		return fmt.Errorf("signer is not an ETHSigner")
 	}
 	batchResp, err := e.client.gravity.BatchRequestByNonce(ctx, &gravitypes.QueryBatchRequestByNonceRequest{
-		ChainName:     msg.ChainName,
+		ChainName:     msg.Network,
 		TokenContract: msg.TokenContract,
 		Nonce:         msg.BatchNonce,
 	})
@@ -500,7 +500,7 @@ func (e *TransactionExecutor) executeOutgoingBatchConfirmMsg(ctx context.Context
 		RelayerAddress:  e.signer.CosmosAddress().String(),
 		ExternalAddress: ethSigner.EthAddress().Hex(),
 		Signature:       hex.EncodeToString(signature),
-		ChainName:       msg.ChainName,
+		ChainName:       msg.Network,
 	}
 
 	txBytes, err := e.buildTx(ctx, gravityMsg)

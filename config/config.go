@@ -29,8 +29,8 @@ type EndpointConfig struct {
 	Network       string              `yaml:"network" json:"network"`                   // 网络名称，如 "ethereum", "bsc", "tron"  // 需要保持和链上一致
 	ChainID       string              `yaml:"chain_id" json:"chain_id"`                 // 链 ID
 	ContractAddr  string              `yaml:"contract_address" json:"contract_address"` // 合约地址
-	ConfirmBlocks int32               `yaml:"confirm_blocks" json:"confirm_blocks"`     // 确认块数（交易需要等待一定区块后才会被认为具有确定性）
-	MaxHeightLag  uint64              `yaml:"max_height_lag" json:"max_height_lag"`     // 最大区块落后高度(超过该高度则触发节点可用性报警)
+	ParseConfig   ParseConfig         `yaml:"parse_config" json:"parse_config"`         // 解析配置
+	MaxHeightLag  uint64              `yaml:"max_height_lag" json:"max_height_lag"`     // 最大区块落后高度(用于节点自检报警)
 	MinBalance    string              `yaml:"min_balance" json:"min_balance"`           // 最小余额预留，单位为链上最小单位
 	MaxGasPrice   string              `yaml:"max_gas_price" json:"max_gas_price"`       // 最大 Gas 价格，单位为链上最小单位
 	MaxTxWaitTime int64               `yaml:"max_tx_wait_time" json:"max_tx_wait_time"` // 最大交易等待上链时间（毫秒）
@@ -39,6 +39,13 @@ type EndpointConfig struct {
 
 	Clients []ClientConfig `yaml:"clients" json:"clients"` // 目标节点配置列表，会根据该配置生成节点集群
 	Timeout int64          `yaml:"timeout" json:"timeout"` // 连接超时时间（毫秒）
+}
+
+type ParseConfig struct {
+	FromHeight    uint64 `yaml:"from_height" json:"from_height"`       // 起始监听高度
+	ToHeight      uint64 `yaml:"to_height" json:"to_height"`           // 结束监听高度，留空表示持续监听
+	ConfirmBlocks int32  `yaml:"confirm_blocks" json:"confirm_blocks"` // 确认块数（交易需要等待一定区块后才会被认为具有确定性）
+	ParseMode     string `yaml:"parse_mode" json:"parse_mode"`         // 解析模式，支持 "store_only", "execute"
 }
 
 // ClientConfig 定义目标节点配置

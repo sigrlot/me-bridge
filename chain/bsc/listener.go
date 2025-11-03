@@ -261,7 +261,7 @@ func (l *EventListener) parseAddBridgeTokenEvent(rawLog types.Log) (relayer.AddB
 	}
 
 	msg := relayer.AddBridgeTokenMsg{
-		ChainName:     l.client.Name(),
+		Network:       l.client.Name(),
 		TokenContract: tokenContract,
 		BlockHeight:   rawLog.BlockNumber,
 		Name:          values[0].(string),
@@ -303,7 +303,7 @@ func (l *EventListener) parseSendToMeEvent(rawLog types.Log) (relayer.SendToMeMs
 	nonce := values[1].(uint64)
 
 	msg := relayer.SendToMeMsg{
-		ChainName:     l.client.Name(),
+		Network:       l.client.Name(),
 		TokenContract: tokenContract,
 		BlockHeight:   rawLog.BlockNumber,
 		Sender:        sender,

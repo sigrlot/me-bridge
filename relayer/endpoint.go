@@ -4,12 +4,20 @@ import (
 	"context"
 	"math/big"
 	"sync/atomic"
+
+	"github.com/st-chain/me-bridge/config"
 )
 
 // Endpoint 是跨链端点，包含监听器和执行器
 type Endpoint interface {
 	// Name 返回端点名称
 	Name() string
+
+	// Config 返回端点配置
+	Config() config.EndpointConfig
+
+	// Status 返回端点状态
+	Status() EndpointStatus
 
 	// Listener 获取当前的 Listener
 	Listener() Listener
@@ -19,9 +27,6 @@ type Endpoint interface {
 
 	// Refresh 刷新并选择最佳的 Listener 和 Executor
 	Refresh() error
-
-	// Status 返回端点状态
-	Status() EndpointStatus
 }
 
 // EndpointStatus 跨链端点状态

@@ -292,7 +292,7 @@ func (l *EventListener) parseAddBridgeTokenEvent(txLog *core.TransactionInfo_Log
 	eventNonce := values[3].(*big.Int).Uint64()
 
 	msg := relayer.AddBridgeTokenMsg{
-		ChainName:     l.client.Name(),
+		Network:       l.client.Name(),
 		TokenContract: tokenContract,
 		BlockHeight:   blockHeight,
 		Name:          name,
@@ -334,7 +334,7 @@ func (l *EventListener) parseSendToMeEvent(txLog *core.TransactionInfo_Log, bloc
 	eventNonce := values[1].(*big.Int).Uint64()
 
 	msg := relayer.SendToMeMsg{
-		ChainName:     l.client.Name(),
+		Network:       l.client.Name(),
 		TokenContract: tokenContract,
 		BlockHeight:   blockHeight,
 		Sender:        sender,
