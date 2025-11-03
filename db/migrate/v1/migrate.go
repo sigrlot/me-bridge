@@ -11,13 +11,13 @@ func Migrate(db *gorm.DB) error {
 
 func Seed(db *gorm.DB) error {
 	// 初始化区块链数据
-	chains := []model.Chain{
+	chains := []model.Network{
 		{Name: "BSC", ChainID: 1, Desc: "Binance Smart Chain", Explorer: "https://bscscan.com"},
 		{Name: "Tron", ChainID: 2, Desc: "Tron Network", Explorer: "https://tronscan.org"},
 		{Name: "ME", ChainID: 3, Desc: "Meta Earth", Explorer: "https://etherscan.io"},
 	}
 	for _, c := range chains {
-		db.FirstOrCreate(&c, model.Chain{Name: c.Name})
+		db.FirstOrCreate(&c, model.Network{Name: c.Name})
 	}
 
 	// 初始化Token数据
