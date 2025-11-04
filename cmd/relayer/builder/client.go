@@ -119,6 +119,9 @@ func NewTronBuilderWithConfig(client infra.Node, conf config.EndpointConfig) (re
 
 	// 创建执行器
 	signer, err := SignerFactory(conf.Type, conf.Signer)
+	if err != nil {
+		return nil, nil, err
+	}
 	tronSigner, ok := signer.(sign.TronSigner)
 	if !ok {
 		return nil, nil, fmt.Errorf("invalid signer type")
@@ -141,11 +144,54 @@ func NewTronBuilderWithConfig(client infra.Node, conf config.EndpointConfig) (re
 }
 
 // NewMetaClientWithConfig 使用配置创建Meta客户端
-func NewMetaClientWithConfig(endpointConf config.EndpointConfig, client config.ClientConfig) (*meta.Client, error) {
-	return nil, nil
+func NewMetaClientWithConfig(endpointConf config.EndpointConfig, conf config.ClientConfig) (*meta.Client, error) {
+	return meta.NewClient(endpointConf.ChainID, conf.GRPCURL, conf.RPCURL)
 }
 
 // NewMetaBuilderWithConfig 使用配置创建Meta监听器和执行器
 func NewMetaBuilderWithConfig(client infra.Node, conf config.EndpointConfig) (relayer.Listener, relayer.Executor, error) {
-	return nil, nil, nil
+	metaClient, ok := client.(*meta.Client)
+	if !ok {
+		return nil, nil, fmt.Errorf("invalid client type for Tron")
+	}
+
+	listener := meta.NewEventListener(metaClient, conf.ContractAddr, uint64(conf.ParseConfig.ConfirmBlocks))
+
+	signer, err := SignerFactory(conf.Type, conf.Signer)
+	if err != nil {
+		return nil, nil, err
+	}
+	cosmosSigner, ok := signer.(sign.CosmosSigner)
+	if !ok {
+		return nil, nil, fmt.Errorf("invalid signer type")
+	}
+
+	minBalance, ok := new(big.Int).SetString(conf.MinBalance, 10)
+	if !ok {
+		return nil, nil, fmt.Errorf("invalid min balance: %s", conf.MinBalance)
+	}
+	maxGasPrice, ok := new(big.Int).SetString(conf.MaxGasPrice, 10)
+	if !ok {
+		return nil, nil, fmt.Errorf("invalid max gas price: %s", conf.MaxGasPrice)
+	}
+
+	feeCalculator, err := FeeCalculatorFactory(conf.FeeCalculator)
+	if err != nil {
+		return nil, nil, err
+	}
+	txTrackr := chain.NewTxTracker(metaClient, time.Duration(conf.MaxTxWaitTime))
+
+	executor := meta.NewTransactionExecutor(
+		metaClient,
+		cosmosSigner,
+		minBalance,
+		maxGasPrice,
+		feeCalculator,
+		txTrackr,
+	)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return listener, executor, nil
 }
