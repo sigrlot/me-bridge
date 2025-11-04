@@ -17,8 +17,10 @@ var DefaultTimeout = 30 * time.Second
 type Exchange interface {
 	// Name 返回交易所名称
 	Name() string
+
 	// GetPrice 获取指定代币的USDT价格
 	GetPrice(ctx context.Context, token string) (*PricePoint, error)
+
 	// IsHealthy 检查交易所API健康状态
 	IsHealthy(ctx context.Context) bool
 }
@@ -44,13 +46,13 @@ type BinanceExchange struct {
 }
 
 // NewBinanceExchange 创建币安API实例
-func NewBinanceExchange() *BinanceExchange {
+func NewBinanceExchange(weight float64) *BinanceExchange {
 	return &BinanceExchange{
 		BaseExchange: BaseExchange{
 			name:    "bainance",
 			baseURL: "https://api.binance.com",
 			apiKey:  "",
-			weight:  1.2,
+			weight:  weight,
 			coinPairs: map[string]string{
 				TokenTRON: "TRXUSDT",
 				TokenBNB:  "BNBUSDT",
@@ -127,13 +129,13 @@ type OKXExchange struct {
 	BaseExchange
 }
 
-func NewOKXExchange() *OKXExchange {
+func NewOKXExchange(weight float64) *OKXExchange {
 	return &OKXExchange{
 		BaseExchange: BaseExchange{
 			name:    "okx",
 			baseURL: "https://www.okx.com",
 			apiKey:  "",
-			weight:  1.0,
+			weight:  weight,
 			coinPairs: map[string]string{
 				TokenTRON: "TRX-USDT",
 				TokenBNB:  "BNB-USDT",
@@ -225,13 +227,13 @@ type HuobiExchange struct {
 	BaseExchange
 }
 
-func NewHuobiExchange() *HuobiExchange {
+func NewHuobiExchange(weight float64) *HuobiExchange {
 	return &HuobiExchange{
 		BaseExchange: BaseExchange{
 			name:    "huobi",
 			baseURL: "https://api.huobi.pro",
 			apiKey:  "",
-			weight:  0.9,
+			weight:  weight,
 			coinPairs: map[string]string{
 				TokenTRON: "trxusdt",
 				TokenBNB:  "bnbusdt",
@@ -315,13 +317,13 @@ type UniswapExchange struct {
 	BaseExchange
 }
 
-func NewUniswapExchange() *UniswapExchange {
+func NewUniswapExchange(weight float64) *UniswapExchange {
 	return &UniswapExchange{
 		BaseExchange: BaseExchange{
 			name:    "uniswap",
 			baseURL: "https://api.thegraph.com/subgraphs/name/uniswap/uniswap-v3",
 			apiKey:  "",
-			weight:  0.9,
+			weight:  weight,
 			coinPairs: map[string]string{
 				TokenTRON: "", // 需要在以太坊上有对应的代币地址
 				TokenBNB:  "", // 需要在以太坊上有对应的代币地址

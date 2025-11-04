@@ -8,48 +8,41 @@ import (
 
 // FeeCalculator 计算跨链交易的费用
 type FeeCalculator interface {
-	CalculateFee(token string, amount *big.Float, gasFee *big.Float) (*big.Float, error)
+	CalculateFee(token string, amount *big.Float) (*big.Float, error)
 }
 
-// BatchFeeCalculator 计算批量交易的分摊gas费用
-type BatchFeeCalculator struct {
-	priceOracle *price.PriceOracle
+// ComplexFeeCalculator 复合费用计算器
+type ComplexFeeCalculator struct {
+	priceOracle   *price.PriceOracle
+	fixedFee      *big.Float // 固定费用
+	percentagePay *big.Float // 费用百分比，例如0.01表示1%
+	minFee        *big.Float // 最小费用
+	maxFee        *big.Float // 最大费用
 }
 
-func NewBatchFeeCalculator(priceOracle *price.PriceOracle) *BatchFeeCalculator {
-	return &BatchFeeCalculator{priceOracle: priceOracle}
+// NewComplexFeeCalculator 创建一个复合费用计算器
+func NewComplexFeeCalculator(priceOracle *price.PriceOracle, fixedFee, percentage, minFee, maxFee *big.Float) *ComplexFeeCalculator {
+	return &ComplexFeeCalculator{
+		priceOracle:   priceOracle,
+		fixedFee:      fixedFee,
+		percentagePay: percentage,
+		minFee:        minFee,
+		maxFee:        maxFee,
+	}
 }
 
-func (c *BatchFeeCalculator) CalculateFee(token string, amount *big.Float, gasFee *big.Float) (*big.Float, error) {
-	value, err := c.priceOracle.EstimateValue(token, gasFee)
+// CalculateFee 根据金额计算费用
+func (c *ComplexFeeCalculator) CalculateFee(token string, amount *big.Float) (*big.Float, error) {
+	value, err := c.priceOracle.EstimateValue(token, amount)
 	if err != nil {
 		return nil, err
 	}
 
-	// 批量交易费用，目前设定为交易金额的0.5%
-	fee := new(big.Float).Quo(value, big.NewFloat(200))
-	return fee, nil
-}
+	// 计算百分比费用
+	percentageFee := new(big.Float).Mul(value, c.percentagePay)
 
-// PercentageFeeCalculator 百分比费用计算器
-type PercentageFeeCalculator struct {
-	percentage float64 // 费用百分比，例如0.01表示1%
-	minFee     *big.Float
-	maxFee     *big.Float
-}
-
-// NewPercentageFeeCalculator 创建一个百分比费用计算器
-func NewPercentageFeeCalculator(percentage float64, minFee, maxFee *big.Float) *PercentageFeeCalculator {
-	return &PercentageFeeCalculator{
-		percentage: percentage,
-		minFee:     minFee,
-		maxFee:     maxFee,
-	}
-}
-
-// CalculateFee 根据交易金额计算费用
-func (c *PercentageFeeCalculator) CalculateFee(token string, amount *big.Float, gasFee *big.Float) (*big.Float, error) {
-	fee := new(big.Float).Mul(amount, big.NewFloat(c.percentage))
+	// 计算总费用
+	fee := new(big.Float).Add(percentageFee, c.fixedFee)
 
 	// 应用最小费用限制
 	if c.minFee != nil && fee.Cmp(c.minFee) < 0 {
@@ -62,32 +55,4 @@ func (c *PercentageFeeCalculator) CalculateFee(token string, amount *big.Float, 
 	}
 
 	return fee, nil
-}
-
-// CompositeFeeCalculator 复合费用计算器，结合批量交易费用和百分比费用
-type CompositeFeeCalculator struct {
-	batch      *BatchFeeCalculator
-	percentage *PercentageFeeCalculator
-}
-
-func NewCompositeFeeCalculator(batch *BatchFeeCalculator, percentage *PercentageFeeCalculator) *CompositeFeeCalculator {
-	return &CompositeFeeCalculator{
-		batch:      batch,
-		percentage: percentage,
-	}
-}
-
-func (c *CompositeFeeCalculator) CalculateFee(token string, amount *big.Float, gasFee *big.Float) (*big.Float, error) {
-	batchFee, err := c.batch.CalculateFee(token, amount, gasFee)
-	if err != nil {
-		return nil, err
-	}
-
-	percentageFee, err := c.percentage.CalculateFee(token, amount, gasFee)
-	if err != nil {
-		return nil, err
-	}
-
-	totalFee := new(big.Float).Add(batchFee, percentageFee)
-	return totalFee, nil
 }
