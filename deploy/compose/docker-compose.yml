@@ -1,0 +1,105 @@
+version: "3.8"
+
+services:
+  # 中继服务
+  relayer:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile-relayer
+    container_name: me-bridge-relayer
+    restart: unless-stopped
+    depends_on:
+      signer:
+        condition: service_healthy
+    environment:
+      # 仅在使用本地私钥时需要设置
+      - SOURCE_PRIVATE_KEY=${SOURCE_PRIVATE_KEY}
+      - TARGET_PRIVATE_KEY=${TARGET_PRIVATE_KEY}
+    volumes:
+      # 配置文件
+      - ./config:/etc/relayer:ro
+      # 日志目录
+      - relayer-logs:/var/log/relayer
+    networks:
+      - me-bridge-network
+    ports:
+      - "8080:8080"
+
+  # 签名服务（源链）
+  source-signer:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile-signer
+    container_name: me-bridge-signer
+    restart: unless-stopped
+    environment:
+      - SIGNER_PRIVATE_KEY=${SOURCE_PRIVATE_KEY}
+      # - LOG_LEVEL=info
+      # - LOG_FORMAT=json
+    volumes:
+      # Socket 文件共享目录（在 relayer 配置文件中使用）
+      - source-signer-socket:/var/run/signer
+    networks:
+      - me-bridge-network
+    healthcheck:
+      test: ["CMD", "test", "-S", "/var/run/signer/signer.sock"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+  # 签名服务（目标链）
+  target-signer:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile-signer
+    container_name: me-bridge-signer
+    restart: unless-stopped
+    environment:
+      - SIGNER_PRIVATE_KEY=${TARGET_PRIVATE_KEY}
+      # - LOG_LEVEL=info
+      # - LOG_FORMAT=json
+    volumes:
+      # Socket 文件共享目录（在 relayer 配置文件中使用）
+      - target-signer-socket:/var/run/signer
+    networks:
+      - me-bridge-network
+    healthcheck:
+      test: ["CMD", "test", "-S", "/var/run/signer/signer.sock"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+  # 可选：PostgreSQL 数据库
+  postgres:
+    image: postgres:15-alpine
+    container_name: me-bridge-postgres
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=${DB_USER:-relayer}
+      - POSTGRES_PASSWORD=${DB_PASSWORD}
+      - POSTGRES_DB=${DB_NAME:-me_bridge}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - me-bridge-network
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-relayer}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  signer-socket:
+    driver: local
+  relayer-logs:
+    driver: local
+  postgres-data:
+    driver: local
+
+networks:
+  me-bridge-network:
+    driver: bridge
