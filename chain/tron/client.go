@@ -19,11 +19,6 @@ import (
 	"github.com/st-chain/me-bridge/log"
 )
 
-// getHeight从区块信息中获取高度
-func getHeight(block *api.BlockExtention) int64 {
-	return block.GetBlockHeader().GetRawData().GetNumber()
-}
-
 var _ chain.Client = (*Client)(nil)
 
 // Tron 客户端
