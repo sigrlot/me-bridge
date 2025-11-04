@@ -7,6 +7,14 @@ import (
 	"gorm.io/gorm"
 )
 
+// 全局数据库实例
+var RootDB *gorm.DB
+
+// SetRootDB 设置全局数据库实例
+func SetRootDB(db *gorm.DB) {
+	RootDB = db
+}
+
 // 初始化数据库并迁移表
 func InitDB(db *gorm.DB) error {
 	// 运行数据库迁移
