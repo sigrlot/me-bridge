@@ -62,10 +62,10 @@ func NewBSCBuilderWithConfig(client infra.Node, conf config.EndpointConfig) (rel
 	}
 
 	// 创建监听器
-	listener := bsc.NewEventListener(BSCClient, conf.ContractAddr, uint64(conf.ConfirmBlocks))
+	listener := bsc.NewEventListener(BSCClient, conf.ContractAddr, uint64(conf.ParseConfig.ConfirmBlocks))
 
 	// 创建执行器
-	signer, err := SignerFactory(conf.Signer)
+	signer, err := SignerFactory(conf.Type, conf.Signer)
 	ethSigner, ok := signer.(sign.ETHSigner)
 	if !ok {
 		return nil, nil, fmt.Errorf("invalid signer type")
@@ -115,10 +115,10 @@ func NewTronBuilderWithConfig(client infra.Node, conf config.EndpointConfig) (re
 	}
 
 	// 创建监听器
-	listener := tron.NewEventListener(tronClient, conf.ContractAddr, uint64(conf.ConfirmBlocks))
+	listener := tron.NewEventListener(tronClient, conf.ContractAddr, uint64(conf.ParseConfig.ConfirmBlocks))
 
 	// 创建执行器
-	signer, err := SignerFactory(conf.Signer)
+	signer, err := SignerFactory(conf.Type, conf.Signer)
 	tronSigner, ok := signer.(sign.TronSigner)
 	if !ok {
 		return nil, nil, fmt.Errorf("invalid signer type")

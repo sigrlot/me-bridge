@@ -26,7 +26,8 @@ type RelayConfig struct {
 
 // EndpointConfig 定义跨链桥端点配置
 type EndpointConfig struct {
-	Network       string              `yaml:"network" json:"network"`                   // 网络名称，如 "ethereum", "bsc", "tron"  // 需要保持和链上一致
+	Type          string              `yaml:"type" json:"type"`                         // 类型，支持 "source", "target"
+	Network       string              `yaml:"network" json:"network"`                   // 链名称，如 "ethereum", "bsc", "tron"  // 需要保持和链上一致
 	ChainID       string              `yaml:"chain_id" json:"chain_id"`                 // 链 ID
 	ContractAddr  string              `yaml:"contract_address" json:"contract_address"` // 合约地址
 	ParseConfig   ParseConfig         `yaml:"parse_config" json:"parse_config"`         // 解析配置

@@ -1,10 +1,10 @@
-package bridge
+package relayer
 
 import (
 	"fmt"
 	"os"
 
-	"github.com/st-chain/me-bridge/cmd/server/action"
+	"github.com/st-chain/me-bridge/cmd/relayer/action"
 	"github.com/urfave/cli/v2"
 )
 

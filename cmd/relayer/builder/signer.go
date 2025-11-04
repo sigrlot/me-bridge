@@ -12,19 +12,19 @@ import (
 )
 
 // SignerFactory 使用配置创建签名器
-func SignerFactory(network string, conf config.SignerConfig) (signer.Signer, error) {
+func SignerFactory(endpointType string, conf config.SignerConfig) (signer.Signer, error) {
 	switch conf.Type {
 	case "ipc":
-		return NewIPCSignerFromConfig(network, conf)
+		return NewIPCSignerFromConfig(endpointType, conf)
 	case "local":
-		return NewLocalSignerFromConfig(network, conf)
+		return NewLocalSignerFromConfig(endpointType, conf)
 	default:
 		return nil, fmt.Errorf("unsupported signer type: %s", conf.Type)
 	}
 }
 
 // NewIPCSignerFromConfig 从配置创建 IPC 签名器客户端
-func NewIPCSignerFromConfig(network string, conf config.SignerConfig) (signer.Signer, error) {
+func NewIPCSignerFromConfig(endpointType string, conf config.SignerConfig) (signer.Signer, error) {
 	client, err := ipc.NewClient(conf.SocketPath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create IPC signer client: %w", err)
@@ -34,9 +34,9 @@ func NewIPCSignerFromConfig(network string, conf config.SignerConfig) (signer.Si
 }
 
 // NewLocalSignerFromConfig 从环境变量中读取私钥并创建本地 ECDSA 签名器
-// 环境变量命名规则：{NETWORK}_PRIVATE_KEY
-func NewLocalSignerFromConfig(network string, conf config.SignerConfig) (signer.Signer, error) {
-	envVarName := strings.ToUpper(network) + "_PRIVATE_KEY"
+// 环境变量命名规则：{ENDPOINTTYPE：SOURCE/TARGET}_PRIVATE_KEY
+func NewLocalSignerFromConfig(endpointType string, conf config.SignerConfig) (signer.Signer, error) {
+	envVarName := strings.ToUpper(endpointType) + "_PRIVATE_KEY"
 	privateKey := os.Getenv(envVarName)
 
 	s, err := key.NewECDSASigner(privateKey)
