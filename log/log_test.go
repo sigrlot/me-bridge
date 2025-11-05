@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/rs/zerolog"
+	"github.com/stretchr/testify/assert"
 )
 
 func TestNewLoggerWithInvalidLevel(t *testing.T) {
@@ -198,7 +199,13 @@ func TestGlobalLogger(t *testing.T) {
 		t.Error("Expected global fatal message in log output")
 	}
 
-	// Panic 方法略过
+	assert.Panics(t, func() {
+		Panic("global panic message")
+	})
+	output = buf.String()
+	if !strings.Contains(output, "global panic message") {
+		t.Error("Expected global panic message in log output")
+	}
 }
 
 func TestSetLogger(t *testing.T) {
