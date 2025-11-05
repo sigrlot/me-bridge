@@ -13,7 +13,7 @@ type FeeCalculator interface {
 
 // ComplexFeeCalculator 复合费用计算器
 type ComplexFeeCalculator struct {
-	priceOracle   *price.PriceOracle
+	priceOracle   price.Oracle
 	fixedFee      *big.Float // 固定费用
 	percentagePay *big.Float // 费用百分比，例如0.01表示1%
 	minFee        *big.Float // 最小费用
@@ -21,7 +21,7 @@ type ComplexFeeCalculator struct {
 }
 
 // NewComplexFeeCalculator 创建一个复合费用计算器
-func NewComplexFeeCalculator(priceOracle *price.PriceOracle, fixedFee, percentage, minFee, maxFee *big.Float) *ComplexFeeCalculator {
+func NewComplexFeeCalculator(priceOracle price.Oracle, fixedFee, percentage, minFee, maxFee *big.Float) *ComplexFeeCalculator {
 	return &ComplexFeeCalculator{
 		priceOracle:   priceOracle,
 		fixedFee:      fixedFee,
@@ -45,12 +45,12 @@ func (c *ComplexFeeCalculator) CalculateFee(token string, amount *big.Float) (*b
 	fee := new(big.Float).Add(percentageFee, c.fixedFee)
 
 	// 应用最小费用限制
-	if c.minFee != nil && fee.Cmp(c.minFee) < 0 {
+	if c.minFee != nil && c.minFee.Cmp(big.NewFloat(0)) > 0 && fee.Cmp(c.minFee) < 0 {
 		fee.Set(c.minFee)
 	}
 
 	// 应用最大费用限制
-	if c.maxFee != nil && fee.Cmp(c.maxFee) > 0 {
+	if c.maxFee != nil && c.maxFee.Cmp(big.NewFloat(0)) > 0 && fee.Cmp(c.maxFee) > 0 {
 		fee.Set(c.maxFee)
 	}
 

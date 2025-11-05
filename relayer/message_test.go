@@ -1,99 +1,700 @@
 package relayer
 
 import (
-	"math/big"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
 )
 
-// 测试所有消息类型是否实现了 Message 接口
-func TestMessageInterface(t *testing.T) {
-	// 使用编译时检查
-	var _ Event = SendToMeMsg{}
-	var _ Event = AddBridgeTokenMsg{}
-	var _ Event = OutgoingBatchConfirmMsg{}
-	var _ Event = OutgoingBatchMsg{}
+// TestRelaySetConfirmMsg_GetNonce 测试 RelaySetConfirmMsg 的 GetNonce 方法
+func TestRelaySetConfirmMsg_GetNonce(t *testing.T) {
+	msg := RelaySetConfirmMsg{
+		RelayerNonce: 100,
+	}
+
+	nonceType, nonce := msg.GetNonce()
+	assert.Equal(t, RelayerNonce, nonceType)
+	assert.Equal(t, uint64(100), nonce)
 }
 
-// 测试通过 Message 接口使用 channel
-func TestMessageChannel(t *testing.T) {
-	msgChan := make(chan Event, 10)
-
-	// 创建不同类型的消息
-	sendMsg := SendToMeMsg{
-		TokenContract: "0x123",
-		Sender:        "0xabc",
-		Receiver:      "0xdef",
-		Amount:        "1000",
-		EventNonce:    big.NewInt(1),
+// TestRelaySetConfirmMsg_Verify 测试 RelaySetConfirmMsg 的 Verify 方法
+func TestRelaySetConfirmMsg_Verify(t *testing.T) {
+	tests := []struct {
+		name string
+		msg  RelaySetConfirmMsg
+		want bool
+	}{
+		{
+			name: "valid message",
+			msg: RelaySetConfirmMsg{
+				Network: "ethereum",
+				Len:     5,
+			},
+			want: true,
+		},
+		{
+			name: "empty network",
+			msg: RelaySetConfirmMsg{
+				Network: "",
+				Len:     5,
+			},
+			want: false,
+		},
+		{
+			name: "zero length",
+			msg: RelaySetConfirmMsg{
+				Network: "ethereum",
+				Len:     0,
+			},
+			want: false,
+		},
+		{
+			name: "empty network and zero length",
+			msg: RelaySetConfirmMsg{
+				Network: "",
+				Len:     0,
+			},
+			want: false,
+		},
 	}
 
-	addTokenMsg := AddBridgeTokenMsg{
-		TokenContract: "0x456",
-		Name:          "Test Token",
-		Symbol:        "TST",
-		Decimals:      18,
-		EventNonce:    big.NewInt(2),
-	}
-
-	perOutMsg := OutgoingBatchConfirmMsg{
-		BatchNonce: big.NewInt(3),
-		TxHash:     "0x789",
-		Sender:     "0xghi",
-		Receiver:   "0xjkl",
-		Amount:     "2000",
-	}
-
-	batchMsg := OutgoingBatchMsg{
-		CompositeNonce: [2]*big.Int{big.NewInt(0), big.NewInt(4)},
-		TokenContract:  "0xmno",
-		FeeReceiver:    "0xpqr",
-	}
-
-	// 发送不同类型的消息到同一个 channel
-	msgChan <- sendMsg
-	msgChan <- addTokenMsg
-	msgChan <- perOutMsg
-	msgChan <- batchMsg
-
-	// 从 channel 接收并验证
-	for i := 0; i < 4; i++ {
-		msg := <-msgChan
-		nonce := msg.GetNonce()
-
-		expectedNonce := big.NewInt(int64(i + 1))
-		if nonce.Cmp(expectedNonce) != 0 {
-			t.Errorf("Expected nonce %v, got %v", expectedNonce, nonce)
-		}
-
-		// 类型断言测试
-		switch v := msg.(type) {
-		case SendToMeMsg:
-			t.Logf("Received SendInMsg with nonce %v", v.GetNonce())
-		case AddBridgeTokenMsg:
-			t.Logf("Received AddTokenMsg with nonce %v", v.GetNonce())
-		case OutgoingBatchConfirmMsg:
-			t.Logf("Received PerOutMsg with nonce %v", v.GetNonce())
-		case OutgoingBatchMsg:
-			t.Logf("Received BatchOutMsg with nonce %v", v.GetNonce())
-		default:
-			t.Errorf("Unknown message type: %T", v)
-		}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := tt.msg.Verify()
+			assert.Equal(t, tt.want, got)
+		})
 	}
 }
 
-// 测试处理混合消息的函数
-func TestProcessMessages(t *testing.T) {
-	messages := []Event{
-		SendToMeMsg{EventNonce: big.NewInt(1)},
-		AddBridgeTokenMsg{EventNonce: big.NewInt(2)},
-		OutgoingBatchConfirmMsg{BatchNonce: big.NewInt(3)},
-		OutgoingBatchMsg{CompositeNonce: [2]*big.Int{big.NewInt(0), big.NewInt(4)}},
+// TestRelaySetUpdateMsg_GetNonce 测试 RelaySetUpdateMsg 的 GetNonce 方法
+func TestRelaySetUpdateMsg_GetNonce(t *testing.T) {
+	msg := RelaySetUpdateMsg{
+		NewRelayerNonce: 50,
 	}
 
-	for i, msg := range messages {
-		expectedNonce := big.NewInt(int64(i + 1))
-		if msg.GetNonce().Cmp(expectedNonce) != 0 {
-			t.Errorf("Message %d: expected nonce %v, got %v", i, expectedNonce, msg.GetNonce())
-		}
+	nonceType, nonce := msg.GetNonce()
+	assert.Equal(t, RelayerNonce, nonceType)
+	assert.Equal(t, uint64(0), nonce)
+}
+
+// TestRelaySetUpdateMsg_Verify 测试 RelaySetUpdateMsg 的 Verify 方法
+func TestRelaySetUpdateMsg_Verify(t *testing.T) {
+	tests := []struct {
+		name string
+		msg  RelaySetUpdateMsg
+		want bool
+	}{
+		{
+			name: "valid message",
+			msg: RelaySetUpdateMsg{
+				RawEvent: &RelaySetConfirmEvent{
+					Network: "ethereum",
+					Sender:  "0x123",
+				},
+				CurrentRelayerNonce: 10,
+				NewRelayerNonce:     11,
+				CurrentRelayers:     []string{"0x1", "0x2"},
+				CurrentPowers:       []uint64{100, 200},
+				NewRelayers:         []string{"0xa", "0xb", "0xc"},
+				NewPowers:           []uint64{150, 250, 350},
+				Vs:                  []uint8{27, 28, 27},
+				Rs:                  [][32]byte{{1}, {2}, {3}},
+				Ss:                  [][32]byte{{4}, {5}, {6}},
+			},
+			want: true,
+		},
+		{
+			name: "nil raw event",
+			msg: RelaySetUpdateMsg{
+				RawEvent:            nil,
+				CurrentRelayerNonce: 10,
+				NewRelayerNonce:     11,
+			},
+			want: false,
+		},
+		{
+			name: "invalid nonce increment",
+			msg: RelaySetUpdateMsg{
+				RawEvent: &RelaySetConfirmEvent{
+					Network: "ethereum",
+					Sender:  "0x123",
+				},
+				CurrentRelayerNonce: 10,
+				NewRelayerNonce:     12, // 应该是 11
+				NewRelayers:         []string{"0xa"},
+				NewPowers:           []uint64{150},
+				Vs:                  []uint8{27},
+				Rs:                  [][32]byte{{1}},
+				Ss:                  [][32]byte{{4}},
+			},
+			want: false,
+		},
+		{
+			name: "mismatched new arrays length",
+			msg: RelaySetUpdateMsg{
+				RawEvent: &RelaySetConfirmEvent{
+					Network: "ethereum",
+					Sender:  "0x123",
+				},
+				CurrentRelayerNonce: 10,
+				NewRelayerNonce:     11,
+				NewRelayers:         []string{"0xa", "0xb"},
+				NewPowers:           []uint64{150},
+				Vs:                  []uint8{27, 28},
+				Rs:                  [][32]byte{{1}, {2}},
+				Ss:                  [][32]byte{{4}, {5}},
+			},
+			want: false,
+		},
+		{
+			name: "mismatched current arrays length",
+			msg: RelaySetUpdateMsg{
+				RawEvent: &RelaySetConfirmEvent{
+					Network: "ethereum",
+					Sender:  "0x123",
+				},
+				CurrentRelayerNonce: 10,
+				NewRelayerNonce:     11,
+				CurrentRelayers:     []string{"0x1", "0x2"},
+				CurrentPowers:       []uint64{100},
+				NewRelayers:         []string{"0xa"},
+				NewPowers:           []uint64{150},
+				Vs:                  []uint8{27},
+				Rs:                  [][32]byte{{1}},
+				Ss:                  [][32]byte{{4}},
+			},
+			want: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := tt.msg.Verify()
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+// TestAddBridgeTokenMsg_GetNonce 测试 AddBridgeTokenMsg 的 GetNonce 方法
+func TestAddBridgeTokenMsg_GetNonce(t *testing.T) {
+	msg := AddBridgeTokenMsg{
+		EventNonce: 42,
+	}
+
+	nonceType, nonce := msg.GetNonce()
+	assert.Equal(t, EventNonce, nonceType)
+	assert.Equal(t, uint64(42), nonce)
+}
+
+// TestAddBridgeTokenMsg_Verify 测试 AddBridgeTokenMsg 的 Verify 方法
+func TestAddBridgeTokenMsg_Verify(t *testing.T) {
+	tests := []struct {
+		name string
+		msg  AddBridgeTokenMsg
+		want bool
+	}{
+		{
+			name: "valid message",
+			msg: AddBridgeTokenMsg{
+				Network:       "ethereum",
+				BlockHeight:   1000,
+				TokenContract: "0xToken",
+				Name:          "TestToken",
+				Symbol:        "TT",
+				Decimals:      18,
+			},
+			want: true,
+		},
+		{
+			name: "empty network",
+			msg: AddBridgeTokenMsg{
+				Network:       "",
+				BlockHeight:   1000,
+				TokenContract: "0xToken",
+				Name:          "TestToken",
+				Symbol:        "TT",
+				Decimals:      18,
+			},
+			want: false,
+		},
+		{
+			name: "zero block height",
+			msg: AddBridgeTokenMsg{
+				Network:       "ethereum",
+				BlockHeight:   0,
+				TokenContract: "0xToken",
+				Name:          "TestToken",
+				Symbol:        "TT",
+				Decimals:      18,
+			},
+			want: false,
+		},
+		{
+			name: "empty token contract",
+			msg: AddBridgeTokenMsg{
+				Network:       "ethereum",
+				BlockHeight:   1000,
+				TokenContract: "",
+				Name:          "TestToken",
+				Symbol:        "TT",
+				Decimals:      18,
+			},
+			want: false,
+		},
+		{
+			name: "empty name",
+			msg: AddBridgeTokenMsg{
+				Network:       "ethereum",
+				BlockHeight:   1000,
+				TokenContract: "0xToken",
+				Name:          "",
+				Symbol:        "TT",
+				Decimals:      18,
+			},
+			want: false,
+		},
+		{
+			name: "empty symbol",
+			msg: AddBridgeTokenMsg{
+				Network:       "ethereum",
+				BlockHeight:   1000,
+				TokenContract: "0xToken",
+				Name:          "TestToken",
+				Symbol:        "",
+				Decimals:      18,
+			},
+			want: false,
+		},
+		{
+			name: "zero decimals",
+			msg: AddBridgeTokenMsg{
+				Network:       "ethereum",
+				BlockHeight:   1000,
+				TokenContract: "0xToken",
+				Name:          "TestToken",
+				Symbol:        "TT",
+				Decimals:      0,
+			},
+			want: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := tt.msg.Verify()
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+// TestSendToMeMsg_GetNonce 测试 SendToMeMsg 的 GetNonce 方法
+func TestSendToMeMsg_GetNonce(t *testing.T) {
+	msg := SendToMeMsg{
+		EventNonce: 123,
+	}
+
+	nonceType, nonce := msg.GetNonce()
+	assert.Equal(t, EventNonce, nonceType)
+	assert.Equal(t, uint64(123), nonce)
+}
+
+// TestSendToMeMsg_Verify 测试 SendToMeMsg 的 Verify 方法
+func TestSendToMeMsg_Verify(t *testing.T) {
+	tests := []struct {
+		name string
+		msg  SendToMeMsg
+		want bool
+	}{
+		{
+			name: "valid message",
+			msg: SendToMeMsg{
+				Network:       "ethereum",
+				TokenContract: "0xToken",
+				BlockHeight:   1000,
+				Sender:        "0xSender",
+				Receiver:      "0xReceiver",
+				Amount:        "1000000",
+			},
+			want: true,
+		},
+		{
+			name: "empty network",
+			msg: SendToMeMsg{
+				Network:       "",
+				TokenContract: "0xToken",
+				BlockHeight:   1000,
+				Sender:        "0xSender",
+				Receiver:      "0xReceiver",
+				Amount:        "1000000",
+			},
+			want: false,
+		},
+		{
+			name: "empty token contract",
+			msg: SendToMeMsg{
+				Network:       "ethereum",
+				TokenContract: "",
+				BlockHeight:   1000,
+				Sender:        "0xSender",
+				Receiver:      "0xReceiver",
+				Amount:        "1000000",
+			},
+			want: false,
+		},
+		{
+			name: "zero block height",
+			msg: SendToMeMsg{
+				Network:       "ethereum",
+				TokenContract: "0xToken",
+				BlockHeight:   0,
+				Sender:        "0xSender",
+				Receiver:      "0xReceiver",
+				Amount:        "1000000",
+			},
+			want: false,
+		},
+		{
+			name: "empty sender",
+			msg: SendToMeMsg{
+				Network:       "ethereum",
+				TokenContract: "0xToken",
+				BlockHeight:   1000,
+				Sender:        "",
+				Receiver:      "0xReceiver",
+				Amount:        "1000000",
+			},
+			want: false,
+		},
+		{
+			name: "empty receiver",
+			msg: SendToMeMsg{
+				Network:       "ethereum",
+				TokenContract: "0xToken",
+				BlockHeight:   1000,
+				Sender:        "0xSender",
+				Receiver:      "",
+				Amount:        "1000000",
+			},
+			want: false,
+		},
+		{
+			name: "empty amount",
+			msg: SendToMeMsg{
+				Network:       "ethereum",
+				TokenContract: "0xToken",
+				BlockHeight:   1000,
+				Sender:        "0xSender",
+				Receiver:      "0xReceiver",
+				Amount:        "",
+			},
+			want: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := tt.msg.Verify()
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+// TestCreateBatchMsg_GetNonce 测试 CreateBatchMsg 的 GetNonce 方法
+func TestCreateBatchMsg_GetNonce(t *testing.T) {
+	msg := CreateBatchMsg{}
+
+	nonceType, nonce := msg.GetNonce()
+	assert.Equal(t, BatchNonce, nonceType)
+	assert.Equal(t, uint64(0), nonce)
+}
+
+// TestCreateBatchMsg_Verify 测试 CreateBatchMsg 的 Verify 方法
+func TestCreateBatchMsg_Verify(t *testing.T) {
+	tests := []struct {
+		name string
+		msg  CreateBatchMsg
+		want bool
+	}{
+		{
+			name: "valid message",
+			msg: CreateBatchMsg{
+				Network:       "ethereum",
+				TokenContract: "0xToken",
+			},
+			want: true,
+		},
+		{
+			name: "empty network",
+			msg: CreateBatchMsg{
+				Network:       "",
+				TokenContract: "0xToken",
+			},
+			want: false,
+		},
+		{
+			name: "empty token contract",
+			msg: CreateBatchMsg{
+				Network:       "ethereum",
+				TokenContract: "",
+			},
+			want: false,
+		},
+		{
+			name: "both empty",
+			msg: CreateBatchMsg{
+				Network:       "",
+				TokenContract: "",
+			},
+			want: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := tt.msg.Verify()
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+// TestOutgoingBatchConfirmMsg_GetNonce 测试 OutgoingBatchConfirmMsg 的 GetNonce 方法
+func TestOutgoingBatchConfirmMsg_GetNonce(t *testing.T) {
+	msg := OutgoingBatchConfirmMsg{
+		BatchNonce: 99,
+	}
+
+	nonceType, nonce := msg.GetNonce()
+	assert.Equal(t, BatchNonce, nonceType)
+	assert.Equal(t, uint64(99), nonce)
+}
+
+// TestOutgoingBatchConfirmMsg_Verify 测试 OutgoingBatchConfirmMsg 的 Verify 方法
+func TestOutgoingBatchConfirmMsg_Verify(t *testing.T) {
+	tests := []struct {
+		name string
+		msg  OutgoingBatchConfirmMsg
+		want bool
+	}{
+		{
+			name: "valid message",
+			msg: OutgoingBatchConfirmMsg{
+				Network:       "ethereum",
+				TokenContract: "0xToken",
+				TxIds:         "1,2,3",
+				BatchTimeout:  1000,
+			},
+			want: true,
+		},
+		{
+			name: "empty network",
+			msg: OutgoingBatchConfirmMsg{
+				Network:       "",
+				TokenContract: "0xToken",
+				TxIds:         "1,2,3",
+				BatchTimeout:  1000,
+			},
+			want: false,
+		},
+		{
+			name: "empty token contract",
+			msg: OutgoingBatchConfirmMsg{
+				Network:       "ethereum",
+				TokenContract: "",
+				TxIds:         "1,2,3",
+				BatchTimeout:  1000,
+			},
+			want: false,
+		},
+		{
+			name: "empty tx ids",
+			msg: OutgoingBatchConfirmMsg{
+				Network:       "ethereum",
+				TokenContract: "0xToken",
+				TxIds:         "",
+				BatchTimeout:  1000,
+			},
+			want: false,
+		},
+		{
+			name: "zero batch timeout",
+			msg: OutgoingBatchConfirmMsg{
+				Network:       "ethereum",
+				TokenContract: "0xToken",
+				TxIds:         "1,2,3",
+				BatchTimeout:  0,
+			},
+			want: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := tt.msg.Verify()
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+// TestOutgoingBatchMsg_GetNonce 测试 OutgoingBatchMsg 的 GetNonce 方法
+func TestOutgoingBatchMsg_GetNonce(t *testing.T) {
+	msg := OutgoingBatchMsg{
+		RawEvent: &OutgoingBatchConfirmEvent{
+			BatchNonce: 77,
+		},
+	}
+
+	nonceType, nonce := msg.GetNonce()
+	assert.Equal(t, BatchNonce, nonceType)
+	assert.Equal(t, uint64(77), nonce)
+}
+
+// TestOutgoingBatchMsg_Verify 测试 OutgoingBatchMsg 的 Verify 方法
+func TestOutgoingBatchMsg_Verify(t *testing.T) {
+	tests := []struct {
+		name string
+		msg  OutgoingBatchMsg
+		want bool
+	}{
+		{
+			name: "valid message",
+			msg: OutgoingBatchMsg{
+				RawEvent: &OutgoingBatchConfirmEvent{
+					Network:       "ethereum",
+					TokenContract: "0xToken",
+					Sender:        "0xSender",
+				},
+				CompositeNonce: [2]uint64{1, 2},
+				BatchTimeout:   1000,
+				Relayers:       []string{"0x1", "0x2"},
+				Powers:         []uint64{100, 200},
+				Vs:             []uint8{27, 28},
+				Rs:             [][32]byte{{1}, {2}},
+				Ss:             [][32]byte{{3}, {4}},
+				Amounts:        []uint64{1000, 2000},
+				Receivers:      []string{"0xa", "0xb"},
+				Fees:           []uint64{10, 20},
+			},
+			want: true,
+		},
+		{
+			name: "nil raw event",
+			msg: OutgoingBatchMsg{
+				RawEvent:       nil,
+				CompositeNonce: [2]uint64{1, 2},
+				BatchTimeout:   1000,
+			},
+			want: false,
+		},
+		{
+			name: "zero batch timeout",
+			msg: OutgoingBatchMsg{
+				RawEvent: &OutgoingBatchConfirmEvent{
+					Network:       "ethereum",
+					TokenContract: "0xToken",
+					Sender:        "0xSender",
+				},
+				CompositeNonce: [2]uint64{1, 2},
+				BatchTimeout:   0,
+			},
+			want: false,
+		},
+		{
+			name: "invalid composite nonce length",
+			msg: OutgoingBatchMsg{
+				RawEvent: &OutgoingBatchConfirmEvent{
+					Network:       "ethereum",
+					TokenContract: "0xToken",
+					Sender:        "0xSender",
+				},
+				CompositeNonce: [2]uint64{},
+				BatchTimeout:   1000,
+			},
+			want: false,
+		},
+		{
+			name: "mismatched relayers arrays",
+			msg: OutgoingBatchMsg{
+				RawEvent: &OutgoingBatchConfirmEvent{
+					Network:       "ethereum",
+					TokenContract: "0xToken",
+					Sender:        "0xSender",
+				},
+				CompositeNonce: [2]uint64{1, 2},
+				BatchTimeout:   1000,
+				Relayers:       []string{"0x1", "0x2"},
+				Powers:         []uint64{100},
+				Vs:             []uint8{27, 28},
+				Rs:             [][32]byte{{1}, {2}},
+				Ss:             [][32]byte{{3}, {4}},
+			},
+			want: false,
+		},
+		{
+			name: "empty relayers",
+			msg: OutgoingBatchMsg{
+				RawEvent: &OutgoingBatchConfirmEvent{
+					Network:       "ethereum",
+					TokenContract: "0xToken",
+					Sender:        "0xSender",
+				},
+				CompositeNonce: [2]uint64{1, 2},
+				BatchTimeout:   1000,
+				Relayers:       []string{},
+				Powers:         []uint64{},
+				Vs:             []uint8{},
+				Rs:             [][32]byte{},
+				Ss:             [][32]byte{},
+			},
+			want: false,
+		},
+		{
+			name: "mismatched amounts arrays",
+			msg: OutgoingBatchMsg{
+				RawEvent: &OutgoingBatchConfirmEvent{
+					Network:       "ethereum",
+					TokenContract: "0xToken",
+					Sender:        "0xSender",
+				},
+				CompositeNonce: [2]uint64{1, 2},
+				BatchTimeout:   1000,
+				Relayers:       []string{"0x1"},
+				Powers:         []uint64{100},
+				Vs:             []uint8{27},
+				Rs:             [][32]byte{{1}},
+				Ss:             [][32]byte{{3}},
+				Amounts:        []uint64{1000, 2000},
+				Receivers:      []string{"0xa"},
+				Fees:           []uint64{10, 20},
+			},
+			want: false,
+		},
+		{
+			name: "empty amounts",
+			msg: OutgoingBatchMsg{
+				RawEvent: &OutgoingBatchConfirmEvent{
+					Network:       "ethereum",
+					TokenContract: "0xToken",
+					Sender:        "0xSender",
+				},
+				CompositeNonce: [2]uint64{1, 2},
+				BatchTimeout:   1000,
+				Relayers:       []string{"0x1"},
+				Powers:         []uint64{100},
+				Vs:             []uint8{27},
+				Rs:             [][32]byte{{1}},
+				Ss:             [][32]byte{{3}},
+				Amounts:        []uint64{},
+				Receivers:      []string{},
+				Fees:           []uint64{},
+			},
+			want: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := tt.msg.Verify()
+			assert.Equal(t, tt.want, got)
+		})
 	}
 }
