@@ -11,23 +11,35 @@ import (
 	"github.com/st-chain/me-bridge/log"
 )
 
-// rootPriceOracle 全局价格预言机实例
+// rootOracle 全局价格预言机实例
 var (
-	rootPriceOracle *PriceOracle
-	once            sync.Once
+	rootOracle Oracle
+	once       sync.Once
 )
 
-func GetRootOracle() (*PriceOracle, error) {
-	if rootPriceOracle == nil {
+func GetRootOracle() (Oracle, error) {
+	if rootOracle == nil {
 		return nil, fmt.Errorf("root price oracle is nil")
 	}
-	return rootPriceOracle, nil
+	return rootOracle, nil
 }
 
-func SetRootOracle(oracle *PriceOracle) {
+func SetRootOracle(oracle Oracle) {
 	once.Do(func() {
-		rootPriceOracle = oracle
+		rootOracle = oracle
 	})
+}
+
+// Oracle 价格估值接口，用于解耦和测试
+type Oracle interface {
+	// GetPrice 获取指定token的最新价格
+	GetPrice(ctx context.Context, token string) (*PriceData, error)
+
+	// GetPrices 批量获取指定token的最新价格
+	GetPrices(ctx context.Context, tokens []string) (map[string]*PriceData, error)
+
+	// EstimateValue 计算指定数量token的总价值（以USD计价）
+	EstimateValue(token string, amount *big.Float) (*big.Float, error)
 }
 
 // PriceOracle 价格预言机
@@ -37,7 +49,7 @@ type PriceOracle struct {
 
 	tokens    []string
 	exchanges []Exchange
-	filter    *PriceFilter
+	filter    *Filter
 
 	// 价格缓存
 	priceCache map[string]*PriceData
@@ -52,7 +64,7 @@ type PriceOracle struct {
 }
 
 // NewPriceOracle 创建新的价格预言机实例
-func NewPriceOracle(tokens []string, exchanges []Exchange, filter *PriceFilter, priceAge time.Duration, updateInterval time.Duration, updateDamping float64) *PriceOracle {
+func NewPriceOracle(tokens []string, exchanges []Exchange, filter *Filter, priceAge time.Duration, updateInterval time.Duration, updateDamping float64) *PriceOracle {
 	ctx, cancel := context.WithCancel(context.Background())
 
 	return &PriceOracle{
@@ -177,7 +189,7 @@ func (o *PriceOracle) updateLoop() {
 // updatePrice 更新单个代币价格
 func (o *PriceOracle) updatePrice(ctx context.Context, token string) (*PriceData, error) {
 	// 从所有交易所获取价格
-	pricePoints, err := o.FetchPricesFromExchanges(ctx, token)
+	pricePoints, err := o.fetchPricesFromExchanges(ctx, token)
 	if err != nil {
 		return nil, err
 	}
@@ -222,8 +234,8 @@ func (o *PriceOracle) updatePrice(ctx context.Context, token string) (*PriceData
 	return priceData, nil
 }
 
-// FetchPricesFromExchanges 从所有交易所获取价格
-func (o *PriceOracle) FetchPricesFromExchanges(ctx context.Context, token string) ([]PricePoint, error) {
+// fetchPricesFromExchanges 从所有交易所获取价格
+func (o *PriceOracle) fetchPricesFromExchanges(ctx context.Context, token string) ([]PricePoint, error) {
 	var prices []PricePoint
 	var wg sync.WaitGroup
 	var mu sync.Mutex

@@ -15,11 +15,12 @@ type MockExchange struct {
 
 	prices        map[string]*big.Float
 	getPriceCalls int
-	getPriceErr   error
 
-	mu sync.RWMutex
+	mu  sync.RWMutex
+	err error
 }
 
+// NewMockExchange 创建一个新的模拟交易所
 func NewMockExchange(name string, weight float64, healthy bool, prices map[string]*big.Float) *MockExchange {
 	return &MockExchange{
 		BaseExchange: BaseExchange{
@@ -31,26 +32,32 @@ func NewMockExchange(name string, weight float64, healthy bool, prices map[strin
 	}
 }
 
+// IsHealthy 检查交易所是否健康
 func (m *MockExchange) IsHealthy(ctx context.Context) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
 	m.healthyCalls++
 	return m.healthy
 }
 
+// SetHealthy 设置交易所的健康状态
 func (m *MockExchange) SetHealthy(healthy bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
 	m.healthy = healthy
 }
 
+// GetPrice 获取指定代币的价格
 func (m *MockExchange) GetPrice(ctx context.Context, token string) (*PricePoint, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
 	m.getPriceCalls++
 
-	if m.getPriceErr != nil {
-		return nil, m.getPriceErr
+	if m.err != nil {
+		return nil, m.err
 	}
 
 	price := m.prices[token]
@@ -67,23 +74,28 @@ func (m *MockExchange) GetPrice(ctx context.Context, token string) (*PricePoint,
 	}, nil
 }
 
+// SetPrice 设置指定代币的价格
 func (m *MockExchange) SetPrice(token string, price *big.Float) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
 	if m.prices == nil {
 		m.prices = make(map[string]*big.Float)
 	}
 	m.prices[token] = price
 }
 
+// GetHealthyCount 获取健康检查调用次数
 func (m *MockExchange) GetPriceCount() int {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
+
 	return m.getPriceCalls
 }
 
-func (m *MockExchange) SetGetPriceErr(err error) {
+// SetError 设置模拟交易所的错误状态
+func (m *MockExchange) SetError(err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.getPriceErr = err
+	m.err = err
 }

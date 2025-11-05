@@ -8,7 +8,7 @@ import (
 )
 
 func TestPriceFilter_OutlierThreshold(t *testing.T) {
-	filter := NewPriceFilter(0.1, 0)
+	filter := NewFilter(0.1, 0)
 	prices := []PricePoint{
 		NewPricePoint("a", "", big.NewFloat(90), 1, time.Now()),
 		NewPricePoint("b", "", big.NewFloat(100), 1, time.Now()), // 中位数
@@ -32,7 +32,7 @@ func TestPriceFilter_OutlierThreshold(t *testing.T) {
 }
 
 func TestPriceFilter_MinSources(t *testing.T) {
-	filter := NewPriceFilter(0, 2)
+	filter := NewFilter(0, 2)
 	prices := []PricePoint{
 		NewPricePoint("healthy", "", big.NewFloat(100), 1, time.Now()),
 	}

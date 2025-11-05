@@ -8,24 +8,24 @@ import (
 	"github.com/st-chain/me-bridge/log"
 )
 
-// PriceFilter 价格过滤器配置
-type PriceFilter struct {
+// Filter 价格过滤器
+type Filter struct {
 	outlierThreshold float64 // 离散性筛选阈值（相对于中位数），可用数据源必须大于3个才会生效，为0则不进行过滤
 	minSources       int     // 过滤后可用的最少数据源数量，低于该值会报错，为0则不进行检查
 
 	logger *log.Logger
 }
 
-func NewPriceFilter(outlierThreshold float64, minSources int) *PriceFilter {
-	return &PriceFilter{
+func NewFilter(outlierThreshold float64, minSources int) *Filter {
+	return &Filter{
 		outlierThreshold: outlierThreshold,
 		minSources:       minSources,
 		logger:           log.WithComponent("price-filter"),
 	}
 }
 
-// Filter 应用数据过滤器
-func (f *PriceFilter) Filter(prices []PricePoint) ([]PricePoint, error) {
+// Filter 应用过滤器
+func (f *Filter) Filter(prices []PricePoint) ([]PricePoint, error) {
 	// 异常值清洗
 	filtered := f.removeOutliers(prices)
 
@@ -39,7 +39,7 @@ func (f *PriceFilter) Filter(prices []PricePoint) ([]PricePoint, error) {
 }
 
 // removeOutliers 进行离散性筛选并移除异常数据
-func (f *PriceFilter) removeOutliers(prices []PricePoint) []PricePoint {
+func (f *Filter) removeOutliers(prices []PricePoint) []PricePoint {
 	count := len(prices)
 	if f.outlierThreshold == 0 || (count < f.minSources || count < 3) {
 		return prices // 不检查或可用数据太少
@@ -74,7 +74,7 @@ func (f *PriceFilter) removeOutliers(prices []PricePoint) []PricePoint {
 }
 
 // calculateMedian 计算价格中位数
-func (f *PriceFilter) calculateMedian(prices []PricePoint) *big.Float {
+func (f *Filter) calculateMedian(prices []PricePoint) *big.Float {
 	// 使用 PricePoints 类型进行排序
 	sortedPrices := make(PricePoints, len(prices))
 	copy(sortedPrices, prices)
@@ -91,6 +91,6 @@ func (f *PriceFilter) calculateMedian(prices []PricePoint) *big.Float {
 	}
 }
 
-func DefaultFilter() *PriceFilter {
-	return NewPriceFilter(0.1, 2)
+func DefaultFilter() *Filter {
+	return NewFilter(0.1, 2)
 }

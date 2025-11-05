@@ -432,9 +432,9 @@ func (e *UniswapExchange) IsHealthy(ctx context.Context) bool {
 
 func DefaultExchanges() []Exchange {
 	return []Exchange{
-		NewBinanceExchange(),
-		NewOKXExchange(),
-		NewHuobiExchange(),
+		NewBinanceExchange(1.2),
+		NewOKXExchange(1),
+		NewHuobiExchange(0.8),
 		// NewUniswapExchange(),
 	}
 }

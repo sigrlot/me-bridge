@@ -26,7 +26,7 @@ func TestBinanceExchange_GetPrice(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	e := NewBinanceExchange()
+	e := NewBinanceExchange(1)
 	e.baseURL = srv.URL
 	e.client = srv.Client()
 
@@ -54,7 +54,7 @@ func TestBinanceExchange_IsHealthy(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	e := NewBinanceExchange()
+	e := NewBinanceExchange(1)
 	e.baseURL = srv.URL
 	e.client = srv.Client()
 
@@ -80,7 +80,7 @@ func TestOKXExchange_GetPrice(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	e := NewOKXExchange()
+	e := NewOKXExchange(1)
 	e.baseURL = srv.URL
 	e.client = srv.Client()
 
@@ -104,7 +104,7 @@ func TestOKXExchange_IsHealthy(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	e := NewOKXExchange()
+	e := NewOKXExchange(1)
 	e.baseURL = srv.URL
 	e.client = srv.Client()
 
@@ -125,7 +125,7 @@ func TestHuobiExchange_GetPrice(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	e := NewHuobiExchange()
+	e := NewHuobiExchange(1)
 	e.baseURL = srv.URL
 	e.client = srv.Client()
 
@@ -149,7 +149,7 @@ func TestHuobiExchange_IsHealthy(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	e := NewHuobiExchange()
+	e := NewHuobiExchange(1)
 	e.baseURL = srv.URL
 	e.client = srv.Client()
 
@@ -172,7 +172,7 @@ func TestUniswapExchange_GetPrice(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	e := NewUniswapExchange()
+	e := NewUniswapExchange(1)
 	e.baseURL = srv.URL
 	e.client = srv.Client()
 	e.coinPairs[TokenTRON] = "0x1234"
@@ -197,7 +197,7 @@ func TestUniswapExchange_IsHealthy(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	e := NewUniswapExchange()
+	e := NewUniswapExchange(1)
 	e.baseURL = srv.URL
 	e.client = srv.Client()
 
