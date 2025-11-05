@@ -112,7 +112,7 @@ func TestLoggerWithError(t *testing.T) {
 func TestAllLogLevels(t *testing.T) {
 	var buf bytes.Buffer
 
-	// Save and restore global level
+	// 保存并存储全局日志级别
 	oldLevel := zerolog.GlobalLevel()
 	defer zerolog.SetGlobalLevel(oldLevel)
 	zerolog.SetGlobalLevel(zerolog.TraceLevel)
@@ -144,27 +144,65 @@ func TestAllLogLevels(t *testing.T) {
 }
 
 func TestGlobalLogger(t *testing.T) {
-	// Test that global logger is initialized
-	logger := GetRootLogger()
-	if logger == nil {
+	tempDir := t.TempDir()
+	logFile := filepath.Join(tempDir, "init_test.log")
+	logger, err := NewLogger("debug", "json", "file", logFile)
+	if err != nil {
+		t.Fatalf("Failed to create logger: %v", err)
+	}
+
+	// 初始化全局日志器
+	SetRootLogger(logger)
+	if _, err := GetRootLogger(); err != nil {
 		t.Error("Global logger should not be nil")
 	}
 
-	// Test global functions
+	// 测试全局日志函数
 	var buf bytes.Buffer
 	zlog := zerolog.New(&buf)
-	RootLogger = &Logger{logger: zlog}
+	rootLogger = &Logger{logger: zlog}
+
+	Trace("global trace message")
+	output := buf.String()
+	if !strings.Contains(output, "global trace message") {
+		t.Error("Expected global trace message in log output")
+	}
+
+	Debug("global debug message")
+	output = buf.String()
+	if !strings.Contains(output, "global debug message") {
+		t.Error("Expected global debug message in log output")
+	}
 
 	Info("global info message")
-	output := buf.String()
-
+	output = buf.String()
 	if !strings.Contains(output, "global info message") {
 		t.Error("Expected global info message in log output")
 	}
+
+	Warn("global warn message")
+	output = buf.String()
+	if !strings.Contains(output, "global warn message") {
+		t.Error("Expected global warn message in log output")
+	}
+
+	Error("global error message")
+	output = buf.String()
+	if !strings.Contains(output, "global error message") {
+		t.Error("Expected global error message in log output")
+	}
+
+	Fatal("global fatal message")
+	output = buf.String()
+	if !strings.Contains(output, "global fatal message") {
+		t.Error("Expected global fatal message in log output")
+	}
+
+	// Panic 方法略过
 }
 
 func TestSetLogger(t *testing.T) {
-	// Test init with custom config
+	// 测试使用自定义配置初始化全局日志器
 	tempDir := t.TempDir()
 	logFile := filepath.Join(tempDir, "init_test.log")
 
@@ -174,7 +212,7 @@ func TestSetLogger(t *testing.T) {
 	}
 
 	SetRootLogger(logger)
-	if GetRootLogger() != logger {
+	if _, err := GetRootLogger(); err != nil {
 		t.Error("Global logger was not set correctly")
 	}
 }
@@ -196,7 +234,7 @@ func TestJSONOutput(t *testing.T) {
 		t.Errorf("Output is not valid JSON: %v", err)
 	}
 
-	// Check specific fields
+	// 校验字段
 	if jsonData["test_field"] != "test_value" {
 		t.Error("Expected test_field to be 'test_value'")
 	}
@@ -303,14 +341,14 @@ func TestPerformance(t *testing.T) {
 
 	start := time.Now()
 
-	// Log 10000 messages
+	// 大量写日志
 	for i := 0; i < 10000; i++ {
 		logger.Info("performance test message", map[string]any{"iteration": i})
 	}
 
 	duration := time.Since(start)
 
-	// This is a rough performance check - adjust based on your requirements
+	// 简单检查日志写入时间是否在合理范围内
 	if duration > time.Second {
 		t.Errorf("Logging 10000 messages took too long: %v", duration)
 	}

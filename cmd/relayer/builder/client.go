@@ -12,6 +12,7 @@ import (
 	"github.com/st-chain/me-bridge/chain/tron"
 	"github.com/st-chain/me-bridge/config"
 	"github.com/st-chain/me-bridge/infra"
+	"github.com/st-chain/me-bridge/oracle/price"
 	"github.com/st-chain/me-bridge/relayer"
 	sign "github.com/st-chain/me-bridge/signer"
 )
@@ -55,14 +56,14 @@ func NewBSCClientWithConfig(endpointConf config.EndpointConfig, conf config.Clie
 }
 
 // NewBSCBuilderWithConfig 使用配置创建BSC监听器和执行器
-func NewBSCBuilderWithConfig(client infra.Node, conf config.EndpointConfig) (relayer.Listener, relayer.Executor, error) {
+func NewBSCBuilderWithConfig(client infra.Node, oracle *price.PriceOracle, conf config.EndpointConfig) (relayer.Listener, relayer.Executor, error) {
 	BSCClient, ok := client.(*bsc.Client)
 	if !ok {
 		return nil, nil, fmt.Errorf("invalid client type for BSC")
 	}
 
 	// 创建监听器
-	listener := bsc.NewEventListener(BSCClient, conf.ContractAddr, uint64(conf.ParseConfig.ConfirmBlocks))
+	listener := bsc.NewEventListener(BSCClient, conf.ContractAddr, uint64(conf.Parse.ConfirmBlocks))
 
 	// 创建执行器
 	signer, err := SignerFactory(conf.Type, conf.Signer)
@@ -78,7 +79,7 @@ func NewBSCBuilderWithConfig(client infra.Node, conf config.EndpointConfig) (rel
 	if err != nil {
 		return nil, nil, fmt.Errorf("invalid max gas price: %s", conf.MaxGasPrice)
 	}
-	feeCalculator, err := FeeCalculatorFactory(conf.FeeCalculator)
+	feeCalculator, err := NewFeeCalculatorFromConfig(oracle, conf.FeeCalculator)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -108,14 +109,14 @@ func NewTronClientWithConfig(endpointConf config.EndpointConfig, client config.C
 }
 
 // NewTronBuilderWithConfig 使用配置创建Tron监听器和执行器
-func NewTronBuilderWithConfig(client infra.Node, conf config.EndpointConfig) (relayer.Listener, relayer.Executor, error) {
+func NewTronBuilderWithConfig(client infra.Node, oracle *price.PriceOracle, conf config.EndpointConfig) (relayer.Listener, relayer.Executor, error) {
 	tronClient, ok := client.(*tron.Client)
 	if !ok {
 		return nil, nil, fmt.Errorf("invalid client type for Tron")
 	}
 
 	// 创建监听器
-	listener := tron.NewEventListener(tronClient, conf.ContractAddr, uint64(conf.ParseConfig.ConfirmBlocks))
+	listener := tron.NewEventListener(tronClient, conf.ContractAddr, uint64(conf.Parse.ConfirmBlocks))
 
 	// 创建执行器
 	signer, err := SignerFactory(conf.Type, conf.Signer)
@@ -126,7 +127,7 @@ func NewTronBuilderWithConfig(client infra.Node, conf config.EndpointConfig) (re
 	if !ok {
 		return nil, nil, fmt.Errorf("invalid signer type")
 	}
-	feeCalculator, err := FeeCalculatorFactory(conf.FeeCalculator)
+	feeCalculator, err := NewFeeCalculatorFromConfig(oracle, conf.FeeCalculator)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -149,13 +150,13 @@ func NewMetaClientWithConfig(endpointConf config.EndpointConfig, conf config.Cli
 }
 
 // NewMetaBuilderWithConfig 使用配置创建Meta监听器和执行器
-func NewMetaBuilderWithConfig(client infra.Node, conf config.EndpointConfig) (relayer.Listener, relayer.Executor, error) {
+func NewMetaBuilderWithConfig(client infra.Node, oracle *price.PriceOracle, conf config.EndpointConfig) (relayer.Listener, relayer.Executor, error) {
 	metaClient, ok := client.(*meta.Client)
 	if !ok {
 		return nil, nil, fmt.Errorf("invalid client type for Tron")
 	}
 
-	listener := meta.NewEventListener(metaClient, conf.ContractAddr, uint64(conf.ParseConfig.ConfirmBlocks))
+	listener := meta.NewEventListener(metaClient, conf.ContractAddr, uint64(conf.Parse.ConfirmBlocks))
 
 	signer, err := SignerFactory(conf.Type, conf.Signer)
 	if err != nil {
@@ -175,7 +176,7 @@ func NewMetaBuilderWithConfig(client infra.Node, conf config.EndpointConfig) (re
 		return nil, nil, fmt.Errorf("invalid max gas price: %s", conf.MaxGasPrice)
 	}
 
-	feeCalculator, err := FeeCalculatorFactory(conf.FeeCalculator)
+	feeCalculator, err := NewFeeCalculatorFromConfig(oracle, conf.FeeCalculator)
 	if err != nil {
 		return nil, nil, err
 	}

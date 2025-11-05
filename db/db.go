@@ -1,18 +1,32 @@
 package db
 
 import (
+	"fmt"
+	"sync"
+
 	"github.com/st-chain/me-bridge/db/migrate"
 	"github.com/st-chain/me-bridge/db/model"
 
 	"gorm.io/gorm"
 )
 
-// 全局数据库实例
-var RootDB *gorm.DB
+// rootDB 全局数据库实例
+var (
+	rootDB *gorm.DB
+	once   sync.Once
+)
 
-// SetRootDB 设置全局数据库实例
+func GetRootDB() (*gorm.DB, error) {
+	if rootDB == nil {
+		return nil, fmt.Errorf("root database is nil")
+	}
+	return rootDB, nil
+}
+
 func SetRootDB(db *gorm.DB) {
-	RootDB = db
+	once.Do(func() {
+		rootDB = db
+	})
 }
 
 // 初始化数据库并迁移表

@@ -11,6 +11,25 @@ import (
 	"github.com/st-chain/me-bridge/log"
 )
 
+// rootPriceOracle 全局价格预言机实例
+var (
+	rootPriceOracle *PriceOracle
+	once            sync.Once
+)
+
+func GetRootOracle() (*PriceOracle, error) {
+	if rootPriceOracle == nil {
+		return nil, fmt.Errorf("root price oracle is nil")
+	}
+	return rootPriceOracle, nil
+}
+
+func SetRootOracle(oracle *PriceOracle) {
+	once.Do(func() {
+		rootPriceOracle = oracle
+	})
+}
+
 // PriceOracle 价格预言机
 type PriceOracle struct {
 	ctx    context.Context

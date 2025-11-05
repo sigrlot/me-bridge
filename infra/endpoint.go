@@ -2,11 +2,12 @@ package infra
 
 import (
 	"github.com/st-chain/me-bridge/config"
+	"github.com/st-chain/me-bridge/oracle/price"
 	"github.com/st-chain/me-bridge/relayer"
 )
 
 // ClientBuilder 定义了用于创建监听器和执行器的函数
-type ClientBuilder func(client Node, conf config.EndpointConfig) (relayer.Listener, relayer.Executor, error)
+type ClientBuilder func(client Node, oracle *price.PriceOracle, conf config.EndpointConfig) (relayer.Listener, relayer.Executor, error)
 
 // Endpoint 代表一个网络端点，包含监听器和执行器
 type Endpoint struct {

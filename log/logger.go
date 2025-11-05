@@ -2,10 +2,27 @@ package log
 
 import (
 	"fmt"
+	"sync"
 )
 
 // 全局日志器实例
-var RootLogger *Logger
+var (
+	rootLogger *Logger
+	once       sync.Once
+)
+
+func GetRootLogger() (*Logger, error) {
+	if rootLogger == nil {
+		return nil, fmt.Errorf("root logger is nil")
+	}
+	return rootLogger, nil
+}
+
+func SetRootLogger(logger *Logger) {
+	once.Do(func() {
+		rootLogger = logger
+	})
+}
 
 func init() {
 	// 初始化全局日志器
@@ -13,56 +30,46 @@ func init() {
 	if err != nil {
 		panic(fmt.Sprintf("failed to initialize global logger: %v", err))
 	}
-	RootLogger = logger
-}
-
-// SetRootLogger 使用给定配置初始化全局日志器
-func SetRootLogger(logger *Logger) {
-	RootLogger = logger
-}
-
-// GetRootLogger 返回全局日志器实例
-func GetRootLogger() *Logger {
-	return RootLogger
+	rootLogger = logger
 }
 
 // 全局便利函数
 func WithComponent(component string) *Logger {
-	return RootLogger.WithComponent(component)
+	return rootLogger.WithComponent(component)
 }
 
 func WithFields(fields ...map[string]any) *Logger {
-	return RootLogger.WithFields(fields...)
+	return rootLogger.WithFields(fields...)
 }
 
 func WithError(err error) *Logger {
-	return RootLogger.WithError(err)
+	return rootLogger.WithError(err)
 }
 
 func Trace(msg string, fields ...map[string]any) {
-	RootLogger.Trace(msg, fields...)
+	rootLogger.Trace(msg, fields...)
 }
 
 func Debug(msg string, fields ...map[string]any) {
-	RootLogger.Debug(msg, fields...)
+	rootLogger.Debug(msg, fields...)
 }
 
 func Info(msg string, fields ...map[string]any) {
-	RootLogger.Info(msg, fields...)
+	rootLogger.Info(msg, fields...)
 }
 
 func Warn(msg string, fields ...map[string]any) {
-	RootLogger.Warn(msg, fields...)
+	rootLogger.Warn(msg, fields...)
 }
 
 func Error(msg string, fields ...map[string]any) {
-	RootLogger.Error(msg, fields...)
+	rootLogger.Error(msg, fields...)
 }
 
 func Fatal(msg string, fields ...map[string]any) {
-	RootLogger.Fatal(msg, fields...)
+	rootLogger.Fatal(msg, fields...)
 }
 
 func Panic(msg string, fields ...map[string]any) {
-	RootLogger.Panic(msg, fields...)
+	rootLogger.Panic(msg, fields...)
 }

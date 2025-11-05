@@ -1,11 +1,97 @@
 package builder
 
 import (
+	"fmt"
+	"math/big"
+	"time"
+
 	"github.com/st-chain/me-bridge/config"
+	"github.com/st-chain/me-bridge/oracle/price"
 	"github.com/st-chain/me-bridge/relayer"
 )
 
-// FeeCalculatorFactory 使用配置创建费用计算器
-func FeeCalculatorFactory(conf config.FeeCalculatorConfig) (relayer.FeeCalculator, error) {
-	return nil, nil
+// NewFeeCalculatorFromConfig 使用配置创建费用计算器
+func NewFeeCalculatorFromConfig(oracle *price.PriceOracle, conf config.FeeCalculatorConfig) (relayer.FeeCalculator, error) {
+	if conf.FixedFee == "" {
+		conf.FixedFee = "0"
+	}
+	fixedFee, ok := new(big.Float).SetString(conf.FixedFee)
+	if !ok {
+		return nil, fmt.Errorf("invalid fixed fee: %s", conf.FixedFee)
+	}
+
+	if conf.PercentagePay == "" {
+		conf.PercentagePay = "0"
+	}
+	percentagePay, ok := new(big.Float).SetString(conf.PercentagePay)
+	if !ok {
+		return nil, fmt.Errorf("invalid percentage pay: %s", conf.PercentagePay)
+	}
+
+	if conf.MinFee == "" {
+		conf.MinFee = "0"
+	}
+	minFee, ok := new(big.Float).SetString(conf.MinFee)
+	if !ok {
+		return nil, fmt.Errorf("invalid min fee: %s", conf.MinFee)
+	}
+
+	if conf.MaxFee == "" {
+		conf.MaxFee = "0"
+	}
+	maxFee, ok := new(big.Float).SetString(conf.MaxFee)
+	if !ok {
+		return nil, fmt.Errorf("invalid max fee: %s", conf.MaxFee)
+	}
+
+	return relayer.NewComplexFeeCalculator(
+		oracle,
+		fixedFee,
+		percentagePay,
+		minFee,
+		maxFee,
+	), nil
+}
+
+// NewPriceOracleFromConfig 使用配置创建价格预言机
+func NewPriceOracleFromConfig(conf config.PriceOracleConfig) (*price.PriceOracle, error) {
+	// 支持的代币列表
+	tokens := []string{price.TokenTRON, price.TokenBNB}
+
+	// 创建交易所实例
+	exchanges := []price.Exchange{}
+	for _, exConf := range conf.Exchanges {
+		exchange, err := ExchangeFactory(exConf.Name, exConf)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create exchange %s: %v", exConf.Name, err)
+		}
+		exchanges = append(exchanges, exchange)
+	}
+
+	// 创建价格数据过滤器
+	filter := price.NewPriceFilter(conf.OutlierThreshold, int(conf.MinSources))
+
+	// 创建价格预言机
+	return price.NewPriceOracle(
+		tokens,
+		exchanges,
+		filter,
+		time.Duration(conf.PriceAge)*time.Second,
+		time.Duration(conf.UpdateInterval)*time.Second,
+		conf.UpdateDamping,
+	), nil
+}
+
+// ExchangeFactory 根据名称和配置创建交易所实例
+func ExchangeFactory(Name string, conf config.ExchangeConfig) (price.Exchange, error) {
+	switch Name {
+	case "binance":
+		return price.NewBinanceExchange(conf.Weight), nil
+	case "huobi":
+		return price.NewHuobiExchange(conf.Weight), nil
+	case "okx":
+		return price.NewOKXExchange(conf.Weight), nil
+	default:
+		return nil, fmt.Errorf("unknown exchange: %s", Name)
+	}
 }
