@@ -25,12 +25,12 @@ type Node interface {
 	Close() error
 }
 
-type cluster interface {
+type Cluster interface {
 	RandomBest() Node
 }
 
-// Cluster 管理一组区块链节点，并提供最佳的当前节点
-type Cluster struct {
+// BaseCluster 管理一组区块链节点，并提供最佳的当前节点
+type BaseCluster struct {
 	currentBest Node // TODO: 自动替换节点，实现服务级的自动节点路由
 	bests       []Node
 	nodes       []Node
@@ -45,21 +45,43 @@ type Cluster struct {
 	cancel context.CancelFunc
 }
 
-// NewCluster 使用给定的节点和监控间隔创建新的集群
-func NewCluster(nodes []Node, monitorInterval time.Duration, maxHeightLag uint64, errCh chan error) *Cluster {
-	c := &Cluster{
+// NewBaseCluster 使用给定的节点和监控间隔创建新的集群
+func NewBaseCluster(nodes []Node, monitorInterval time.Duration, maxHeightLag uint64, errCh chan error) *BaseCluster {
+	c := &BaseCluster{
 		nodes:           nodes,
 		monitorInterval: monitorInterval,
 		maxHeightLag:    maxHeightLag,
 		errCh:           errCh,
 		logger:          log.WithComponent("cluster"),
 	}
-	// c.RecomputeBest()
+
 	return c
 }
 
+// Start 开启后台监控并自动选择最新的节点
+func (c *BaseCluster) Start(ctx context.Context) error {
+	c.ctx, c.cancel = context.WithCancel(ctx)
+
+	if c.monitorInterval <= 0 {
+		c.logger.Fatal("invalid monitor interval", map[string]any{"interval": c.monitorInterval})
+	}
+
+	c.recomputeBest()
+	go c.monitorLoop()
+
+	return nil
+}
+
+// Stop 停止后台监控
+func (c *BaseCluster) Stop() error {
+	if c.cancel != nil {
+		c.cancel()
+	}
+	return nil
+}
+
 // RandomBest 返回随机最佳节点
-func (c *Cluster) RandomBest() Node {
+func (c *BaseCluster) RandomBest() Node {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
@@ -72,7 +94,7 @@ func (c *Cluster) RandomBest() Node {
 }
 
 // Nodes 返回当前节点列表的副本
-func (c *Cluster) Nodes() []Node {
+func (c *BaseCluster) Nodes() []Node {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	out := make([]Node, len(c.nodes))
@@ -81,42 +103,24 @@ func (c *Cluster) Nodes() []Node {
 }
 
 // SetNodes 替换节点集合并重新计算最佳当前节点
-func (c *Cluster) SetNodes(Nodes []Node) {
+func (c *BaseCluster) SetNodes(Nodes []Node) {
 	c.mu.Lock()
 	c.nodes = append([]Node(nil), Nodes...)
 	c.mu.Unlock()
 	c.recomputeBest()
 }
 
-// Start 开启后台监控并自动选择最新的节点
-func (c *Cluster) Start(ctx context.Context) error {
-	c.ctx, c.cancel = context.WithCancel(ctx)
-
-	if c.monitorInterval <= 0 {
-		c.logger.Fatal("invalid monitor interval", map[string]any{"interval": c.monitorInterval})
-	}
-
-	go c.monitorLoop()
-
-	return nil
-}
-
-// Stop 停止后台监控
-func (c *Cluster) Stop() error {
-	if c.cancel != nil {
-		c.cancel()
-	}
-	return nil
-}
-
 // monitorLoop 定期重新计算最佳节点
-func (c *Cluster) monitorLoop() {
+func (c *BaseCluster) monitorLoop() {
 	ticker := time.NewTicker(c.monitorInterval)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ticker.C:
-			c.recomputeBest()
+			err := c.recomputeBest()
+			if err != nil {
+				c.HandleError(c.ctx, err, nil)
+			}
 		case <-c.ctx.Done():
 			c.logger.Info("cluster monitor loop stopped", map[string]any{
 				"reason": c.ctx.Err(),
@@ -127,13 +131,14 @@ func (c *Cluster) monitorLoop() {
 }
 
 // recomputeBest 选择具有最高块高的节点
-func (c *Cluster) recomputeBest() {
+func (c *BaseCluster) recomputeBest() error {
 	c.mu.RLock()
 	Nodes := append([]Node(nil), c.nodes...)
 	c.mu.RUnlock()
 
 	if len(Nodes) == 0 {
-		return
+		c.logger.Error("no nodes in cluster")
+		return fmt.Errorf("no nodes in cluster")
 	}
 
 	var (
@@ -163,20 +168,31 @@ func (c *Cluster) recomputeBest() {
 
 	if len(bests) == 0 {
 		// 没有找到有效的节点
-		c.logger.Warn("no healthy Client in cluster", nil)
-		return
+		c.logger.Error("no healthy Client in cluster")
+		return fmt.Errorf("no healthy Client in cluster")
 	}
 
 	// 检查当前最佳节点是否落后
-	c.checkHeightLag(bestHeight)
+	if err := c.checkHeightLag(bestHeight); err != nil {
+		c.logger.Error("error checking height lag", map[string]any{
+			"error": err.Error(),
+		})
+		return err
+	}
 
 	c.mu.Lock()
 	c.bests = bests
 	c.mu.Unlock()
+
+	return nil
 }
 
 // checkHeightLag 检查当前最佳节点是否落后于集群中的最高块高
-func (c *Cluster) checkHeightLag(bestHeight uint64) {
+func (c *BaseCluster) checkHeightLag(bestHeight uint64) error {
+	if c.currentBest == nil {
+		return fmt.Errorf("current best node is nil")
+	}
+
 	if c.currentBest.LatestHeight()+c.maxHeightLag < bestHeight {
 		c.logger.Warn("current node is lagging behind", map[string]any{
 			"node":          c.currentBest.Name(),
@@ -187,6 +203,7 @@ func (c *Cluster) checkHeightLag(bestHeight uint64) {
 		})
 
 		// 发送错误信号
+		// TODO: 自动替换请求路由的节点，无需发送错误信号
 		select {
 		case c.errCh <- fmt.Errorf("%w: node=%s, currentHeight=%d, bestHeight=%d, lag=%d",
 			types.ErrNodeLagging, c.currentBest.Name(), c.currentBest.LatestHeight(), bestHeight, bestHeight-c.currentBest.LatestHeight()):
@@ -200,15 +217,19 @@ func (c *Cluster) checkHeightLag(bestHeight uint64) {
 			})
 		}
 	}
+
+	return nil
 }
 
 // HandleError 处理集群级别的错误
-func (c *Cluster) HandleError(ctx context.Context, err error, metadata map[string]interface{}) error {
+func (c *BaseCluster) HandleError(ctx context.Context, err error, metadata map[string]interface{}) error {
 	c.logger.Debug("cluster handling error", map[string]any{
 		"error":    err.Error(),
 		"metadata": metadata,
 	})
 
-	// TODO: 完成或删除
+	// TODO: 完成逻辑或删除
+	c.errCh <- err
+
 	return err
 }

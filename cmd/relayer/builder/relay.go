@@ -53,7 +53,7 @@ func NewEndpointWithConfig(conf config.EndpointConfig, errChan chan error) (*inf
 	}
 
 	// 创建集群，以保证客户端的可用性
-	cluster := infra.NewCluster(clients, 30, conf.MaxHeightLag, errChan)
+	cluster := infra.NewBaseCluster(clients, 30, conf.MaxHeightLag, errChan)
 
 	return infra.NewEndpoint(cluster, conf, builder), nil
 }

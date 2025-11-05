@@ -13,7 +13,7 @@ type ClientBuilder func(client Node, oracle price.Oracle, conf config.EndpointCo
 
 // Endpoint 代表一个网络端点，包含监听器和执行器
 type Endpoint struct {
-	cluster cluster
+	cluster Cluster
 	config  config.EndpointConfig
 	builder ClientBuilder
 
@@ -22,7 +22,7 @@ type Endpoint struct {
 }
 
 // NewEndpoint 使用配置创建新的端点，并支持灵活的从集群中获取客户端
-func NewEndpoint(clus cluster, conf config.EndpointConfig, builder ClientBuilder) *Endpoint {
+func NewEndpoint(clus Cluster, conf config.EndpointConfig, builder ClientBuilder) *Endpoint {
 	return &Endpoint{
 		cluster: clus,
 		config:  conf,
@@ -63,8 +63,9 @@ func (e *Endpoint) Refresh() (err error) {
 	// 使用集群中的随机最佳节点创建监听器和执行器
 	e.currentListener, e.currentExecutor, err = e.builder(e.cluster.RandomBest(), oracle, e.config)
 	if err != nil {
-		return err
+		return fmt.Errorf("failed to build listener and executor: %w", err)
 	}
+
 	return nil
 }
 
