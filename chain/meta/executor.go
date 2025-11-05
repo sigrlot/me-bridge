@@ -263,7 +263,7 @@ func (e *TransactionExecutor) sendTx(ctx context.Context, txBytes []byte) (txHas
 	e.executedCount.Add(1)
 
 	// 跟踪交易
-	e.txTracker.Track(resp.TxResponse.TxHash, e.signer.Address("cosmos"), e.sequence.Load())
+	e.txTracker.Track(resp.TxResponse.TxHash, e.signer.CosmosAddress().String(), e.sequence.Load())
 
 	return resp.TxResponse.TxHash, nil
 }
@@ -458,7 +458,7 @@ func (e *TransactionExecutor) executeCreateBatchMsg(ctx context.Context, msg rel
 	e.executedCount.Add(1)
 
 	// 跟踪交易
-	e.txTracker.Track(txResp.TxResponse.TxHash, e.signer.Address("cosmos"), e.sequence.Load())
+	e.txTracker.Track(txResp.TxResponse.TxHash, e.signer.CosmosAddress().String(), e.sequence.Load())
 
 	e.logger.Info("CreateBatch transaction sent", map[string]any{
 		"txHash": txResp.TxResponse.TxHash,
@@ -531,7 +531,7 @@ func (e *TransactionExecutor) executeOutgoingBatchConfirmMsg(ctx context.Context
 	e.executedCount.Add(1)
 
 	// 跟踪交易
-	e.txTracker.Track(txResp.TxResponse.TxHash, e.signer.Address("cosmos"), e.sequence.Load())
+	e.txTracker.Track(txResp.TxResponse.TxHash, e.signer.CosmosAddress().String(), e.sequence.Load())
 
 	e.logger.Info("CreateBatch transaction sent", map[string]any{
 		"txHash": txResp.TxResponse.TxHash,

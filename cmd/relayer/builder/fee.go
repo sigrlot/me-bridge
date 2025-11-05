@@ -11,7 +11,7 @@ import (
 )
 
 // NewFeeCalculatorFromConfig 使用配置创建费用计算器
-func NewFeeCalculatorFromConfig(oracle *price.PriceOracle, conf config.FeeCalculatorConfig) (relayer.FeeCalculator, error) {
+func NewFeeCalculatorFromConfig(oracle price.Oracle, conf config.FeeCalculatorConfig) (relayer.FeeCalculator, error) {
 	if conf.FixedFee == "" {
 		conf.FixedFee = "0"
 	}
@@ -54,9 +54,9 @@ func NewFeeCalculatorFromConfig(oracle *price.PriceOracle, conf config.FeeCalcul
 }
 
 // NewPriceOracleFromConfig 使用配置创建价格预言机
-func NewPriceOracleFromConfig(conf config.PriceOracleConfig) (*price.PriceOracle, error) {
+func NewPriceOracleFromConfig(conf config.PriceOracleConfig) (price.Oracle, error) {
 	// 支持的代币列表
-	tokens := []string{price.TokenTRON, price.TokenBNB}
+	tokens := price.DefaultTokens()
 
 	// 创建交易所实例
 	exchanges := []price.Exchange{}
@@ -69,7 +69,7 @@ func NewPriceOracleFromConfig(conf config.PriceOracleConfig) (*price.PriceOracle
 	}
 
 	// 创建价格数据过滤器
-	filter := price.NewPriceFilter(conf.OutlierThreshold, int(conf.MinSources))
+	filter := price.NewFilter(conf.OutlierThreshold, int(conf.MinSources))
 
 	// 创建价格预言机
 	return price.NewPriceOracle(

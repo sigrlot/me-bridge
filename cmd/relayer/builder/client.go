@@ -56,7 +56,7 @@ func NewBSCClientWithConfig(endpointConf config.EndpointConfig, conf config.Clie
 }
 
 // NewBSCBuilderWithConfig 使用配置创建BSC监听器和执行器
-func NewBSCBuilderWithConfig(client infra.Node, oracle *price.PriceOracle, conf config.EndpointConfig) (relayer.Listener, relayer.Executor, error) {
+func NewBSCBuilderWithConfig(client infra.Node, oracle price.Oracle, conf config.EndpointConfig) (relayer.Listener, relayer.Executor, error) {
 	BSCClient, ok := client.(*bsc.Client)
 	if !ok {
 		return nil, nil, fmt.Errorf("invalid client type for BSC")
@@ -109,7 +109,7 @@ func NewTronClientWithConfig(endpointConf config.EndpointConfig, client config.C
 }
 
 // NewTronBuilderWithConfig 使用配置创建Tron监听器和执行器
-func NewTronBuilderWithConfig(client infra.Node, oracle *price.PriceOracle, conf config.EndpointConfig) (relayer.Listener, relayer.Executor, error) {
+func NewTronBuilderWithConfig(client infra.Node, oracle price.Oracle, conf config.EndpointConfig) (relayer.Listener, relayer.Executor, error) {
 	tronClient, ok := client.(*tron.Client)
 	if !ok {
 		return nil, nil, fmt.Errorf("invalid client type for Tron")
@@ -150,7 +150,7 @@ func NewMetaClientWithConfig(endpointConf config.EndpointConfig, conf config.Cli
 }
 
 // NewMetaBuilderWithConfig 使用配置创建Meta监听器和执行器
-func NewMetaBuilderWithConfig(client infra.Node, oracle *price.PriceOracle, conf config.EndpointConfig) (relayer.Listener, relayer.Executor, error) {
+func NewMetaBuilderWithConfig(client infra.Node, oracle price.Oracle, conf config.EndpointConfig) (relayer.Listener, relayer.Executor, error) {
 	metaClient, ok := client.(*meta.Client)
 	if !ok {
 		return nil, nil, fmt.Errorf("invalid client type for Tron")

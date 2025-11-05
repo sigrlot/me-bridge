@@ -1,13 +1,15 @@
 package infra
 
 import (
+	"fmt"
+
 	"github.com/st-chain/me-bridge/config"
 	"github.com/st-chain/me-bridge/oracle/price"
 	"github.com/st-chain/me-bridge/relayer"
 )
 
 // ClientBuilder 定义了用于创建监听器和执行器的函数
-type ClientBuilder func(client Node, oracle *price.PriceOracle, conf config.EndpointConfig) (relayer.Listener, relayer.Executor, error)
+type ClientBuilder func(client Node, oracle price.Oracle, conf config.EndpointConfig) (relayer.Listener, relayer.Executor, error)
 
 // Endpoint 代表一个网络端点，包含监听器和执行器
 type Endpoint struct {
@@ -52,7 +54,14 @@ func (e *Endpoint) Status() relayer.EndpointStatus {
 
 // Refresh 刷新端点的监听器和执行器
 func (e *Endpoint) Refresh() (err error) {
-	e.currentListener, e.currentExecutor, err = e.builder(e.cluster.RandomBest(), e.config)
+	// 获取全局价格预言机
+	oracle, err := price.GetRootOracle()
+	if err != nil {
+		return fmt.Errorf("failed to get price oracle: %w", err)
+	}
+
+	// 使用集群中的随机最佳节点创建监听器和执行器
+	e.currentListener, e.currentExecutor, err = e.builder(e.cluster.RandomBest(), oracle, e.config)
 	if err != nil {
 		return err
 	}

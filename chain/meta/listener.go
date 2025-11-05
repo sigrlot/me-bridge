@@ -321,7 +321,7 @@ func (l *EventListener) parseRelayerSetConfirmEvent(ctx context.Context, event a
 	msg.NewRelayerNonce = l.currentRelayer.Nonce.Load()
 	newResp, err := l.client.gravity.RelayerSetConfirmsByNonce(ctx, &gravitypes.QueryRelayerSetConfirmsByNonceRequest{
 		ChainName: msg.RawEvent.Network,
-		Nonce:   msg.NewRelayerNonce,
+		Nonce:     msg.NewRelayerNonce,
 	})
 	if err != nil {
 		l.logger.Error("failed to get relayer set confirm by nonce", map[string]any{
@@ -627,7 +627,10 @@ func (l *EventListener) updateRelayerCache(ctx context.Context) error {
 		powerSum.Add(powerSum, new(big.Int).SetUint64(member.Power))
 	}
 
-	quorum := utils.CalculateQuorum(powerSum)
+	quorum, err := utils.CalculateQuorum(powerSum)
+	if err != nil {
+		return err
+	}
 	l.currentRelayer.Quorum.Store(quorum)
 	l.currentRelayer.Nonce.Store(resp.RelayerSet.Nonce)
 
