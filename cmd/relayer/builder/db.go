@@ -9,15 +9,18 @@ import (
 )
 
 // NewDBFromConfig 根据 PostgresConfig 创建数据库连接
-func NewDBFromConfig(cfg config.PostgresConfig) (*gorm.DB, error) {
+func NewDBFromConfig(conf *config.PostgresConfig) (*gorm.DB, error) {
+	if conf.Timeout == 0 {
+		conf.Timeout = 30
+	}
 	dsn := fmt.Sprintf(
 		"host=%s port=%s user=%s password=%s dbname=%s sslmode=disable connect_timeout=%d",
-		cfg.Host,
-		cfg.Port,
-		cfg.User,
-		cfg.Password,
-		cfg.Database,
-		cfg.Timeout,
+		conf.Host,
+		conf.Port,
+		conf.User,
+		conf.Password,
+		conf.Database,
+		conf.Timeout,
 	)
 	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
 	if err != nil {
@@ -29,8 +32,16 @@ func NewDBFromConfig(cfg config.PostgresConfig) (*gorm.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	sqlDB.SetMaxOpenConns(int(cfg.MaxOpenConns))
-	sqlDB.SetMaxIdleConns(int(cfg.MaxIdleConns))
+
+	if conf.MaxOpenConns == 0 {
+		conf.MaxOpenConns = 100
+	}
+	sqlDB.SetMaxOpenConns(int(conf.MaxOpenConns))
+
+	if conf.MaxIdleConns == 0 {
+		conf.MaxIdleConns = 10
+	}
+	sqlDB.SetMaxIdleConns(int(conf.MaxIdleConns))
 
 	return db, nil
 }

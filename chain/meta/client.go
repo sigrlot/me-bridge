@@ -32,16 +32,15 @@ type Client struct {
 	chainID   string
 	rpcURI    string
 	grpcURI   string
+	timeout   time.Duration
 	rpcClient *rpcclient.HTTP
 
 	conn    *grpc.ClientConn
+	gravity gravitypes.QueryClient
 	tm      tmservice.ServiceClient
 	auth    authtypes.QueryClient
 	tx      tx.ServiceClient
 	bank    banktypes.QueryClient
-	gravity gravitypes.QueryClient
-
-	timeout time.Duration
 
 	currentHeight atomic.Uint64
 
@@ -51,8 +50,12 @@ type Client struct {
 	stopped atomic.Bool
 }
 
-func NewClient(chainID string, grpcURI, rpcURI string) (*Client, error) {
+func NewClient(chainID string, grpcURI, rpcURI string, timeout time.Duration) (*Client, error) {
 	ctx, cancel := context.WithCancel(context.Background())
+
+	if timeout == 0 {
+		timeout = 30 * time.Second
+	}
 
 	// 创建RPC客户端
 	rpcClient, err := rpcclient.New(rpcURI, "/websocket")
@@ -65,7 +68,7 @@ func NewClient(chainID string, grpcURI, rpcURI string) (*Client, error) {
 	}
 
 	// 创建gRPC客户端
-	conn, err := newConn(rpcURI, "hub")
+	conn, err := newConn(rpcURI, timeout)
 	if err != nil {
 		log.Fatalf("Failed to connect to node: %v", err)
 	}
@@ -74,14 +77,15 @@ func NewClient(chainID string, grpcURI, rpcURI string) (*Client, error) {
 		chainID:   chainID,
 		rpcURI:    rpcURI,
 		grpcURI:   grpcURI,
+		timeout:   timeout,
 		rpcClient: rpcClient,
 
 		conn:    conn,
+		gravity: gravitypes.NewQueryClient(conn),
 		tm:      tmservice.NewServiceClient(conn),
 		auth:    authtypes.NewQueryClient(conn),
 		tx:      tx.NewServiceClient(conn),
 		bank:    banktypes.NewQueryClient(conn),
-		gravity: gravitypes.NewQueryClient(conn),
 
 		ctx:    ctx,
 		cancel: cancel,
@@ -90,12 +94,12 @@ func NewClient(chainID string, grpcURI, rpcURI string) (*Client, error) {
 	return client, nil
 }
 
-func newConn(target string, clientName string) (*grpc.ClientConn, error) {
+func newConn(target string, timeout time.Duration) (*grpc.ClientConn, error) {
 	conn, err := grpc.NewClient(target,
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithKeepaliveParams(keepalive.ClientParameters{
 			Time:                10 * time.Second,
-			Timeout:             20 * time.Second,
+			Timeout:             timeout,
 			PermitWithoutStream: true,
 		}),
 		grpc.WithConnectParams(grpc.ConnectParams{
@@ -104,7 +108,7 @@ func newConn(target string, clientName string) (*grpc.ClientConn, error) {
 				Multiplier: 1.6,
 				MaxDelay:   120 * time.Second,
 			},
-			MinConnectTimeout: 20 * time.Second,
+			MinConnectTimeout: timeout,
 		}),
 		grpc.WithDefaultCallOptions(
 			grpc.MaxCallSendMsgSize(100*1024*1024),

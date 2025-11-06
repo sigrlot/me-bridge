@@ -42,13 +42,18 @@ type Client struct {
 func NewClient(
 	chainID *big.Int,
 	rpcURI string,
+	timeout time.Duration,
 ) *Client {
 	ctx, cancel := context.WithCancel(context.Background())
+
+	if timeout == 0 {
+		timeout = 30 * time.Second
+	}
 
 	return &Client{
 		chainID: chainID,
 		rpcURI:  rpcURI,
-		timeout: 30 * time.Second,
+		timeout: timeout,
 		logger:  log.WithComponent("tron-client"),
 
 		ctx:    ctx,

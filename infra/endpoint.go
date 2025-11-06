@@ -9,12 +9,12 @@ import (
 )
 
 // ClientBuilder 定义了用于创建监听器和执行器的函数
-type ClientBuilder func(client Node, oracle price.Oracle, conf config.EndpointConfig) (relayer.Listener, relayer.Executor, error)
+type ClientBuilder func(client Node, oracle price.Oracle, conf *config.EndpointConfig) (relayer.Listener, relayer.Executor, error)
 
 // Endpoint 代表一个网络端点，包含监听器和执行器
 type Endpoint struct {
 	cluster Cluster
-	config  config.EndpointConfig
+	config  *config.EndpointConfig
 	builder ClientBuilder
 
 	currentListener relayer.Listener
@@ -22,7 +22,7 @@ type Endpoint struct {
 }
 
 // NewEndpoint 使用配置创建新的端点，并支持灵活的从集群中获取客户端
-func NewEndpoint(clus Cluster, conf config.EndpointConfig, builder ClientBuilder) *Endpoint {
+func NewEndpoint(clus Cluster, conf *config.EndpointConfig, builder ClientBuilder) *Endpoint {
 	return &Endpoint{
 		cluster: clus,
 		config:  conf,
@@ -36,7 +36,7 @@ func (e *Endpoint) Name() string {
 }
 
 // Config 返回端点配置
-func (e *Endpoint) Config() config.EndpointConfig {
+func (e *Endpoint) Config() *config.EndpointConfig {
 	return e.config
 }
 

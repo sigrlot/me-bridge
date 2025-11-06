@@ -9,7 +9,7 @@ import (
 )
 
 // NewRelayWithConfig 使用配置创建跨链桥
-func NewRelayWithConfig(conf config.RelayConfig) (*relayer.Relayer, error) {
+func NewRelayWithConfig(conf *config.RelayConfig) (*relayer.Relayer, error) {
 	// 创建错误通道，用于接收端点错误
 	errCh := make(chan error)
 
@@ -29,7 +29,7 @@ func NewRelayWithConfig(conf config.RelayConfig) (*relayer.Relayer, error) {
 }
 
 // NewEndpointWithConfig 使用配置创建端点
-func NewEndpointWithConfig(conf config.EndpointConfig, errChan chan error) (*infra.Endpoint, error) {
+func NewEndpointWithConfig(conf *config.EndpointConfig, errChan chan error) (*infra.Endpoint, error) {
 	// 创建客户端列表
 	var clients []infra.Node
 	for _, clientConf := range conf.Clients {

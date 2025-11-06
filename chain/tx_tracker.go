@@ -45,6 +45,10 @@ type TrackedTx struct {
 
 // NewTxTracker 创建新的交易跟踪器
 func NewTxTracker(checker TxChecker, maxWaitingTime time.Duration) *TxTracker {
+	if maxWaitingTime == 0 {
+		maxWaitingTime = 120 * time.Minute
+	}
+
 	return &TxTracker{
 		txChecker:      checker,
 		maxWaitingTime: maxWaitingTime,

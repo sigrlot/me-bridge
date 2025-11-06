@@ -3,7 +3,6 @@ package builder
 import (
 	"fmt"
 	"math/big"
-	"strconv"
 	"time"
 
 	"github.com/st-chain/me-bridge/chain"
@@ -18,7 +17,7 @@ import (
 )
 
 // ClientFactor 使用网络配置和客户端配置创建客户端
-func ClientFactor(endpointConf config.EndpointConfig, conf config.ClientConfig) (infra.Node, error) {
+func ClientFactor(endpointConf *config.EndpointConfig, conf *config.ClientConfig) (infra.Node, error) {
 	switch endpointConf.Network {
 	case "bsc":
 		return NewBSCClientWithConfig(endpointConf, conf)
@@ -46,7 +45,7 @@ func ClientBuilderFactor(network string) (infra.ClientBuilder, error) {
 }
 
 // NewBSCClientWithConfig 使用配置创建BSC客户端
-func NewBSCClientWithConfig(endpointConf config.EndpointConfig, conf config.ClientConfig) (*bsc.Client, error) {
+func NewBSCClientWithConfig(endpointConf *config.EndpointConfig, conf *config.ClientConfig) (*bsc.Client, error) {
 	chainID, ok := new(big.Int).SetString(endpointConf.ChainID, 10)
 	if !ok {
 		return nil, fmt.Errorf("invalid chain ID: %s", chainID.String())
@@ -56,7 +55,7 @@ func NewBSCClientWithConfig(endpointConf config.EndpointConfig, conf config.Clie
 }
 
 // NewBSCBuilderWithConfig 使用配置创建BSC监听器和执行器
-func NewBSCBuilderWithConfig(client infra.Node, oracle price.Oracle, conf config.EndpointConfig) (relayer.Listener, relayer.Executor, error) {
+func NewBSCBuilderWithConfig(client infra.Node, oracle price.Oracle, conf *config.EndpointConfig) (relayer.Listener, relayer.Executor, error) {
 	BSCClient, ok := client.(*bsc.Client)
 	if !ok {
 		return nil, nil, fmt.Errorf("invalid client type for BSC")
@@ -71,13 +70,12 @@ func NewBSCBuilderWithConfig(client infra.Node, oracle price.Oracle, conf config
 	if !ok {
 		return nil, nil, fmt.Errorf("invalid signer type")
 	}
-	minBalance, ok := new(big.Int).SetString(conf.MinBalance, 10)
-	if !ok {
-		return nil, nil, fmt.Errorf("invalid min balance: %s", conf.MinBalance)
-	}
-	maxGasPrice, err := strconv.ParseUint(conf.MaxGasPrice, 10, 64)
-	if err != nil {
-		return nil, nil, fmt.Errorf("invalid max gas price: %s", conf.MaxGasPrice)
+	minBalance := big.NewInt(0)
+	if conf.MinBalance != "" {
+		minBalance, ok = new(big.Int).SetString(conf.MinBalance, 10)
+		if !ok {
+			return nil, nil, fmt.Errorf("invalid min balance: %s", conf.MinBalance)
+		}
 	}
 	feeCalculator, err := NewFeeCalculatorFromConfig(oracle, conf.FeeCalculator)
 	if err != nil {
@@ -90,7 +88,6 @@ func NewBSCBuilderWithConfig(client infra.Node, oracle price.Oracle, conf config
 		conf.ContractAddr,
 		ethSigner,
 		minBalance,
-		maxGasPrice,
 		feeCalculator,
 		txTrackr,
 	)
@@ -99,7 +96,7 @@ func NewBSCBuilderWithConfig(client infra.Node, oracle price.Oracle, conf config
 }
 
 // NewTronClientWithConfig 使用配置创建Tron客户端
-func NewTronClientWithConfig(endpointConf config.EndpointConfig, client config.ClientConfig) (*tron.Client, error) {
+func NewTronClientWithConfig(endpointConf *config.EndpointConfig, client *config.ClientConfig) (*tron.Client, error) {
 	chainId, ok := new(big.Int).SetString(endpointConf.ChainID, 10)
 	if !ok {
 		return nil, fmt.Errorf("invalid chain ID: %s", endpointConf.ChainID)
@@ -109,7 +106,7 @@ func NewTronClientWithConfig(endpointConf config.EndpointConfig, client config.C
 }
 
 // NewTronBuilderWithConfig 使用配置创建Tron监听器和执行器
-func NewTronBuilderWithConfig(client infra.Node, oracle price.Oracle, conf config.EndpointConfig) (relayer.Listener, relayer.Executor, error) {
+func NewTronBuilderWithConfig(client infra.Node, oracle price.Oracle, conf *config.EndpointConfig) (relayer.Listener, relayer.Executor, error) {
 	tronClient, ok := client.(*tron.Client)
 	if !ok {
 		return nil, nil, fmt.Errorf("invalid client type for Tron")
@@ -127,16 +124,27 @@ func NewTronBuilderWithConfig(client infra.Node, oracle price.Oracle, conf confi
 	if !ok {
 		return nil, nil, fmt.Errorf("invalid signer type")
 	}
+
 	feeCalculator, err := NewFeeCalculatorFromConfig(oracle, conf.FeeCalculator)
 	if err != nil {
 		return nil, nil, err
 	}
+
+	minBalance := big.NewInt(0)
+	if conf.MinBalance != "" {
+		minBalance, ok = new(big.Int).SetString(conf.MinBalance, 10)
+		if !ok {
+			return nil, nil, fmt.Errorf("invalid min balance: %s", conf.MinBalance)
+		}
+	}
+
 	txTrackr := chain.NewTxTracker(tronClient, time.Duration(conf.MaxTxWaitTime))
 
 	executor := tron.NewTransactionExecutor(
 		tronClient,
 		conf.ContractAddr,
 		tronSigner,
+		minBalance,
 		feeCalculator,
 		txTrackr,
 	)
@@ -145,12 +153,12 @@ func NewTronBuilderWithConfig(client infra.Node, oracle price.Oracle, conf confi
 }
 
 // NewMetaClientWithConfig 使用配置创建Meta客户端
-func NewMetaClientWithConfig(endpointConf config.EndpointConfig, conf config.ClientConfig) (*meta.Client, error) {
-	return meta.NewClient(endpointConf.ChainID, conf.GRPCURL, conf.RPCURL)
+func NewMetaClientWithConfig(endpointConf *config.EndpointConfig, conf *config.ClientConfig) (*meta.Client, error) {
+	return meta.NewClient(endpointConf.ChainID, conf.GRPCURL, conf.RPCURL, time.Duration(endpointConf.Timeout)*time.Second)
 }
 
 // NewMetaBuilderWithConfig 使用配置创建Meta监听器和执行器
-func NewMetaBuilderWithConfig(client infra.Node, oracle price.Oracle, conf config.EndpointConfig) (relayer.Listener, relayer.Executor, error) {
+func NewMetaBuilderWithConfig(client infra.Node, oracle price.Oracle, conf *config.EndpointConfig) (relayer.Listener, relayer.Executor, error) {
 	metaClient, ok := client.(*meta.Client)
 	if !ok {
 		return nil, nil, fmt.Errorf("invalid client type for Tron")
@@ -171,10 +179,7 @@ func NewMetaBuilderWithConfig(client infra.Node, oracle price.Oracle, conf confi
 	if !ok {
 		return nil, nil, fmt.Errorf("invalid min balance: %s", conf.MinBalance)
 	}
-	maxGasPrice, ok := new(big.Int).SetString(conf.MaxGasPrice, 10)
-	if !ok {
-		return nil, nil, fmt.Errorf("invalid max gas price: %s", conf.MaxGasPrice)
-	}
+	maxGasPrice := big.NewInt(int64(conf.MaxGasPrice))
 
 	feeCalculator, err := NewFeeCalculatorFromConfig(oracle, conf.FeeCalculator)
 	if err != nil {
@@ -190,9 +195,6 @@ func NewMetaBuilderWithConfig(client infra.Node, oracle price.Oracle, conf confi
 		feeCalculator,
 		txTrackr,
 	)
-	if err != nil {
-		return nil, nil, err
-	}
 
 	return listener, executor, nil
 }

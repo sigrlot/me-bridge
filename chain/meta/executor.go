@@ -96,7 +96,7 @@ func (e *TransactionExecutor) Init(errCh chan error) error {
 	if err != nil {
 		return fmt.Errorf("failed to get balance: %w", err)
 	}
-	if balance.Cmp(e.minBalance) < 0 {
+	if e.minBalance != nil && e.minBalance.Cmp(big.NewInt(0)) > 0 && balance.Cmp(e.minBalance) < 0 {
 		return fmt.Errorf("insufficient balance: have %s, need at least %s", balance.String(), e.minBalance.String())
 	}
 	e.logger.Info("Executor BSC balance check", map[string]any{

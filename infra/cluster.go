@@ -47,6 +47,13 @@ type BaseCluster struct {
 
 // NewBaseCluster 使用给定的节点和监控间隔创建新的集群
 func NewBaseCluster(nodes []Node, monitorInterval time.Duration, maxHeightLag uint64, errCh chan error) *BaseCluster {
+	if monitorInterval <= 0 {
+		monitorInterval = 30 * time.Second // 默认监控间隔 30 秒
+	}
+	if maxHeightLag == 0 {
+		maxHeightLag = 20 // 默认允许最大落后 20 个块高
+	}
+
 	c := &BaseCluster{
 		nodes:           nodes,
 		monitorInterval: monitorInterval,

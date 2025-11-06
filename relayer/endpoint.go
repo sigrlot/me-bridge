@@ -14,7 +14,7 @@ type Endpoint interface {
 	Name() string
 
 	// Config 返回端点配置
-	Config() config.EndpointConfig
+	Config() *config.EndpointConfig
 
 	// Status 返回端点状态
 	Status() EndpointStatus

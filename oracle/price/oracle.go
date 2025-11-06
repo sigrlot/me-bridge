@@ -67,6 +67,14 @@ type PriceOracle struct {
 func NewPriceOracle(tokens []string, exchanges []Exchange, filter *Filter, priceAge time.Duration, updateInterval time.Duration, updateDamping float64) *PriceOracle {
 	ctx, cancel := context.WithCancel(context.Background())
 
+	// 设置时间默认值
+	if updateInterval == 0 {
+		updateInterval = 60 * time.Minute
+	}
+	if priceAge == 0 {
+		priceAge = 12 * time.Hour
+	}
+
 	return &PriceOracle{
 		ctx:    ctx,
 		cancel: cancel,
@@ -299,6 +307,14 @@ func (o *PriceOracle) calculateWeightedMedian(prices []PricePoint) *big.Float {
 	totalWeight := 0.0
 	for _, price := range sortedPrices {
 		totalWeight += price.Weight
+	}
+
+	// 如果总权重为0，将所有权重设置1
+	if totalWeight == 0 {
+		for i := range sortedPrices {
+			sortedPrices[i].Weight = 1.0
+		}
+		totalWeight = float64(len(sortedPrices))
 	}
 
 	halfWeight := totalWeight / 2

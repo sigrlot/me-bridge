@@ -11,37 +11,39 @@ import (
 )
 
 // NewFeeCalculatorFromConfig 使用配置创建费用计算器
-func NewFeeCalculatorFromConfig(oracle price.Oracle, conf config.FeeCalculatorConfig) (relayer.FeeCalculator, error) {
-	if conf.FixedFee == "" {
-		conf.FixedFee = "0"
-	}
-	fixedFee, ok := new(big.Float).SetString(conf.FixedFee)
-	if !ok {
-		return nil, fmt.Errorf("invalid fixed fee: %s", conf.FixedFee)
+func NewFeeCalculatorFromConfig(oracle price.Oracle, conf *config.FeeCalculatorConfig) (relayer.FeeCalculator, error) {
+	var ok bool
+
+	fixedFee := new(big.Float).SetInt64(0)
+	if conf.FixedFee != "" {
+		fixedFee, ok = new(big.Float).SetString(conf.FixedFee)
+		if !ok {
+			return nil, fmt.Errorf("invalid fixed fee: %s", conf.FixedFee)
+		}
 	}
 
-	if conf.PercentagePay == "" {
-		conf.PercentagePay = "0"
-	}
-	percentagePay, ok := new(big.Float).SetString(conf.PercentagePay)
-	if !ok {
-		return nil, fmt.Errorf("invalid percentage pay: %s", conf.PercentagePay)
-	}
-
-	if conf.MinFee == "" {
-		conf.MinFee = "0"
-	}
-	minFee, ok := new(big.Float).SetString(conf.MinFee)
-	if !ok {
-		return nil, fmt.Errorf("invalid min fee: %s", conf.MinFee)
+	percentagePay := new(big.Float).SetInt64(0)
+	if conf.PercentagePay != "" {
+		percentagePay, ok = new(big.Float).SetString(conf.PercentagePay)
+		if !ok {
+			return nil, fmt.Errorf("invalid percentage pay: %s", conf.PercentagePay)
+		}
 	}
 
-	if conf.MaxFee == "" {
-		conf.MaxFee = "0"
+	minFee := new(big.Float).SetInt64(0)
+	if conf.MinFee != "" {
+		minFee, ok = new(big.Float).SetString(conf.MinFee)
+		if !ok {
+			return nil, fmt.Errorf("invalid min fee: %s", conf.MinFee)
+		}
 	}
-	maxFee, ok := new(big.Float).SetString(conf.MaxFee)
-	if !ok {
-		return nil, fmt.Errorf("invalid max fee: %s", conf.MaxFee)
+
+	maxFee := new(big.Float).SetInt64(0)
+	if conf.MaxFee != "" {
+		maxFee, ok = new(big.Float).SetString(conf.MaxFee)
+		if !ok {
+			return nil, fmt.Errorf("invalid max fee: %s", conf.MaxFee)
+		}
 	}
 
 	return relayer.NewComplexFeeCalculator(
@@ -54,7 +56,7 @@ func NewFeeCalculatorFromConfig(oracle price.Oracle, conf config.FeeCalculatorCo
 }
 
 // NewPriceOracleFromConfig 使用配置创建价格预言机
-func NewPriceOracleFromConfig(conf config.PriceOracleConfig) (price.Oracle, error) {
+func NewPriceOracleFromConfig(conf *config.PriceOracleConfig) (price.Oracle, error) {
 	// 支持的代币列表
 	tokens := price.DefaultTokens()
 
@@ -83,7 +85,7 @@ func NewPriceOracleFromConfig(conf config.PriceOracleConfig) (price.Oracle, erro
 }
 
 // ExchangeFactory 根据名称和配置创建交易所实例
-func ExchangeFactory(Name string, conf config.ExchangeConfig) (price.Exchange, error) {
+func ExchangeFactory(Name string, conf *config.ExchangeConfig) (price.Exchange, error) {
 	switch Name {
 	case "binance":
 		return price.NewBinanceExchange(conf.Weight), nil

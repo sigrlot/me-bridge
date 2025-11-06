@@ -30,7 +30,7 @@ func (f *Filter) Filter(prices []PricePoint) ([]PricePoint, error) {
 	filtered := f.removeOutliers(prices)
 
 	// 检查最少数据源数量
-	if len(filtered) < f.minSources {
+	if f.minSources > 0 && len(filtered) < f.minSources {
 		return nil, fmt.Errorf("insufficient price sources after filtering: got %d, need %d",
 			len(filtered), f.minSources)
 	}
@@ -41,7 +41,7 @@ func (f *Filter) Filter(prices []PricePoint) ([]PricePoint, error) {
 // removeOutliers 进行离散性筛选并移除异常数据
 func (f *Filter) removeOutliers(prices []PricePoint) []PricePoint {
 	count := len(prices)
-	if f.outlierThreshold == 0 || (count < f.minSources || count < 3) {
+	if f.outlierThreshold == 0 || (f.minSources > 0 && count < f.minSources) || count < 3 {
 		return prices // 不检查或可用数据太少
 	}
 

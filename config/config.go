@@ -7,16 +7,20 @@ import (
 
 // ServerConfig 定义服务器总配置
 type ServerConfig struct {
-	API      APIConfig         `yaml:"api" json:"api"`                   // API 服务器配置(当前未使用)
-	Relay    RelayConfig       `yaml:"relays" json:"relays"`             // 中继器配置列表
-	Oracle   PriceOracleConfig `yaml:"price_oracle" json:"price_oracle"` // 价格预言机配置
-	Postgres PostgresConfig    `yaml:"postgres" json:"postgres"`         // PostgreSQL 配置
-	Logger   LogConfig         `yaml:"logger" json:"logger"`             // 日志配置
-	Trace    TraceConfig       `yaml:"trace" json:"trace"`               // 链路追踪配置(当前未使用)
+	API      *APIConfig         `yaml:"api" json:"api"`                   // API 服务器配置(当前未使用)
+	Relay    *RelayConfig       `yaml:"relays" json:"relays"`             // 中继器配置列表
+	Oracle   *PriceOracleConfig `yaml:"price_oracle" json:"price_oracle"` // 价格预言机配置
+	Postgres *PostgresConfig    `yaml:"postgres" json:"postgres"`         // PostgreSQL 配置
+	Logger   *LogConfig         `yaml:"logger" json:"logger"`             // 日志配置，默认值：nil（使用默认日志配置）
+	Trace    *TraceConfig       `yaml:"trace" json:"trace"`               // 链路追踪配置(当前未使用)
 }
 
 // Verify 验证服务器配置
 func (c *ServerConfig) Verify() error {
+	if c.Relay == nil || c.Oracle == nil || c.Postgres == nil {
+		return errors.New("relay, oracle, postgres config cannot be nil")
+	}
+
 	if err := c.Relay.Verify(); err != nil {
 		return fmt.Errorf("relay config error: %w", err)
 	}
@@ -26,8 +30,20 @@ func (c *ServerConfig) Verify() error {
 	if err := c.Postgres.Verify(); err != nil {
 		return fmt.Errorf("postgres config error: %w", err)
 	}
-	if err := c.Logger.Verify(); err != nil {
-		return fmt.Errorf("logger config error: %w", err)
+	if c.API != nil {
+		if err := c.API.Verify(); err != nil {
+			return fmt.Errorf("api config error: %w", err)
+		}
+	}
+	if c.Logger != nil {
+		if err := c.Logger.Verify(); err != nil {
+			return fmt.Errorf("logger config error: %w", err)
+		}
+	}
+	if c.Trace != nil {
+		if err := c.Trace.Verify(); err != nil {
+			return fmt.Errorf("trace config error: %w", err)
+		}
 	}
 	return nil
 }
@@ -49,19 +65,19 @@ func (c *APIConfig) Verify() error {
 
 // RelayConfig 定义跨链桥配置
 type RelayConfig struct {
-	Name      string         `yaml:"name" json:"name"`             // 跨链桥名称
-	GravityId string         `yaml:"gravity_id" json:"gravity_id"` // 跨链桥ID
-	Source    EndpointConfig `yaml:"source" json:"source"`         // 源端点配置
-	Target    EndpointConfig `yaml:"target" json:"target"`         // 目标端点配置
+	Name      string          `yaml:"name" json:"name"`             // 跨链桥名称
+	GravityId string          `yaml:"gravity_id" json:"gravity_id"` // 跨链桥ID
+	Source    *EndpointConfig `yaml:"source" json:"source"`         // 源端点配置
+	Target    *EndpointConfig `yaml:"target" json:"target"`         // 目标端点配置
 }
 
 // Verify 验证中继器配置
 func (c *RelayConfig) Verify() error {
-	if c.Name == "" {
-		return errors.New("relay name is empty")
+	if c.Name == "" || c.GravityId == "" {
+		return errors.New("relay name and gravity_id cannot be empty")
 	}
-	if c.GravityId == "" {
-		return errors.New("relay gravity_id is empty")
+	if c.Source == nil || c.Target == nil {
+		return errors.New("source and target endpoint config cannot be nil")
 	}
 	if err := c.Source.Verify(); err != nil {
 		return fmt.Errorf("source endpoint error: %w", err)
@@ -74,35 +90,29 @@ func (c *RelayConfig) Verify() error {
 
 // EndpointConfig 定义跨链桥端点配置
 type EndpointConfig struct {
-	Type          string              `yaml:"type" json:"type"`                         // 类型，支持 "source", "target"
-	Network       string              `yaml:"network" json:"network"`                   // 链名称，如 "ethereum", "bsc", "tron"  // 需要保持和链上一致
-	ChainID       string              `yaml:"chain_id" json:"chain_id"`                 // 链 ID
-	ContractAddr  string              `yaml:"contract_address" json:"contract_address"` // 合约地址
-	Parse         ParseConfig         `yaml:"parse_config" json:"parse_config"`         // 解析配置
-	MaxHeightLag  uint64              `yaml:"max_height_lag" json:"max_height_lag"`     // 最大区块落后高度(用于节点自检报警)，默认值：20
-	MinBalance    string              `yaml:"min_balance" json:"min_balance"`           // 最小余额预留，单位为链上最小单位，默认值：0（不检查余额）
-	MaxGasPrice   string              `yaml:"max_gas_price" json:"max_gas_price"`       // 最大 Gas 价格，单位为链上最小单位，默认值：0（不限制最大 Gas 价格）
-	MaxTxWaitTime uint64              `yaml:"max_tx_wait_time" json:"max_tx_wait_time"` // 最大交易等待上链时间（秒），默认值：60
-	Signer        SignerConfig        `yaml:"signer" json:"signer"`                     // 签名器配置
-	FeeCalculator FeeCalculatorConfig `yaml:"fee_calculator" json:"fee_calculator"`     // 费用计算器配置，默认值：nil（不收取跨链到该端点的费用）
+	Type          string               `yaml:"type" json:"type"`                         // 类型，支持 "source", "target"
+	Network       string               `yaml:"network" json:"network"`                   // 链名称，如 "ethereum", "bsc", "tron"  // 需要保持和链上一致
+	ChainID       string               `yaml:"chain_id" json:"chain_id"`                 // 链 ID
+	ContractAddr  string               `yaml:"contract_address" json:"contract_address"` // 合约地址
+	Parse         *ParseConfig         `yaml:"parse_config" json:"parse_config"`         // 解析配置
+	MaxHeightLag  uint64               `yaml:"max_height_lag" json:"max_height_lag"`     // 最大区块落后高度(用于节点自检报警)，默认值：20
+	MinBalance    string               `yaml:"min_balance" json:"min_balance"`           // 最小余额预留，单位为链上最小单位，默认值：0（不检查余额）
+	MaxGasPrice   uint64               `yaml:"max_gas_price" json:"max_gas_price"`       // 最大 Gas 价格，单位为链上最小单位，默认值：0（不限制最大 Gas 价格）
+	MaxTxWaitTime uint64               `yaml:"max_tx_wait_time" json:"max_tx_wait_time"` // 最大交易等待上链时间（秒），默认值：120
+	Signer        *SignerConfig        `yaml:"signer" json:"signer"`                     // 签名器配置
+	FeeCalculator *FeeCalculatorConfig `yaml:"fee_calculator" json:"fee_calculator"`     // 费用计算器配置，默认值：nil（不收取跨链到该端点的费用）
 
-	Clients []ClientConfig `yaml:"clients" json:"clients"` // 目标节点配置列表，会根据该配置生成节点集群
-	Timeout int64          `yaml:"timeout" json:"timeout"` // 连接超时时间（秒），默认值：30
+	Clients []*ClientConfig `yaml:"clients" json:"clients"` // 目标节点配置列表，会根据该配置生成节点集群
+	Timeout int64           `yaml:"timeout" json:"timeout"` // 连接超时时间（秒），默认值：30
 }
 
 // Verify 验证端点配置
 func (c *EndpointConfig) Verify() error {
-	if c.Type == "" {
-		return errors.New("endpoint type is empty")
+	if c.Type == "" || c.Network == "" || c.ChainID == "" || c.ContractAddr == "" {
+		return errors.New("endpoint type, network, chain_id, contract_address cannot be empty")
 	}
-	if c.Network == "" {
-		return errors.New("endpoint network is empty")
-	}
-	if c.ChainID == "" {
-		return errors.New("endpoint chain_id is empty")
-	}
-	if c.ContractAddr == "" {
-		return errors.New("endpoint contract_address is empty")
+	if c.Parse == nil || c.Signer == nil {
+		return errors.New("parse and signer config cannot be nil")
 	}
 	if err := c.Parse.Verify(); err != nil {
 		return fmt.Errorf("parse config error: %w", err)
@@ -110,13 +120,18 @@ func (c *EndpointConfig) Verify() error {
 	if err := c.Signer.Verify(); err != nil {
 		return fmt.Errorf("signer config error: %w", err)
 	}
-	if err := c.FeeCalculator.Verify(); err != nil {
-		return fmt.Errorf("fee calculator config error: %w", err)
+	if c.FeeCalculator != nil {
+		if err := c.FeeCalculator.Verify(); err != nil {
+			return fmt.Errorf("fee calculator config error: %w", err)
+		}
 	}
 	if len(c.Clients) == 0 {
 		return errors.New("clients config is empty")
 	}
 	for i, client := range c.Clients {
+		if client == nil {
+			return fmt.Errorf("client[%d] cannot be nil", i)
+		}
 		if err := client.Verify(); err != nil {
 			return fmt.Errorf("client[%d] error: %w", i, err)
 		}
@@ -196,12 +211,12 @@ func (c *FeeCalculatorConfig) Verify() error {
 
 // PriceOracleConfig 定义价格预言机配置
 type PriceOracleConfig struct {
-	Exchanges        []ExchangeConfig `yaml:"exchange_config" json:"exchange_config"`     // 交易所配置列表
-	UpdateInterval   uint64           `yaml:"update_interval" json:"update_interval"`     // 更新间隔（秒），默认值：60
-	PriceAge         uint64           `yaml:"price_age" json:"price_age"`                 // 价格有效期（秒），默认值：300
-	MinSources       uint             `yaml:"min_sources" json:"min_sources"`             // 最少数据源数量，默认值：0（不限制数据源数量）
-	OutlierThreshold float64          `yaml:"outlier_threshold" json:"outlier_threshold"` // 异常值离散性过滤系数，取值范围（0 ~ 1），默认值：0（不进行离散性过滤）
-	UpdateDamping    float64          `yaml:"update_damping" json:"update_damping"`       // 更新阻尼系数，取值范围（0 ~ 1），默认值：0（不进行阻尼限制）
+	Exchanges        []*ExchangeConfig `yaml:"exchange_config" json:"exchange_config"`     // 交易所配置列表
+	UpdateInterval   uint64            `yaml:"update_interval" json:"update_interval"`     // 更新间隔（秒），默认值：60
+	PriceAge         uint64            `yaml:"price_age" json:"price_age"`                 // 价格有效期（秒），默认值：43200（12小时）
+	MinSources       uint              `yaml:"min_sources" json:"min_sources"`             // 最少数据源数量，默认值：0（不限制数据源数量）
+	OutlierThreshold float64           `yaml:"outlier_threshold" json:"outlier_threshold"` // 离散性过滤偏差系数（0.1表示偏差10%），数据源必须>=3个才会生效，取值范围（0 ~ 1），默认值：0（不进行离散性过滤）
+	UpdateDamping    float64           `yaml:"update_damping" json:"update_damping"`       // 更新阻尼系数（0.1表示最大变化10%），取值范围（0 ~ 1），默认值：0（不进行阻尼限制）
 }
 
 func (c *PriceOracleConfig) Verify() error {
@@ -209,6 +224,9 @@ func (c *PriceOracleConfig) Verify() error {
 		return errors.New("price oracle exchanges config is empty")
 	}
 	for i, exchange := range c.Exchanges {
+		if exchange == nil {
+			return fmt.Errorf("exchange[%d] cannot be nil", i)
+		}
 		if err := exchange.Verify(); err != nil {
 			return fmt.Errorf("exchange[%d] error: %w", i, err)
 		}
@@ -256,17 +274,8 @@ type PostgresConfig struct {
 
 // Verify 验证 PostgreSQL 配置
 func (c *PostgresConfig) Verify() error {
-	if c.Host == "" {
-		return errors.New("postgres host is empty")
-	}
-	if c.Port == "" {
-		return errors.New("postgres port is empty")
-	}
-	if c.User == "" {
-		return errors.New("postgres user is empty")
-	}
-	if c.Database == "" {
-		return errors.New("postgres database is empty")
+	if c.Host == "" || c.Port == "" || c.User == "" || c.Password == "" || c.Database == "" {
+		return errors.New("postgres host, port, user, password, database cannot be empty")
 	}
 	if c.MaxIdleConns > c.MaxOpenConns {
 		return errors.New("max_idle_conns cannot be greater than max_open_conns")

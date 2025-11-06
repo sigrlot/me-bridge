@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"fmt"
+	"math/big"
 	"sync"
 
 	"github.com/ethereum/go-ethereum/common"
@@ -27,9 +28,10 @@ type TransactionExecutor struct {
 	errCh    chan error
 	logger   *log.Logger
 
-	signer    sign.TronSigner
-	feeCalc   relayer.FeeCalculator
-	txTracker *chain.TxTracker // 交易跟踪器
+	signer     sign.TronSigner
+	minBalance *big.Int
+	feeCalc    relayer.FeeCalculator
+	txTracker  *chain.TxTracker // 交易跟踪器
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -41,16 +43,18 @@ func NewTransactionExecutor(
 	client *Client,
 	contract string,
 	signer sign.TronSigner,
+	minBalance *big.Int,
 	feeCalc relayer.FeeCalculator,
 	txTracker *chain.TxTracker,
 ) *TransactionExecutor {
 	return &TransactionExecutor{
-		client:    client,
-		contract:  NewContract(contract, DefaultContractABI),
-		signer:    signer,
-		feeCalc:   feeCalc,
-		txTracker: txTracker,
-		logger:    log.WithComponent("tron-executor"),
+		client:     client,
+		contract:   NewContract(contract, DefaultContractABI),
+		signer:     signer,
+		minBalance: minBalance,
+		feeCalc:    feeCalc,
+		txTracker:  txTracker,
+		logger:     log.WithComponent("tron-executor"),
 	}
 }
 
@@ -63,6 +67,9 @@ func (e *TransactionExecutor) Init(errCh chan error) error {
 	balance, err := e.client.GetBalance(e.signer.TronAddress())
 	if err != nil {
 		return fmt.Errorf("failed to get balance: %w", err)
+	}
+	if e.minBalance != nil && e.minBalance.Cmp(big.NewInt(0)) > 0 && balance.Cmp(e.minBalance) < 0 {
+		return fmt.Errorf("insufficient balance: have %s, need at least %s", balance.String(), e.minBalance.String())
 	}
 	e.logger.Info("Executor Tron balance check", map[string]any{
 		"address": e.signer.TronAddress().String(),

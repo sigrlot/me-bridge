@@ -44,6 +44,10 @@ func NewClient(
 ) *Client {
 	ctx, cancel := context.WithCancel(context.Background())
 
+	if timeout == 0 {
+		timeout = 30 * time.Second
+	}
+
 	return &Client{
 		chainID: chainID,
 		rpc:     rpc,
@@ -126,7 +130,7 @@ func (c *Client) updateState() error {
 
 	// 应用 Gas Price 上限
 	maxGasPrice := new(big.Int).SetUint64(c.maxGasPrice)
-	if gasPrice.Cmp(maxGasPrice) > 0 && maxGasPrice.Cmp(big.NewInt(0)) > 0 {
+	if maxGasPrice.Cmp(big.NewInt(0)) > 0 && gasPrice.Cmp(maxGasPrice) > 0 {
 		gasPrice = maxGasPrice
 	}
 	c.currentGasPrice.Store(gasPrice.Uint64())
