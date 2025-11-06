@@ -1,7 +1,6 @@
 package chain
 
 import (
-	"context"
 	"fmt"
 	"sync"
 	"time"
@@ -11,7 +10,7 @@ import (
 
 type TxChecker interface {
 	// CheckTransaction 检查交易状态
-	CheckTransaction(ctx context.Context, trackedTx *TrackedTx) (err error)
+	CheckTransaction(trackedTx *TrackedTx, timeout time.Duration) (err error)
 }
 
 // TxTracker 交易跟踪器
@@ -95,26 +94,22 @@ func (t *TxTracker) monitorLoop() {
 	defer t.wg.Done()
 
 	for {
-		ctx, cancel := context.WithTimeout(context.Background(), t.maxWaitingTime)
-		defer cancel()
-
 		select {
 		case <-t.stopCh:
-			cancel()
 			return
 		case <-t.resultCh:
-			go t.checkTransaction(ctx)
+			go t.checkTransaction()
 		}
 	}
 }
 
 // checkTransaction 检查交易状态,并将结果发送到相应的通道client
-func (t *TxTracker) checkTransaction(ctx context.Context) {
+func (t *TxTracker) checkTransaction() {
 	t.mu.RLock()
 	tx := t.trackedTx
 	t.mu.RUnlock()
 
-	err := t.txChecker.CheckTransaction(ctx, &tx)
+	err := t.txChecker.CheckTransaction(&tx, t.maxWaitingTime)
 	if err != nil {
 		t.errCh <- err
 	}

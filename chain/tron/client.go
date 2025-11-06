@@ -26,10 +26,10 @@ type Client struct {
 	chainID *big.Int
 	rpcURI  string
 	client  *client.GrpcClient
-
-	logger  *log.Logger
 	timeout time.Duration
+	logger  *log.Logger
 
+	// 当前区块高度
 	currentHeight atomic.Uint64
 
 	ctx     context.Context
@@ -44,8 +44,6 @@ func NewClient(
 	rpcURI string,
 	timeout time.Duration,
 ) *Client {
-	ctx, cancel := context.WithCancel(context.Background())
-
 	if timeout == 0 {
 		timeout = 30 * time.Second
 	}
@@ -55,18 +53,14 @@ func NewClient(
 		rpcURI:  rpcURI,
 		timeout: timeout,
 		logger:  log.WithComponent("tron-client"),
-
-		ctx:    ctx,
-		cancel: cancel,
 	}
-}
-
-func (c *Client) Name() string {
-	return "tron"
 }
 
 // Init 初始化客户端
 func (c *Client) Init() error {
+	c.ctx, c.cancel = context.WithCancel(context.Background())
+
+	// 连接 Tron 节点
 	cli := client.NewGrpcClient(c.rpcURI)
 	cli.SetTimeout(c.timeout)
 	err := cli.Start(grpc.WithTransportCredentials(insecure.NewCredentials()))
@@ -75,14 +69,20 @@ func (c *Client) Init() error {
 	}
 	c.client = cli
 
-	c.updateState()   // 初始化状态
-	go c.updateLoop() // 启动监控循环
+	// 启动监控循环
+	c.updateState()
+	go c.updateLoop()
 
 	c.logger.Info("Connected to Tron node", map[string]any{
 		"rpcURI": c.rpcURI,
 	})
 
 	return nil
+}
+
+// Name 返回客户端名称
+func (c *Client) Name() string {
+	return "tron"
 }
 
 // updateLoop 启动更新循环
@@ -111,6 +111,7 @@ func (c *Client) updateLoop() {
 
 // updateState 从节点获取最新的状态信息
 func (c *Client) updateState() error {
+	// 注意：不需要传入ctx，因为在Init的时候已经设置
 	block, err := c.client.GetNowBlock()
 	if err != nil {
 		c.logger.Warn("Failed to update latest height", map[string]any{"error": err})
@@ -170,10 +171,12 @@ func (c *Client) GetAccountResource(addr string) (*api.AccountResourceMessage, e
 }
 
 // WaitTransactionInfo 等待交易上链并返回回执
-func (c *Client) WaitTransactionInfo(ctx context.Context, txHash string) (*core.TransactionInfo, error) {
+func (c *Client) WaitTransactionInfo(txHash string, timeout time.Duration) (*core.TransactionInfo, error) {
+	ctx, cancel := context.WithTimeout(c.ctx, timeout)
+	defer cancel()
+
 	for {
 		// 查询交易信息
-		// TODO: 协程在这里会卡住
 		transactionInfo, err := c.client.GetTransactionInfoByID(txHash)
 		if err == nil && transactionInfo.Receipt != nil {
 			return transactionInfo, nil
@@ -189,8 +192,8 @@ func (c *Client) WaitTransactionInfo(ctx context.Context, txHash string) (*core.
 }
 
 // CheckTransaction 检查并更新交易状态
-func (c *Client) CheckTransaction(ctx context.Context, trackedTx *chain.TrackedTx) error {
-	txInfo, err := c.WaitTransactionInfo(ctx, trackedTx.Hash)
+func (c *Client) CheckTransaction(trackedTx *chain.TrackedTx) error {
+	txInfo, err := c.WaitTransactionInfo(trackedTx.Hash, c.timeout)
 	if err != nil {
 		// 交易未找到或查询失败
 		trackedTx.Success = false

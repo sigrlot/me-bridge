@@ -30,10 +30,9 @@ type Client struct {
 	currentGasPrice atomic.Uint64
 	maxGasPrice     uint64 // GasPrice上限（wei）
 
-	ctx     context.Context
-	cancel  context.CancelFunc
-	wg      sync.WaitGroup
-	stopped atomic.Bool
+	ctx    context.Context
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
 }
 
 // 创建新的 BSC 客户端实例
@@ -42,8 +41,6 @@ func NewClient(
 	rpc string,
 	timeout time.Duration,
 ) *Client {
-	ctx, cancel := context.WithCancel(context.Background())
-
 	if timeout == 0 {
 		timeout = 30 * time.Second
 	}
@@ -53,27 +50,23 @@ func NewClient(
 		rpc:     rpc,
 		timeout: timeout,
 		logger:  log.WithComponent("bsc-client"),
-
-		ctx:    ctx,
-		cancel: cancel,
 	}
-}
-
-func (c *Client) Name() string {
-	return "bsc"
 }
 
 // Init 初始化客户端
 func (c *Client) Init() error {
+	c.ctx, c.cancel = context.WithCancel(context.Background())
+
+	// 连接 BSC 节点
 	client, err := ethclient.Dial(c.rpc)
 	if err != nil {
 		return err
 	}
-
 	c.client = client
 
-	c.updateState()   // 初始化状态
-	go c.updateLoop() // 启动监控循环
+	// 启动监控循环
+	c.updateState()
+	go c.updateLoop()
 
 	c.logger.Info("Connected to BSC node", map[string]any{
 		"chainID": c.chainID.String(),
@@ -81,6 +74,11 @@ func (c *Client) Init() error {
 	})
 
 	return nil
+}
+
+// Name 返回客户端名称
+func (c *Client) Name() string {
+	return "bsc"
 }
 
 // updateLoop 启动更新循环
@@ -110,7 +108,7 @@ func (c *Client) updateLoop() {
 
 // updateState 从节点获取最新的状态信息
 func (c *Client) updateState() error {
-	ctx, cancel := context.WithTimeout(context.Background(), c.timeout)
+	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
 	defer cancel()
 
 	// 获取最新区块高度
@@ -142,14 +140,13 @@ func (c *Client) updateState() error {
 
 // Close 关闭并退出客户端
 func (c *Client) Close() error {
-	if c.stopped.Load() {
-		return nil
+	if c.cancel != nil {
+		c.cancel()
 	}
-
-	c.stopped.Store(true)
-	c.cancel() // 等待所有协程退出
 	c.wg.Wait()
 
+	// 关闭以太坊客户端连接
+	// 注意：该close方法存在并发风险
 	c.client.Close()
 
 	c.logger.Info("BSC client closed")
@@ -168,7 +165,7 @@ func (c *Client) GasPrice() uint64 {
 
 // GetBalance 获取地址余额
 func (c *Client) GetBalance(address string) (*big.Int, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), c.timeout)
+	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
 	defer cancel()
 
 	return c.client.BalanceAt(ctx, common.HexToAddress(address), nil)
@@ -176,14 +173,17 @@ func (c *Client) GetBalance(address string) (*big.Int, error) {
 
 // GetNonce 获取地址的nonce
 func (c *Client) GetNonce(address string) (uint64, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), c.timeout)
+	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
 	defer cancel()
 
 	return c.client.PendingNonceAt(ctx, common.HexToAddress(address))
 }
 
 // WaitTransactionReceipt 等待交易上链并返回回执
-func (c *Client) WaitTransactionReceipt(ctx context.Context, txHash common.Hash) (*types.Receipt, error) {
+func (c *Client) WaitTransactionReceipt(txHash common.Hash, timeout time.Duration) (*types.Receipt, error) {
+	ctx, cancel := context.WithTimeout(c.ctx, timeout)
+	defer cancel()
+
 	for {
 		receipt, err := c.client.TransactionReceipt(ctx, txHash)
 		if err == nil {
@@ -200,9 +200,9 @@ func (c *Client) WaitTransactionReceipt(ctx context.Context, txHash common.Hash)
 }
 
 // CheckTransaction 检查并更新交易状态
-func (c *Client) CheckTransaction(ctx context.Context, trackedTx *chain.TrackedTx) error {
+func (c *Client) CheckTransaction(trackedTx *chain.TrackedTx, timeout time.Duration) error {
 	txHash := common.HexToHash(trackedTx.Hash)
-	receipt, err := c.WaitTransactionReceipt(ctx, txHash)
+	receipt, err := c.WaitTransactionReceipt(txHash, timeout)
 	if err != nil {
 		return err
 	}

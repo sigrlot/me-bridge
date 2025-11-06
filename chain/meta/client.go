@@ -3,7 +3,6 @@ package meta
 import (
 	"context"
 	"fmt"
-	"log"
 	"math/big"
 	"sync"
 	"sync/atomic"
@@ -21,6 +20,7 @@ import (
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 	"github.com/st-chain/me-bridge/chain"
+	"github.com/st-chain/me-bridge/log"
 	gravitypes "github.com/st-chain/me-hub/x/gravity/types"
 )
 
@@ -34,6 +34,7 @@ type Client struct {
 	grpcURI   string
 	timeout   time.Duration
 	rpcClient *rpcclient.HTTP
+	logger    *log.Logger
 
 	conn    *grpc.ClientConn
 	gravity gravitypes.QueryClient
@@ -50,9 +51,8 @@ type Client struct {
 	stopped atomic.Bool
 }
 
+// NewClient 创建 Meta 链客户端
 func NewClient(chainID string, grpcURI, rpcURI string, timeout time.Duration) (*Client, error) {
-	ctx, cancel := context.WithCancel(context.Background())
-
 	if timeout == 0 {
 		timeout = 30 * time.Second
 	}
@@ -60,17 +60,17 @@ func NewClient(chainID string, grpcURI, rpcURI string, timeout time.Duration) (*
 	// 创建RPC客户端
 	rpcClient, err := rpcclient.New(rpcURI, "/websocket")
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to create RPC client: %w", err)
 	}
 	err = rpcClient.Start()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to start RPC client: %w", err)
 	}
 
 	// 创建gRPC客户端
 	conn, err := newConn(rpcURI, timeout)
 	if err != nil {
-		log.Fatalf("Failed to connect to node: %v", err)
+		return nil, fmt.Errorf("failed to create gRPC connection: %w", err)
 	}
 
 	client := &Client{
@@ -79,6 +79,7 @@ func NewClient(chainID string, grpcURI, rpcURI string, timeout time.Duration) (*
 		grpcURI:   grpcURI,
 		timeout:   timeout,
 		rpcClient: rpcClient,
+		logger:    log.WithComponent("meta-client"),
 
 		conn:    conn,
 		gravity: gravitypes.NewQueryClient(conn),
@@ -86,14 +87,12 @@ func NewClient(chainID string, grpcURI, rpcURI string, timeout time.Duration) (*
 		auth:    authtypes.NewQueryClient(conn),
 		tx:      tx.NewServiceClient(conn),
 		bank:    banktypes.NewQueryClient(conn),
-
-		ctx:    ctx,
-		cancel: cancel,
 	}
 
 	return client, nil
 }
 
+// newConn 创建 gRPC 连接
 func newConn(target string, timeout time.Duration) (*grpc.ClientConn, error) {
 	conn, err := grpc.NewClient(target,
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
@@ -122,15 +121,20 @@ func newConn(target string, timeout time.Duration) (*grpc.ClientConn, error) {
 	return conn, nil
 }
 
-func (c *Client) Name() string {
-	return "meta"
-}
-
 // Init 初始化客户端
 func (c *Client) Init() error {
-	c.updateState()   // 初始化状态
-	go c.updateLoop() // 启动监控循环
+	c.ctx, c.cancel = context.WithCancel(context.Background())
+
+	// 启动监控循环
+	c.updateState()
+	go c.updateLoop()
+
 	return nil
+}
+
+// Name 返回客户端名称
+func (c *Client) Name() string {
+	return "meta"
 }
 
 // updateLoop 启动更新循环
@@ -149,7 +153,10 @@ func (c *Client) updateLoop() {
 				return
 			case <-ticker.C:
 				if err := c.updateState(); err != nil {
-					// Log error but don't crash
+					c.logger.Warn("failed to update client state", map[string]any{
+						"client": c.Name(),
+						"error":  err,
+					})
 				}
 			}
 		}
@@ -158,7 +165,10 @@ func (c *Client) updateLoop() {
 
 // updateState 从节点获取最新的状态信息
 func (c *Client) updateState() error {
-	h, err := c.tm.GetLatestBlock(c.ctx, &tmservice.GetLatestBlockRequest{})
+	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
+	defer cancel()
+
+	h, err := c.tm.GetLatestBlock(ctx, &tmservice.GetLatestBlockRequest{})
 	if err != nil {
 		return err
 	}
@@ -186,7 +196,7 @@ func (c *Client) LatestHeight() uint64 {
 }
 
 func (c *Client) GetBalance(address string) (*big.Int, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), c.timeout)
+	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
 	defer cancel()
 
 	req := &banktypes.QueryBalanceRequest{
@@ -202,10 +212,13 @@ func (c *Client) GetBalance(address string) (*big.Int, error) {
 }
 
 func (c *Client) GetAccountInfo(address string) (authtypes.AccountI, error) {
+	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
+	defer cancel()
+
 	req := &authtypes.QueryAccountInfoRequest{
 		Address: address,
 	}
-	resp, err := c.auth.AccountInfo(c.ctx, req)
+	resp, err := c.auth.AccountInfo(ctx, req)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get account info: %w", err)
 	}
@@ -214,7 +227,10 @@ func (c *Client) GetAccountInfo(address string) (authtypes.AccountI, error) {
 }
 
 // WaitTransactionResponse 等待交易上链并返回回执
-func (c *Client) WaitTransactionResponse(ctx context.Context, txHash string) (*types.TxResponse, error) {
+func (c *Client) WaitTransactionResponse(txHash string, timeout time.Duration) (*types.TxResponse, error) {
+	ctx, cancel := context.WithTimeout(c.ctx, timeout)
+	defer cancel()
+
 	for {
 		resp, err := c.tx.GetTx(ctx, &tx.GetTxRequest{
 			Hash: txHash,
@@ -232,8 +248,8 @@ func (c *Client) WaitTransactionResponse(ctx context.Context, txHash string) (*t
 	}
 }
 
-func (c *Client) CheckTransaction(ctx context.Context, trackedTx *chain.TrackedTx) error {
-	resp, err := c.WaitTransactionResponse(ctx, trackedTx.Hash)
+func (c *Client) CheckTransaction(trackedTx *chain.TrackedTx, timeout time.Duration) error {
+	resp, err := c.WaitTransactionResponse(trackedTx.Hash, timeout)
 	if err != nil {
 		return err
 	}

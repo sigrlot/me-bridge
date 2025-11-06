@@ -5,9 +5,9 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math/big"
-	"sync"
 
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/fbsobreira/gotron-sdk/pkg/proto/api"
 
 	"github.com/st-chain/me-bridge/chain"
 	"github.com/st-chain/me-bridge/log"
@@ -35,7 +35,6 @@ type TransactionExecutor struct {
 
 	ctx    context.Context
 	cancel context.CancelFunc
-	wg     sync.WaitGroup
 }
 
 // NewTransactionExecutor 创建新的 Tron 交易执行器
@@ -97,9 +96,7 @@ func (e *TransactionExecutor) Close() error {
 		e.txTracker.Stop()
 	}
 
-	e.wg.Wait()
-
-	e.logger.Info("Tron TransactionExecutor stopped")
+	e.logger.Info("Tron TransactionExecutor closed")
 	return nil
 }
 
@@ -109,7 +106,10 @@ func (e *TransactionExecutor) Status() relayer.ExecutorStatus {
 }
 
 // Execute 执行单个消息
-func (e *TransactionExecutor) Execute(ctx context.Context, msg relayer.Message) error {
+func (e *TransactionExecutor) Execute(msg relayer.Message) error {
+	ctx, cancel := context.WithTimeout(e.ctx, e.client.timeout)
+	defer cancel()
+
 	switch m := msg.(type) {
 	case relayer.RelaySetUpdateMsg:
 		return e.executeRelaySetUpdateMsg(ctx, m)
@@ -120,8 +120,8 @@ func (e *TransactionExecutor) Execute(ctx context.Context, msg relayer.Message) 
 	}
 }
 
-// triggerContract 发送交易调用合约
-func (e *TransactionExecutor) triggerContract(ctx context.Context, methodName string, data []byte) (string, error) {
+// buildTx 构建未签名的交易
+func (e *TransactionExecutor) buildTx(ctx context.Context, methodName string, data []byte) (*api.TransactionExtention, error) {
 	// 设置 fee limit
 	feeLimit := feeLimits["submitBatch"]
 	if limit, ok := feeLimits[methodName]; ok {
@@ -140,7 +140,7 @@ func (e *TransactionExecutor) triggerContract(ctx context.Context, methodName st
 		0,  // callValue
 	)
 	if err != nil {
-		return "", fmt.Errorf("failed to trigger contract: %w", err)
+		return nil, fmt.Errorf("failed to trigger contract: %w", err)
 	}
 
 	if txExt.Result == nil || !txExt.Result.Result {
@@ -148,9 +148,14 @@ func (e *TransactionExecutor) triggerContract(ctx context.Context, methodName st
 		if txExt.Result != nil {
 			msg = string(txExt.Result.GetMessage())
 		}
-		return "", fmt.Errorf("trigger contract failed: %s", msg)
+		return nil, fmt.Errorf("trigger contract failed: %s", msg)
 	}
 
+	return txExt, nil
+}
+
+// sendTx 签名并发送交易
+func (e *TransactionExecutor) sendTx(ctx context.Context, txExt *api.TransactionExtention) (string, error) {
 	// 签名交易
 	signedTx, err := e.signer.SignTronTx(ctx, txExt.Transaction)
 	if err != nil {
@@ -172,11 +177,6 @@ func (e *TransactionExecutor) triggerContract(ctx context.Context, methodName st
 
 	// 跟踪交易
 	e.txTracker.Track(txID, e.signer.TronAddress().String(), 0)
-
-	e.logger.Info("Transaction sent", map[string]any{
-		"txID":   txID,
-		"method": methodName,
-	})
 
 	return txID, nil
 }
@@ -225,10 +225,16 @@ func (e *TransactionExecutor) executeRelaySetUpdateMsg(ctx context.Context, msg 
 		"data": fmt.Sprintf("%x", data),
 	})
 
-	// 调用合约
-	_, err = e.triggerContract(ctx, "updateRelayerSet", append(method.ID, data...))
+	// 构建交易
+	txExt, err := e.buildTx(ctx, "updateRelayerSet", append(method.ID, data...))
 	if err != nil {
-		return fmt.Errorf("failed to call contract: %w", err)
+		return fmt.Errorf("failed to build transaction: %w", err)
+	}
+
+	// 发送交易
+	_, err = e.sendTx(ctx, txExt)
+	if err != nil {
+		return fmt.Errorf("failed to send transaction: %w", err)
 	}
 
 	return nil
@@ -283,10 +289,16 @@ func (e *TransactionExecutor) executeOutgoingBatchMsg(ctx context.Context, msg r
 		"data": fmt.Sprintf("%x", data),
 	})
 
-	// 调用合约
-	_, err = e.triggerContract(ctx, "submitBatch", append(method.ID, data...))
+	// 构建交易
+	txExt, err := e.buildTx(ctx, "submitBatch", append(method.ID, data...))
 	if err != nil {
-		return fmt.Errorf("failed to call contract: %w", err)
+		return fmt.Errorf("failed to build transaction: %w", err)
+	}
+
+	// 发送交易
+	_, err = e.sendTx(ctx, txExt)
+	if err != nil {
+		return fmt.Errorf("failed to send transaction: %w", err)
 	}
 
 	return nil

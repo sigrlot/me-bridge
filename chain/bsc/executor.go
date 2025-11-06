@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"math/big"
-	"sync"
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
@@ -37,7 +36,6 @@ type TransactionExecutor struct {
 
 	ctx    context.Context
 	cancel context.CancelFunc
-	wg     sync.WaitGroup
 }
 
 // NewTransactionExecutor 创建新的 BSC 交易执行器
@@ -49,6 +47,8 @@ func NewTransactionExecutor(
 	feeCalc relayer.FeeCalculator,
 	txTracker *chain.TxTracker,
 ) *TransactionExecutor {
+	ctx, cancel := context.WithCancel(context.Background())
+
 	return &TransactionExecutor{
 		client:     client,
 		contract:   NewContract(contract, DefaultContractABI),
@@ -57,6 +57,9 @@ func NewTransactionExecutor(
 		feeCalc:    feeCalc,
 		txTracker:  txTracker,
 		logger:     log.WithComponent("bsc-executor"),
+
+		ctx:    ctx,
+		cancel: cancel,
 	}
 }
 
@@ -107,9 +110,7 @@ func (e *TransactionExecutor) Close() error {
 		e.txTracker.Stop()
 	}
 
-	e.wg.Wait()
-
-	e.logger.Info("BSC TransactionExecutor stopped")
+	e.logger.Info("BSC TransactionExecutor closed")
 	return nil
 }
 
@@ -119,7 +120,10 @@ func (e *TransactionExecutor) Status() relayer.ExecutorStatus {
 }
 
 // Execute 执行单个消息
-func (e *TransactionExecutor) Execute(ctx context.Context, msg relayer.Message) error {
+func (e *TransactionExecutor) Execute(msg relayer.Message) error {
+	ctx, cancel := context.WithTimeout(e.ctx, e.client.timeout)
+	defer cancel()
+
 	switch m := msg.(type) {
 	case relayer.RelaySetUpdateMsg:
 		return e.executeRelaySetUpdateMsg(ctx, m)

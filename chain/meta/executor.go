@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math/big"
-	"sync"
 	"sync/atomic"
 
 	cosmostypes "github.com/cosmos/cosmos-sdk/types"
@@ -48,11 +47,6 @@ type TransactionExecutor struct {
 
 	ctx    context.Context
 	cancel context.CancelFunc
-	wg     sync.WaitGroup
-
-	// 执行统计
-	executedCount atomic.Uint64
-	failedCount   atomic.Uint64
 }
 
 // NewTransactionExecutor 创建新的 ME 交易执行器
@@ -133,12 +127,7 @@ func (e *TransactionExecutor) Close() error {
 		e.txTracker.Stop()
 	}
 
-	e.wg.Wait()
-
-	e.logger.Info("BSC TransactionExecutor stopped", map[string]any{
-		"executedCount": e.executedCount.Load(),
-		"failedCount":   e.failedCount.Load(),
-	})
+	e.logger.Info("BSC TransactionExecutor closed")
 	return nil
 }
 
@@ -164,7 +153,10 @@ func (e *TransactionExecutor) ObservedState(network string) (height *big.Int, ev
 }
 
 // Execute 执行单个消息
-func (e *TransactionExecutor) Execute(ctx context.Context, msg relayer.Message) error {
+func (e *TransactionExecutor) Execute(msg relayer.Message) error {
+	ctx, cancel := context.WithTimeout(e.ctx, e.client.timeout)
+	defer cancel()
+
 	switch m := msg.(type) {
 	case relayer.RelaySetConfirmMsg:
 		return e.executeRelaySetConfirmMsg(ctx, m)
@@ -250,7 +242,6 @@ func (e *TransactionExecutor) sendTx(ctx context.Context, txBytes []byte) (txHas
 		Mode:    txtypes.BroadcastMode_BROADCAST_MODE_SYNC,
 	})
 	if err != nil {
-		e.failedCount.Add(1)
 		e.logger.Error("Failed to submit batch transaction", map[string]any{
 			"error": err,
 			"nonce": e.sequence.Load(),
@@ -260,7 +251,6 @@ func (e *TransactionExecutor) sendTx(ctx context.Context, txBytes []byte) (txHas
 
 	// 成功发送交易
 	e.sequence.Add(1)
-	e.executedCount.Add(1)
 
 	// 跟踪交易
 	e.txTracker.Track(resp.TxResponse.TxHash, e.signer.CosmosAddress().String(), e.sequence.Load())
@@ -303,7 +293,6 @@ func (e *TransactionExecutor) executeRelaySetConfirmMsg(ctx context.Context, msg
 
 	txBytes, err := e.buildTx(ctx, gravityMsg)
 	if err != nil {
-		e.failedCount.Add(1)
 		e.logger.Error("Failed to build ConfirmRelaySetMsg transaction", map[string]any{
 			"error": err,
 			"nonce": e.sequence.Load(),
@@ -345,7 +334,6 @@ func (e *TransactionExecutor) executeAddBridgeTokenMsg(ctx context.Context, msg 
 
 	txBytes, err := e.buildTx(ctx, gravityMsg)
 	if err != nil {
-		e.failedCount.Add(1)
 		e.logger.Error("Failed to build AddTokenMsg transaction", map[string]any{
 			"error": err,
 			"nonce": e.sequence.Load(),
@@ -394,7 +382,6 @@ func (e *TransactionExecutor) executeSendToMeMsg(ctx context.Context, msg relaye
 
 	txBytes, err := e.buildTx(ctx, gravityMsg)
 	if err != nil {
-		e.failedCount.Add(1)
 		e.logger.Error("Failed to build SendInMsg transaction", map[string]any{
 			"error": err,
 			"nonce": e.sequence.Load(),
@@ -430,7 +417,6 @@ func (e *TransactionExecutor) executeCreateBatchMsg(ctx context.Context, msg rel
 
 	txBytes, err := e.buildTx(ctx, gravityMsg)
 	if err != nil {
-		e.failedCount.Add(1)
 		e.logger.Error("Failed to build RequestBatch transaction", map[string]any{
 			"sender":  e.signer.CosmosAddress().String(),
 			"network": msg.Network,
@@ -445,7 +431,6 @@ func (e *TransactionExecutor) executeCreateBatchMsg(ctx context.Context, msg rel
 		Mode:    txtypes.BroadcastMode_BROADCAST_MODE_SYNC,
 	})
 	if err != nil {
-		e.failedCount.Add(1)
 		e.logger.Error("Failed to submit create batch transaction", map[string]any{
 			"error": err,
 			"nonce": e.sequence.Load(),
@@ -455,7 +440,6 @@ func (e *TransactionExecutor) executeCreateBatchMsg(ctx context.Context, msg rel
 
 	// 成功发送交易
 	e.sequence.Add(1)
-	e.executedCount.Add(1)
 
 	// 跟踪交易
 	e.txTracker.Track(txResp.TxResponse.TxHash, e.signer.CosmosAddress().String(), e.sequence.Load())
@@ -505,7 +489,6 @@ func (e *TransactionExecutor) executeOutgoingBatchConfirmMsg(ctx context.Context
 
 	txBytes, err := e.buildTx(ctx, gravityMsg)
 	if err != nil {
-		e.failedCount.Add(1)
 		e.logger.Error("Failed to build CreateBatchMsg transaction", map[string]any{
 			"error": err,
 			"nonce": e.sequence.Load(),
@@ -518,7 +501,6 @@ func (e *TransactionExecutor) executeOutgoingBatchConfirmMsg(ctx context.Context
 		Mode:    txtypes.BroadcastMode_BROADCAST_MODE_SYNC,
 	})
 	if err != nil {
-		e.failedCount.Add(1)
 		e.logger.Error("Failed to submit create batch transaction", map[string]any{
 			"error": err,
 			"nonce": e.sequence.Load(),
@@ -526,9 +508,8 @@ func (e *TransactionExecutor) executeOutgoingBatchConfirmMsg(ctx context.Context
 		return fmt.Errorf("failed to submit create batch transaction: %w", err)
 	}
 
-	// 成功发送交易
+	//
 	e.sequence.Add(1)
-	e.executedCount.Add(1)
 
 	// 跟踪交易
 	e.txTracker.Track(txResp.TxResponse.TxHash, e.signer.CosmosAddress().String(), e.sequence.Load())

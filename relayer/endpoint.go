@@ -1,7 +1,6 @@
 package relayer
 
 import (
-	"context"
 	"math/big"
 	"sync/atomic"
 
@@ -43,7 +42,7 @@ type Listener interface {
 	Init(errCh chan error) error
 
 	// Subscribe 从指定高度开始监听，并将消息输出到消息通道
-	Subscribe(ctx context.Context, fromHeight uint64, msgChan chan<- Message) error
+	Subscribe(fromHeight uint64, msgChan chan<- Message) error
 
 	// Status 返回监听器状态
 	Status() ListenerStatus
@@ -68,7 +67,7 @@ type Executor interface {
 	Init(errCh chan error) error
 
 	// Execute 执行单个跨链消息
-	Execute(ctx context.Context, msg Message) error
+	Execute(msg Message) error
 
 	// Status 返回执行器健康状态
 	Status() ExecutorStatus

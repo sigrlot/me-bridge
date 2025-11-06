@@ -63,10 +63,14 @@ func NewEventListener(client *Client, contractAddress string, confirmBlocks uint
 
 // Init 初始化监听器
 func (l *EventListener) Init(errCh chan error) error {
+	l.ctx, l.cancel = context.WithCancel(context.Background())
 	l.errCh = errCh
 
 	// 初始化 relay 缓存
-	l.updateRelayerCache(context.Background())
+	err := l.updateRelayerCache()
+	if err != nil {
+		return fmt.Errorf("failed to update relayer cache: %w", err)
+	}
 
 	return nil
 }
@@ -131,7 +135,7 @@ func (l *EventListener) parseLoop(ctx context.Context, msgChan chan<- relayer.Me
 
 			// 解析所有待处理区块
 			for parseHeight <= latestHeight-l.confirmBlocks {
-				// 过程中响应退出信号
+				// 避免循环阻塞
 				select {
 				case <-ctx.Done():
 					return
@@ -279,7 +283,7 @@ func (l *EventListener) parseRelayerSetUpdateEvent(ctx context.Context, event ab
 	}
 
 	// 更新 relay 缓存
-	if err := l.updateRelayerCache(ctx); err != nil {
+	if err := l.updateRelayerCache(); err != nil {
 		return msg, fmt.Errorf("failed to update relayer cache: %w", err)
 	}
 
@@ -607,15 +611,18 @@ func (l *EventListener) parseOutgoingBatchConfirmEvent(ctx context.Context, even
 	return msg, nil
 }
 
-func (l *EventListener) updateRelayerCache(ctx context.Context) error {
-	Network := l.client.Name()
+// updateRelayerCache 更新当前验证人缓存
+func (l *EventListener) updateRelayerCache() error {
+	ctx, cancel := context.WithTimeout(l.ctx, l.client.timeout)
+	defer cancel()
 
+	network := l.client.Name()
 	resp, err := l.client.gravity.CurrentRelayerSet(ctx, &gravitypes.QueryCurrentRelayerSetRequest{
-		ChainName: Network,
+		ChainName: network,
 	})
 	if err != nil {
 		l.logger.Error("failed to get relayer set request", map[string]any{
-			"network": Network,
+			"network": network,
 			"error":   err,
 		})
 		return err
@@ -635,7 +642,7 @@ func (l *EventListener) updateRelayerCache(ctx context.Context) error {
 	l.currentRelayer.Nonce.Store(resp.RelayerSet.Nonce)
 
 	l.logger.Info("cache relayer nonce and quorum", map[string]any{
-		"network": Network,
+		"network": network,
 		"nonce":   resp.RelayerSet.Nonce,
 		"quorum":  quorum,
 	})
