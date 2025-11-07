@@ -15,47 +15,47 @@ func TestServerConfig_Verify(t *testing.T) {
 		{
 			name: "valid config",
 			config: ServerConfig{
-				Relay: RelayConfig{
+				Relay: &RelayConfig{
 					Name:      "test-bridge",
 					GravityId: "test-gravity-id",
-					Source: EndpointConfig{
+					Source: &EndpointConfig{
 						Type:         "source",
 						Network:      "ethereum",
 						ChainID:      "1",
 						ContractAddr: "0x1234567890123456789012345678901234567890",
-						Parse: ParseConfig{
+						Parse: &ParseConfig{
 							FromHeight: 0,
 							ParseMode:  "execute",
 						},
-						Signer: SignerConfig{
+						Signer: &SignerConfig{
 							Type: "local",
 						},
-						FeeCalculator: FeeCalculatorConfig{
+						FeeCalculator: &FeeCalculatorConfig{
 							FixedFee: "1000000",
 						},
-						Clients: []ClientConfig{
+						Clients: []*ClientConfig{
 							{
 								Name:   "test-client",
 								RPCURL: "http://localhost:8545",
 							},
 						},
 					},
-					Target: EndpointConfig{
+					Target: &EndpointConfig{
 						Type:         "target",
 						Network:      "bsc",
 						ChainID:      "56",
 						ContractAddr: "0x0987654321098765432109876543210987654321",
-						Parse: ParseConfig{
+						Parse: &ParseConfig{
 							FromHeight: 0,
 							ParseMode:  "execute",
 						},
-						Signer: SignerConfig{
+						Signer: &SignerConfig{
 							Type: "local",
 						},
-						FeeCalculator: FeeCalculatorConfig{
+						FeeCalculator: &FeeCalculatorConfig{
 							FixedFee: "500000",
 						},
-						Clients: []ClientConfig{
+						Clients: []*ClientConfig{
 							{
 								Name:   "test-client",
 								RPCURL: "http://localhost:8546",
@@ -63,21 +63,21 @@ func TestServerConfig_Verify(t *testing.T) {
 						},
 					},
 				},
-				Oracle: PriceOracleConfig{
-					Exchanges: []ExchangeConfig{
+				Oracle: &PriceOracleConfig{
+					Exchanges: []*ExchangeConfig{
 						{
 							Name:   "binance",
 							Weight: 1.0,
 						},
 					},
 				},
-				Postgres: PostgresConfig{
+				Postgres: &PostgresConfig{
 					Host:     "localhost",
 					Port:     "5432",
 					User:     "test",
 					Database: "test_db",
 				},
-				Logger: LogConfig{
+				Logger: &LogConfig{
 					Level:  "info",
 					Format: "json",
 					Output: "stdout",
@@ -88,24 +88,24 @@ func TestServerConfig_Verify(t *testing.T) {
 		{
 			name: "invalid relay config",
 			config: ServerConfig{
-				Relay: RelayConfig{
+				Relay: &RelayConfig{
 					Name: "",
 				},
-				Oracle: PriceOracleConfig{
-					Exchanges: []ExchangeConfig{
+				Oracle: &PriceOracleConfig{
+					Exchanges: []*ExchangeConfig{
 						{
 							Name:   "binance",
 							Weight: 1.0,
 						},
 					},
 				},
-				Postgres: PostgresConfig{
+				Postgres: &PostgresConfig{
 					Host:     "localhost",
 					Port:     "5432",
 					User:     "test",
 					Database: "test_db",
 				},
-				Logger: LogConfig{
+				Logger: &LogConfig{
 					Level:  "info",
 					Format: "json",
 					Output: "stdout",
@@ -130,12 +130,12 @@ func TestServerConfig_Verify(t *testing.T) {
 func TestAPIConfig_Verify(t *testing.T) {
 	tests := []struct {
 		name    string
-		config  APIConfig
+		config  *APIConfig
 		wantErr bool
 	}{
 		{
 			name: "valid port",
-			config: APIConfig{
+			config: &APIConfig{
 				IP:      "127.0.0.1",
 				Port:    8080,
 				Timeout: 30,
@@ -144,7 +144,7 @@ func TestAPIConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "port is zero",
-			config: APIConfig{
+			config: &APIConfig{
 				IP:   "127.0.0.1",
 				Port: 0,
 			},
@@ -152,7 +152,7 @@ func TestAPIConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "port exceeds limit",
-			config: APIConfig{
+			config: &APIConfig{
 				IP:   "127.0.0.1",
 				Port: 70000,
 			},
@@ -160,7 +160,7 @@ func TestAPIConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "valid max port",
-			config: APIConfig{
+			config: &APIConfig{
 				IP:   "127.0.0.1",
 				Port: 65535,
 			},
@@ -180,22 +180,22 @@ func TestAPIConfig_Verify(t *testing.T) {
 
 // TestRelayConfig_Verify 测试中继器配置验证
 func TestRelayConfig_Verify(t *testing.T) {
-	validEndpoint := EndpointConfig{
+	validEndpoint := &EndpointConfig{
 		Type:         "source",
 		Network:      "ethereum",
 		ChainID:      "1",
 		ContractAddr: "0x1234567890123456789012345678901234567890",
-		Parse: ParseConfig{
+		Parse: &ParseConfig{
 			FromHeight: 0,
 			ParseMode:  "execute",
 		},
-		Signer: SignerConfig{
+		Signer: &SignerConfig{
 			Type: "local",
 		},
-		FeeCalculator: FeeCalculatorConfig{
+		FeeCalculator: &FeeCalculatorConfig{
 			FixedFee: "1000000",
 		},
-		Clients: []ClientConfig{
+		Clients: []*ClientConfig{
 			{
 				Name:   "test-client",
 				RPCURL: "http://localhost:8545",
@@ -205,12 +205,12 @@ func TestRelayConfig_Verify(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		config  RelayConfig
+		config  *RelayConfig
 		wantErr bool
 	}{
 		{
 			name: "valid config",
-			config: RelayConfig{
+			config: &RelayConfig{
 				Name:      "test-bridge",
 				GravityId: "test-gravity-id",
 				Source:    validEndpoint,
@@ -220,7 +220,7 @@ func TestRelayConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "empty name",
-			config: RelayConfig{
+			config: &RelayConfig{
 				Name:      "",
 				GravityId: "test-gravity-id",
 				Source:    validEndpoint,
@@ -230,7 +230,7 @@ func TestRelayConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "empty gravity_id",
-			config: RelayConfig{
+			config: &RelayConfig{
 				Name:      "test-bridge",
 				GravityId: "",
 				Source:    validEndpoint,
@@ -244,7 +244,7 @@ func TestRelayConfig_Verify(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			err := tt.config.Verify()
 			if (err != nil) != tt.wantErr {
-				t.Errorf("RelayConfig.Verify() error = %v, wantErr %v", err, tt.wantErr)
+				t.Errorf("&RelayConfig.Verify() error = %v, wantErr %v", err, tt.wantErr)
 			}
 		})
 	}
@@ -254,27 +254,27 @@ func TestRelayConfig_Verify(t *testing.T) {
 func TestEndpointConfig_Verify(t *testing.T) {
 	tests := []struct {
 		name    string
-		config  EndpointConfig
+		config  *EndpointConfig
 		wantErr bool
 	}{
 		{
 			name: "valid config",
-			config: EndpointConfig{
+			config: &EndpointConfig{
 				Type:         "source",
 				Network:      "ethereum",
 				ChainID:      "1",
 				ContractAddr: "0x1234567890123456789012345678901234567890",
-				Parse: ParseConfig{
+				Parse: &ParseConfig{
 					FromHeight: 0,
 					ParseMode:  "execute",
 				},
-				Signer: SignerConfig{
+				Signer: &SignerConfig{
 					Type: "local",
 				},
-				FeeCalculator: FeeCalculatorConfig{
+				FeeCalculator: &FeeCalculatorConfig{
 					FixedFee: "1000000",
 				},
-				Clients: []ClientConfig{
+				Clients: []*ClientConfig{
 					{
 						Name:   "test-client",
 						RPCURL: "http://localhost:8545",
@@ -285,22 +285,22 @@ func TestEndpointConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "empty type",
-			config: EndpointConfig{
+			config: &EndpointConfig{
 				Type:         "",
 				Network:      "ethereum",
 				ChainID:      "1",
 				ContractAddr: "0x1234567890123456789012345678901234567890",
-				Parse: ParseConfig{
+				Parse: &ParseConfig{
 					FromHeight: 0,
 					ParseMode:  "execute",
 				},
-				Signer: SignerConfig{
+				Signer: &SignerConfig{
 					Type: "local",
 				},
-				FeeCalculator: FeeCalculatorConfig{
+				FeeCalculator: &FeeCalculatorConfig{
 					FixedFee: "1000000",
 				},
-				Clients: []ClientConfig{
+				Clients: []*ClientConfig{
 					{
 						Name:   "test-client",
 						RPCURL: "http://localhost:8545",
@@ -311,22 +311,22 @@ func TestEndpointConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "empty network",
-			config: EndpointConfig{
+			config: &EndpointConfig{
 				Type:         "source",
 				Network:      "",
 				ChainID:      "1",
 				ContractAddr: "0x1234567890123456789012345678901234567890",
-				Parse: ParseConfig{
+				Parse: &ParseConfig{
 					FromHeight: 0,
 					ParseMode:  "execute",
 				},
-				Signer: SignerConfig{
+				Signer: &SignerConfig{
 					Type: "local",
 				},
-				FeeCalculator: FeeCalculatorConfig{
+				FeeCalculator: &FeeCalculatorConfig{
 					FixedFee: "1000000",
 				},
-				Clients: []ClientConfig{
+				Clients: []*ClientConfig{
 					{
 						Name:   "test-client",
 						RPCURL: "http://localhost:8545",
@@ -337,22 +337,22 @@ func TestEndpointConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "empty chain_id",
-			config: EndpointConfig{
+			config: &EndpointConfig{
 				Type:         "source",
 				Network:      "ethereum",
 				ChainID:      "",
 				ContractAddr: "0x1234567890123456789012345678901234567890",
-				Parse: ParseConfig{
+				Parse: &ParseConfig{
 					FromHeight: 0,
 					ParseMode:  "execute",
 				},
-				Signer: SignerConfig{
+				Signer: &SignerConfig{
 					Type: "local",
 				},
-				FeeCalculator: FeeCalculatorConfig{
+				FeeCalculator: &FeeCalculatorConfig{
 					FixedFee: "1000000",
 				},
-				Clients: []ClientConfig{
+				Clients: []*ClientConfig{
 					{
 						Name:   "test-client",
 						RPCURL: "http://localhost:8545",
@@ -363,22 +363,22 @@ func TestEndpointConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "empty contract address",
-			config: EndpointConfig{
+			config: &EndpointConfig{
 				Type:         "source",
 				Network:      "ethereum",
 				ChainID:      "1",
 				ContractAddr: "",
-				Parse: ParseConfig{
+				Parse: &ParseConfig{
 					FromHeight: 0,
 					ParseMode:  "execute",
 				},
-				Signer: SignerConfig{
+				Signer: &SignerConfig{
 					Type: "local",
 				},
-				FeeCalculator: FeeCalculatorConfig{
+				FeeCalculator: &FeeCalculatorConfig{
 					FixedFee: "1000000",
 				},
-				Clients: []ClientConfig{
+				Clients: []*ClientConfig{
 					{
 						Name:   "test-client",
 						RPCURL: "http://localhost:8545",
@@ -389,22 +389,22 @@ func TestEndpointConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "empty clients",
-			config: EndpointConfig{
+			config: &EndpointConfig{
 				Type:         "source",
 				Network:      "ethereum",
 				ChainID:      "1",
 				ContractAddr: "0x1234567890123456789012345678901234567890",
-				Parse: ParseConfig{
+				Parse: &ParseConfig{
 					FromHeight: 0,
 					ParseMode:  "execute",
 				},
-				Signer: SignerConfig{
+				Signer: &SignerConfig{
 					Type: "local",
 				},
-				FeeCalculator: FeeCalculatorConfig{
+				FeeCalculator: &FeeCalculatorConfig{
 					FixedFee: "1000000",
 				},
-				Clients: []ClientConfig{},
+				Clients: []*ClientConfig{},
 			},
 			wantErr: true,
 		},
@@ -414,7 +414,7 @@ func TestEndpointConfig_Verify(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			err := tt.config.Verify()
 			if (err != nil) != tt.wantErr {
-				t.Errorf("EndpointConfig.Verify() error = %v, wantErr %v", err, tt.wantErr)
+				t.Errorf("&EndpointConfig.Verify() error = %v, wantErr %v", err, tt.wantErr)
 			}
 		})
 	}
@@ -424,12 +424,12 @@ func TestEndpointConfig_Verify(t *testing.T) {
 func TestParseConfig_Verify(t *testing.T) {
 	tests := []struct {
 		name    string
-		config  ParseConfig
+		config  *ParseConfig
 		wantErr bool
 	}{
 		{
 			name: "valid config with execute mode",
-			config: ParseConfig{
+			config: &ParseConfig{
 				FromHeight:    100,
 				ToHeight:      200,
 				ConfirmBlocks: 12,
@@ -439,7 +439,7 @@ func TestParseConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "valid config with store_only mode",
-			config: ParseConfig{
+			config: &ParseConfig{
 				FromHeight:    0,
 				ToHeight:      0,
 				ConfirmBlocks: 0,
@@ -449,7 +449,7 @@ func TestParseConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "to_height less than from_height",
-			config: ParseConfig{
+			config: &ParseConfig{
 				FromHeight:    200,
 				ToHeight:      100,
 				ConfirmBlocks: 12,
@@ -459,7 +459,7 @@ func TestParseConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "invalid parse mode",
-			config: ParseConfig{
+			config: &ParseConfig{
 				FromHeight:    0,
 				ToHeight:      0,
 				ConfirmBlocks: 0,
@@ -473,7 +473,7 @@ func TestParseConfig_Verify(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			err := tt.config.Verify()
 			if (err != nil) != tt.wantErr {
-				t.Errorf("ParseConfig.Verify() error = %v, wantErr %v", err, tt.wantErr)
+				t.Errorf("&ParseConfig.Verify() error = %v, wantErr %v", err, tt.wantErr)
 			}
 		})
 	}
@@ -483,12 +483,12 @@ func TestParseConfig_Verify(t *testing.T) {
 func TestClientConfig_Verify(t *testing.T) {
 	tests := []struct {
 		name    string
-		config  ClientConfig
+		config  *ClientConfig
 		wantErr bool
 	}{
 		{
 			name: "valid with rpc_url",
-			config: ClientConfig{
+			config: &ClientConfig{
 				Name:   "test-client",
 				RPCURL: "http://localhost:8545",
 			},
@@ -496,7 +496,7 @@ func TestClientConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "valid with grpc_url",
-			config: ClientConfig{
+			config: &ClientConfig{
 				Name:    "test-client",
 				GRPCURL: "localhost:9090",
 			},
@@ -504,7 +504,7 @@ func TestClientConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "valid with ws_url",
-			config: ClientConfig{
+			config: &ClientConfig{
 				Name:  "test-client",
 				WSURL: "ws://localhost:8546",
 			},
@@ -512,7 +512,7 @@ func TestClientConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "valid with all urls",
-			config: ClientConfig{
+			config: &ClientConfig{
 				Name:    "test-client",
 				GRPCURL: "localhost:9090",
 				RPCURL:  "http://localhost:8545",
@@ -522,7 +522,7 @@ func TestClientConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "empty name",
-			config: ClientConfig{
+			config: &ClientConfig{
 				Name:   "",
 				RPCURL: "http://localhost:8545",
 			},
@@ -530,7 +530,7 @@ func TestClientConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "no connection urls",
-			config: ClientConfig{
+			config: &ClientConfig{
 				Name:    "test-client",
 				GRPCURL: "",
 				RPCURL:  "",
@@ -544,7 +544,7 @@ func TestClientConfig_Verify(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			err := tt.config.Verify()
 			if (err != nil) != tt.wantErr {
-				t.Errorf("ClientConfig.Verify() error = %v, wantErr %v", err, tt.wantErr)
+				t.Errorf("&ClientConfig.Verify() error = %v, wantErr %v", err, tt.wantErr)
 			}
 		})
 	}
@@ -554,19 +554,19 @@ func TestClientConfig_Verify(t *testing.T) {
 func TestSignerConfig_Verify(t *testing.T) {
 	tests := []struct {
 		name    string
-		config  SignerConfig
+		config  *SignerConfig
 		wantErr bool
 	}{
 		{
 			name: "valid local signer",
-			config: SignerConfig{
+			config: &SignerConfig{
 				Type: "local",
 			},
 			wantErr: false,
 		},
 		{
 			name: "valid ipc signer",
-			config: SignerConfig{
+			config: &SignerConfig{
 				Type:       "ipc",
 				SocketPath: "/var/run/signer/signer.sock",
 			},
@@ -574,14 +574,14 @@ func TestSignerConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "invalid signer type",
-			config: SignerConfig{
+			config: &SignerConfig{
 				Type: "invalid",
 			},
 			wantErr: true,
 		},
 		{
 			name: "ipc signer without socket path",
-			config: SignerConfig{
+			config: &SignerConfig{
 				Type:       "ipc",
 				SocketPath: "",
 			},
@@ -593,7 +593,7 @@ func TestSignerConfig_Verify(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			err := tt.config.Verify()
 			if (err != nil) != tt.wantErr {
-				t.Errorf("SignerConfig.Verify() error = %v, wantErr %v", err, tt.wantErr)
+				t.Errorf("&SignerConfig.Verify() error = %v, wantErr %v", err, tt.wantErr)
 			}
 		})
 	}
@@ -603,40 +603,40 @@ func TestSignerConfig_Verify(t *testing.T) {
 func TestFeeCalculatorConfig_Verify(t *testing.T) {
 	tests := []struct {
 		name    string
-		config  FeeCalculatorConfig
+		config  *FeeCalculatorConfig
 		wantErr bool
 	}{
 		{
 			name: "valid with fixed_fee",
-			config: FeeCalculatorConfig{
+			config: &FeeCalculatorConfig{
 				FixedFee: "1000000",
 			},
 			wantErr: false,
 		},
 		{
 			name: "valid with percentage_pay",
-			config: FeeCalculatorConfig{
+			config: &FeeCalculatorConfig{
 				PercentagePay: "0.01",
 			},
 			wantErr: false,
 		},
 		{
 			name: "valid with min_fee",
-			config: FeeCalculatorConfig{
+			config: &FeeCalculatorConfig{
 				MinFee: "100000",
 			},
 			wantErr: false,
 		},
 		{
 			name: "valid with max_fee",
-			config: FeeCalculatorConfig{
+			config: &FeeCalculatorConfig{
 				MaxFee: "10000000",
 			},
 			wantErr: false,
 		},
 		{
 			name: "valid with all fields",
-			config: FeeCalculatorConfig{
+			config: &FeeCalculatorConfig{
 				FixedFee:      "1000000",
 				PercentagePay: "0.01",
 				MinFee:        "100000",
@@ -646,7 +646,7 @@ func TestFeeCalculatorConfig_Verify(t *testing.T) {
 		},
 		{
 			name:    "empty config",
-			config:  FeeCalculatorConfig{},
+			config:  &FeeCalculatorConfig{},
 			wantErr: true,
 		},
 	}
@@ -655,7 +655,7 @@ func TestFeeCalculatorConfig_Verify(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			err := tt.config.Verify()
 			if (err != nil) != tt.wantErr {
-				t.Errorf("FeeCalculatorConfig.Verify() error = %v, wantErr %v", err, tt.wantErr)
+				t.Errorf("&FeeCalculatorConfig.Verify() error = %v, wantErr %v", err, tt.wantErr)
 			}
 		})
 	}
@@ -665,13 +665,13 @@ func TestFeeCalculatorConfig_Verify(t *testing.T) {
 func TestPriceOracleConfig_Verify(t *testing.T) {
 	tests := []struct {
 		name    string
-		config  PriceOracleConfig
+		config  *PriceOracleConfig
 		wantErr bool
 	}{
 		{
 			name: "valid config",
-			config: PriceOracleConfig{
-				Exchanges: []ExchangeConfig{
+			config: &PriceOracleConfig{
+				Exchanges: []*ExchangeConfig{
 					{
 						Name:   "binance",
 						Weight: 1.0,
@@ -687,8 +687,8 @@ func TestPriceOracleConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "valid with multiple exchanges",
-			config: PriceOracleConfig{
-				Exchanges: []ExchangeConfig{
+			config: &PriceOracleConfig{
+				Exchanges: []*ExchangeConfig{
 					{
 						Name:   "binance",
 						Weight: 1.5,
@@ -709,15 +709,15 @@ func TestPriceOracleConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "empty exchanges",
-			config: PriceOracleConfig{
-				Exchanges: []ExchangeConfig{},
+			config: &PriceOracleConfig{
+				Exchanges: []*ExchangeConfig{},
 			},
 			wantErr: true,
 		},
 		{
 			name: "invalid outlier threshold - negative",
-			config: PriceOracleConfig{
-				Exchanges: []ExchangeConfig{
+			config: &PriceOracleConfig{
+				Exchanges: []*ExchangeConfig{
 					{
 						Name:   "binance",
 						Weight: 1.0,
@@ -729,8 +729,8 @@ func TestPriceOracleConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "invalid outlier threshold - greater than 1",
-			config: PriceOracleConfig{
-				Exchanges: []ExchangeConfig{
+			config: &PriceOracleConfig{
+				Exchanges: []*ExchangeConfig{
 					{
 						Name:   "binance",
 						Weight: 1.0,
@@ -742,8 +742,8 @@ func TestPriceOracleConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "invalid update damping - negative",
-			config: PriceOracleConfig{
-				Exchanges: []ExchangeConfig{
+			config: &PriceOracleConfig{
+				Exchanges: []*ExchangeConfig{
 					{
 						Name:   "binance",
 						Weight: 1.0,
@@ -755,8 +755,8 @@ func TestPriceOracleConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "invalid update damping - greater than 1",
-			config: PriceOracleConfig{
-				Exchanges: []ExchangeConfig{
+			config: &PriceOracleConfig{
+				Exchanges: []*ExchangeConfig{
 					{
 						Name:   "binance",
 						Weight: 1.0,
@@ -772,7 +772,7 @@ func TestPriceOracleConfig_Verify(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			err := tt.config.Verify()
 			if (err != nil) != tt.wantErr {
-				t.Errorf("PriceOracleConfig.Verify() error = %v, wantErr %v", err, tt.wantErr)
+				t.Errorf("&PriceOracleConfig.Verify() error = %v, wantErr %v", err, tt.wantErr)
 			}
 		})
 	}
@@ -782,12 +782,12 @@ func TestPriceOracleConfig_Verify(t *testing.T) {
 func TestExchangeConfig_Verify(t *testing.T) {
 	tests := []struct {
 		name    string
-		config  ExchangeConfig
+		config  *ExchangeConfig
 		wantErr bool
 	}{
 		{
 			name: "valid binance",
-			config: ExchangeConfig{
+			config: &ExchangeConfig{
 				Name:   "binance",
 				Weight: 1.0,
 			},
@@ -795,7 +795,7 @@ func TestExchangeConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "valid huobi",
-			config: ExchangeConfig{
+			config: &ExchangeConfig{
 				Name:   "huobi",
 				Weight: 1.5,
 			},
@@ -803,7 +803,7 @@ func TestExchangeConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "valid okx",
-			config: ExchangeConfig{
+			config: &ExchangeConfig{
 				Name:   "okx",
 				Weight: 0.8,
 			},
@@ -811,7 +811,7 @@ func TestExchangeConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "empty name",
-			config: ExchangeConfig{
+			config: &ExchangeConfig{
 				Name:   "",
 				Weight: 1.0,
 			},
@@ -819,7 +819,7 @@ func TestExchangeConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "invalid exchange name",
-			config: ExchangeConfig{
+			config: &ExchangeConfig{
 				Name:   "invalid_exchange",
 				Weight: 1.0,
 			},
@@ -827,7 +827,7 @@ func TestExchangeConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "zero weight",
-			config: ExchangeConfig{
+			config: &ExchangeConfig{
 				Name:   "binance",
 				Weight: 0,
 			},
@@ -849,12 +849,12 @@ func TestExchangeConfig_Verify(t *testing.T) {
 func TestPostgresConfig_Verify(t *testing.T) {
 	tests := []struct {
 		name    string
-		config  PostgresConfig
+		config  *PostgresConfig
 		wantErr bool
 	}{
 		{
 			name: "valid config",
-			config: PostgresConfig{
+			config: &PostgresConfig{
 				Host:         "localhost",
 				Port:         "5432",
 				User:         "test_user",
@@ -868,7 +868,7 @@ func TestPostgresConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "empty host",
-			config: PostgresConfig{
+			config: &PostgresConfig{
 				Host:     "",
 				Port:     "5432",
 				User:     "test_user",
@@ -878,7 +878,7 @@ func TestPostgresConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "empty port",
-			config: PostgresConfig{
+			config: &PostgresConfig{
 				Host:     "localhost",
 				Port:     "",
 				User:     "test_user",
@@ -888,7 +888,7 @@ func TestPostgresConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "empty user",
-			config: PostgresConfig{
+			config: &PostgresConfig{
 				Host:     "localhost",
 				Port:     "5432",
 				User:     "",
@@ -898,7 +898,7 @@ func TestPostgresConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "empty database",
-			config: PostgresConfig{
+			config: &PostgresConfig{
 				Host:     "localhost",
 				Port:     "5432",
 				User:     "test_user",
@@ -908,7 +908,7 @@ func TestPostgresConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "max_idle_conns greater than max_open_conns",
-			config: PostgresConfig{
+			config: &PostgresConfig{
 				Host:         "localhost",
 				Port:         "5432",
 				User:         "test_user",
@@ -924,7 +924,7 @@ func TestPostgresConfig_Verify(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			err := tt.config.Verify()
 			if (err != nil) != tt.wantErr {
-				t.Errorf("PostgresConfig.Verify() error = %v, wantErr %v", err, tt.wantErr)
+				t.Errorf("&PostgresConfig.Verify() error = %v, wantErr %v", err, tt.wantErr)
 			}
 		})
 	}
@@ -934,12 +934,12 @@ func TestPostgresConfig_Verify(t *testing.T) {
 func TestTraceConfig_Verify(t *testing.T) {
 	tests := []struct {
 		name    string
-		config  TraceConfig
+		config  *TraceConfig
 		wantErr bool
 	}{
 		{
 			name: "valid config with trace enabled",
-			config: TraceConfig{
+			config: &TraceConfig{
 				Host:       "localhost:14268",
 				Enable:     true,
 				SampleRate: 0.1,
@@ -948,7 +948,7 @@ func TestTraceConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "valid config with trace disabled",
-			config: TraceConfig{
+			config: &TraceConfig{
 				Host:       "",
 				Enable:     false,
 				SampleRate: 0.5,
@@ -957,7 +957,7 @@ func TestTraceConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "trace enabled without host",
-			config: TraceConfig{
+			config: &TraceConfig{
 				Host:       "",
 				Enable:     true,
 				SampleRate: 0.1,
@@ -966,7 +966,7 @@ func TestTraceConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "invalid sample rate - negative",
-			config: TraceConfig{
+			config: &TraceConfig{
 				Host:       "localhost:14268",
 				Enable:     true,
 				SampleRate: -0.1,
@@ -975,7 +975,7 @@ func TestTraceConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "invalid sample rate - greater than 1",
-			config: TraceConfig{
+			config: &TraceConfig{
 				Host:       "localhost:14268",
 				Enable:     true,
 				SampleRate: 1.5,
@@ -984,7 +984,7 @@ func TestTraceConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "valid sample rate boundaries - 0",
-			config: TraceConfig{
+			config: &TraceConfig{
 				Host:       "localhost:14268",
 				Enable:     false,
 				SampleRate: 0,
@@ -993,7 +993,7 @@ func TestTraceConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "valid sample rate boundaries - 1",
-			config: TraceConfig{
+			config: &TraceConfig{
 				Host:       "localhost:14268",
 				Enable:     false,
 				SampleRate: 1,
@@ -1016,12 +1016,12 @@ func TestTraceConfig_Verify(t *testing.T) {
 func TestLogConfig_Verify(t *testing.T) {
 	tests := []struct {
 		name    string
-		config  LogConfig
+		config  *LogConfig
 		wantErr bool
 	}{
 		{
 			name: "valid config with stdout",
-			config: LogConfig{
+			config: &LogConfig{
 				Level:  "info",
 				Format: "json",
 				Output: "stdout",
@@ -1030,7 +1030,7 @@ func TestLogConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "valid config with file output",
-			config: LogConfig{
+			config: &LogConfig{
 				Level:    "debug",
 				Format:   "console",
 				Output:   "file",
@@ -1040,7 +1040,7 @@ func TestLogConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "valid all log levels",
-			config: LogConfig{
+			config: &LogConfig{
 				Level:  "trace",
 				Format: "json",
 				Output: "stdout",
@@ -1049,7 +1049,7 @@ func TestLogConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "valid ethereum format",
-			config: LogConfig{
+			config: &LogConfig{
 				Level:  "info",
 				Format: "ethereum",
 				Output: "stderr",
@@ -1058,7 +1058,7 @@ func TestLogConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "invalid log level",
-			config: LogConfig{
+			config: &LogConfig{
 				Level:  "invalid",
 				Format: "json",
 				Output: "stdout",
@@ -1067,7 +1067,7 @@ func TestLogConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "invalid log format",
-			config: LogConfig{
+			config: &LogConfig{
 				Level:  "info",
 				Format: "invalid",
 				Output: "stdout",
@@ -1076,7 +1076,7 @@ func TestLogConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "invalid log output",
-			config: LogConfig{
+			config: &LogConfig{
 				Level:  "info",
 				Format: "json",
 				Output: "invalid",
@@ -1085,7 +1085,7 @@ func TestLogConfig_Verify(t *testing.T) {
 		},
 		{
 			name: "file output without filename",
-			config: LogConfig{
+			config: &LogConfig{
 				Level:    "info",
 				Format:   "json",
 				Output:   "file",
@@ -1099,7 +1099,7 @@ func TestLogConfig_Verify(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			err := tt.config.Verify()
 			if (err != nil) != tt.wantErr {
-				t.Errorf("LogConfig.Verify() error = %v, wantErr %v", err, tt.wantErr)
+				t.Errorf("&LogConfig.Verify() error = %v, wantErr %v", err, tt.wantErr)
 			}
 		})
 	}
