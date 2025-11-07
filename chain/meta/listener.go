@@ -91,9 +91,7 @@ func (l *EventListener) Status() relayer.ListenerStatus {
 }
 
 // Subscribe 开始监听事件
-func (l *EventListener) Subscribe(ctx context.Context, fromHeight uint64, msgChan chan<- relayer.Message) error {
-	l.ctx, l.cancel = context.WithCancel(ctx)
-
+func (l *EventListener) Subscribe(fromHeight uint64, msgChan chan<- relayer.Message) error {
 	// 更新状态
 	l.status.Height.Store(fromHeight)
 	l.status.IsRunning.Store(true)
