@@ -19,6 +19,8 @@ type Endpoint struct {
 
 	currentListener relayer.Listener
 	currentExecutor relayer.Executor
+
+	errCh chan error
 }
 
 // NewEndpoint 使用配置创建新的端点，并支持灵活的从集群中获取客户端
@@ -28,6 +30,69 @@ func NewEndpoint(clus Cluster, conf *config.EndpointConfig, builder ClientBuilde
 		config:  conf,
 		builder: builder,
 	}
+}
+
+// Start 启动端点的集群监控
+func (e *Endpoint) Start() error {
+	return e.cluster.Start()
+}
+
+// Stop 关闭端点的监听器和执行器
+func (e *Endpoint) Stop() error {
+	// 关闭监听器和执行器
+	if e.currentListener != nil {
+		if err := e.currentListener.Close(); err != nil {
+			return fmt.Errorf("failed to close listener: %w", err)
+		}
+	}
+	if e.currentExecutor != nil {
+		if err := e.currentExecutor.Close(); err != nil {
+			return fmt.Errorf("failed to close executor: %w", err)
+		}
+	}
+
+	// 停止集群监控
+	e.cluster.Stop()
+
+	return nil
+}
+
+// Refresh 刷新端点的监听器和执行器
+func (e *Endpoint) Refresh(errCh chan error) error {
+	e.errCh = errCh
+
+	// 关闭现有的监听器和执行器
+	if e.currentListener != nil {
+		if err := e.currentListener.Close(); err != nil {
+			return fmt.Errorf("failed to close listener: %w", err)
+		}
+	}
+	if e.currentExecutor != nil {
+		if err := e.currentExecutor.Close(); err != nil {
+			return fmt.Errorf("failed to close executor: %w", err)
+		}
+	}
+
+	// 使用集群中的随机最佳节点重新创建监听器和执行器
+	client := e.cluster.RandomBest()
+	oracle, err := price.GetRootOracle()
+	if err != nil {
+		return fmt.Errorf("failed to get price oracle: %w", err)
+	}
+	e.currentListener, e.currentExecutor, err = e.builder(client, oracle, e.config)
+	if err != nil {
+		return fmt.Errorf("failed to build listener and executor: %w", err)
+	}
+
+	// 初始化监听器和执行器
+	if err := e.currentListener.Init(e.errCh); err != nil {
+		return fmt.Errorf("failed to initialize listener: %w", err)
+	}
+	if err := e.currentExecutor.Init(e.errCh); err != nil {
+		return fmt.Errorf("failed to initialize executor: %w", err)
+	}
+
+	return nil
 }
 
 // Name 返回端点名称
@@ -50,23 +115,6 @@ func (e *Endpoint) Status() relayer.EndpointStatus {
 		Executor:  executorStatus,
 		IsRunning: listenerStatue.IsRunning.Load() && executorStatus.IsRunning.Load(),
 	}
-}
-
-// Refresh 刷新端点的监听器和执行器
-func (e *Endpoint) Refresh() (err error) {
-	// 获取全局价格预言机
-	oracle, err := price.GetRootOracle()
-	if err != nil {
-		return fmt.Errorf("failed to get price oracle: %w", err)
-	}
-
-	// 使用集群中的随机最佳节点创建监听器和执行器
-	e.currentListener, e.currentExecutor, err = e.builder(e.cluster.RandomBest(), oracle, e.config)
-	if err != nil {
-		return fmt.Errorf("failed to build listener and executor: %w", err)
-	}
-
-	return nil
 }
 
 // Listener 获取当前监听器

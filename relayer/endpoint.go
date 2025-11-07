@@ -15,6 +15,9 @@ type Endpoint interface {
 	// Config 返回端点配置
 	Config() *config.EndpointConfig
 
+	// Refresh 刷新当前 Listener 和 Executor
+	Refresh(errCh chan error) error
+
 	// Status 返回端点状态
 	Status() EndpointStatus
 
@@ -24,8 +27,11 @@ type Endpoint interface {
 	// Executor 获取当前的 Executor
 	Executor() Executor
 
-	// Refresh 刷新并选择最佳的 Listener 和 Executor
-	Refresh() error
+	// Start 启动端点
+	Start() error
+
+	// Stop 停止端点
+	Stop() error
 }
 
 // EndpointStatus 跨链端点状态

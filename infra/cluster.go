@@ -26,7 +26,20 @@ type Node interface {
 }
 
 type Cluster interface {
+	// Nodes 获取当前节点列表
+	Nodes() []Node
+
+	// SetNodes 设置节点列表
+	SetNodes(nodes []Node)
+
+	// RandomBest 返回随机最佳节点
 	RandomBest() Node
+
+	// Start 启动集群监控
+	Start() error
+
+	// Stop 停止集群监控
+	Stop() error
 }
 
 // BaseCluster 管理一组区块链节点，并提供最佳的当前节点
@@ -66,14 +79,27 @@ func NewBaseCluster(nodes []Node, monitorInterval time.Duration, maxHeightLag ui
 }
 
 // Start 开启后台监控并自动选择最新的节点
-func (c *BaseCluster) Start(ctx context.Context) error {
-	c.ctx, c.cancel = context.WithCancel(ctx)
+func (c *BaseCluster) Start() error {
+	c.ctx, c.cancel = context.WithCancel(context.Background())
 
 	if c.monitorInterval <= 0 {
 		c.logger.Fatal("invalid monitor interval", map[string]any{"interval": c.monitorInterval})
 	}
 
+	// 初始化所有节点
+	for _, node := range c.nodes {
+		if err := node.Init(); err != nil {
+			c.logger.Error("failed to initialize node", map[string]any{
+				"node":  node.Name(),
+				"error": err.Error(),
+			})
+		}
+	}
+
+	// 初始计算最佳节点
 	c.recomputeBest()
+
+	// 启动监控循环
 	go c.monitorLoop()
 
 	return nil
@@ -84,6 +110,17 @@ func (c *BaseCluster) Stop() error {
 	if c.cancel != nil {
 		c.cancel()
 	}
+
+	// 关闭所有节点
+	for _, node := range c.nodes {
+		if err := node.Close(); err != nil {
+			c.logger.Error("failed to close node", map[string]any{
+				"node":  node.Name(),
+				"error": err.Error(),
+			})
+		}
+	}
+
 	return nil
 }
 

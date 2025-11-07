@@ -57,7 +57,6 @@ func NewRelay(name string, source, target Endpoint) *Relayer {
 		name:   name,
 		source: source,
 		target: target,
-		errCh:  make(chan error, 10),
 		logger: log.WithComponent("relay-" + name),
 	}
 }
@@ -70,31 +69,43 @@ func (r *Relayer) Name() string {
 // Start 启动中继器
 func (r *Relayer) Start(ctx context.Context) error {
 	r.ctx, r.cancel = context.WithCancel(ctx)
+	r.sourceQueue = make(chan Message, 1024)
+	r.targetQueue = make(chan Message, 1024)
+	r.errCh = make(chan error, 128)
 
 	// 初始化状态管理器
 	r.stateMgr = NewFileStateManager(r.name)
 
-	// 获取可用的监听器和执行器
-	if err := r.source.Refresh(); err != nil {
+	// 启动并更新源端点
+	if err := r.source.Start(); err != nil {
+		return fmt.Errorf("failed to start source endpoint: %w", err)
+	}
+	if err := r.source.Refresh(r.errCh); err != nil {
 		return fmt.Errorf("failed to refresh source endpoint: %w", err)
 	}
-	if err := r.target.Refresh(); err != nil {
+
+	// 启动并更新目标端点
+	if err := r.target.Start(); err != nil {
+		return fmt.Errorf("failed to start target endpoint: %w", err)
+	}
+	if err := r.target.Refresh(r.errCh); err != nil {
 		return fmt.Errorf("failed to refresh target endpoint: %w", err)
 	}
 
-	// 获取启动块高
+	// 获取跨链桥启动块高
 	targetHeight, sourceHeight, err := r.startPoints()
 	if err != nil {
 		return fmt.Errorf("failed to get observed height from target executor: %w", err)
 	}
 
-	// 初始化源端点
-	if err := r.startSource(sourceHeight); err != nil {
-		return fmt.Errorf("failed to init source endpoint: %w", err)
+	// 创建源端点订阅
+	if err := r.source.Listener().Subscribe(sourceHeight, r.sourceQueue); err != nil {
+		return fmt.Errorf("failed to subscribe source listener: %w", err)
 	}
+
 	// 初始化目标端点
-	if err := r.startTarget(targetHeight); err != nil {
-		return fmt.Errorf("failed to init target endpoint: %w", err)
+	if err := r.target.Listener().Subscribe(targetHeight, r.targetQueue); err != nil {
+		return fmt.Errorf("failed to subscribe target listener: %w", err)
 	}
 
 	// 启动监听和处理
@@ -136,58 +147,6 @@ func (r *Relayer) startPoints() (uint64, uint64, error) {
 	}
 
 	return mrg.GetStartPoints()
-}
-
-// startSource 启动源端点
-func (r *Relayer) startSource(height uint64) error {
-	// 获取可用的监听器和执行器
-	listener := r.source.Listener()
-	executor := r.source.Executor()
-
-	// 初始化监听器
-	if err := listener.Init(r.errCh); err != nil {
-		return fmt.Errorf("failed to init source listener: %w", err)
-	}
-	if err := listener.Subscribe(r.ctx, height, r.sourceQueue); err != nil {
-		return fmt.Errorf("failed to subscribe source listener: %w", err)
-	}
-
-	// 初始化执行器
-	if err := executor.Init(r.errCh); err != nil {
-		return fmt.Errorf("failed to init source executor: %w", err)
-	}
-
-	r.logger.Info("Source chain initialized", map[string]any{
-		"fromHeight": height,
-	})
-
-	return nil
-}
-
-// startTarget 启动目标端点
-func (r *Relayer) startTarget(height uint64) error {
-	// 获取可用的监听器和执行器
-	listener := r.target.Listener()
-	executor := r.target.Executor()
-
-	// 初始化监听器
-	if err := listener.Init(r.errCh); err != nil {
-		return fmt.Errorf("failed to start target listener: %w", err)
-	}
-	if err := listener.Subscribe(r.ctx, height, r.targetQueue); err != nil {
-		return fmt.Errorf("failed to subscribe target listener: %w", err)
-	}
-
-	// 初始化执行器
-	if err := executor.Init(r.errCh); err != nil {
-		return fmt.Errorf("failed to start target executor: %w", err)
-	}
-
-	r.logger.Info("Target chain initialized", map[string]any{
-		"fromHeight": height,
-	})
-
-	return nil
 }
 
 // processSourceLoop 处理源链消息（消息路由）
@@ -241,7 +200,7 @@ func (r *Relayer) processSourceMsg(msg Message) error {
 			"decimals":   m.Decimals,
 		})
 		executor := r.target.Executor()
-		return executor.Execute(r.ctx, msg)
+		return executor.Execute(msg)
 
 	case SendToMeMsg:
 		// 跨入消息：源链 → 目标链
@@ -253,7 +212,7 @@ func (r *Relayer) processSourceMsg(msg Message) error {
 			"nonce":    m.EventNonce,
 		})
 		executor := r.target.Executor()
-		return executor.Execute(r.ctx, msg)
+		return executor.Execute(msg)
 
 	default:
 		return fmt.Errorf("unknown message type from source chain: %T", msg)
@@ -307,7 +266,7 @@ func (r *Relayer) processTargetMsg(msg Message) error {
 			"relayerNonce": m.RelayerNonce,
 		})
 		executor := r.target.Executor()
-		return executor.Execute(r.ctx, msg)
+		return executor.Execute(msg)
 
 	case RelaySetUpdateMsg:
 		// RelaySet 更新消息：目标链 → 源链
@@ -316,7 +275,7 @@ func (r *Relayer) processTargetMsg(msg Message) error {
 			// "relayerNonce": m.RawEvent.RelayerNonce,
 		})
 		executor := r.source.Executor()
-		return executor.Execute(r.ctx, msg)
+		return executor.Execute(msg)
 
 	case OutgoingBatchConfirmMsg:
 		// 批量跨出确认消息：目标链 → 目标链
@@ -327,7 +286,7 @@ func (r *Relayer) processTargetMsg(msg Message) error {
 			"batchTimeout": m.BatchTimeout,
 		})
 		executor := r.target.Executor()
-		return executor.Execute(r.ctx, msg)
+		return executor.Execute(msg)
 
 	case OutgoingBatchMsg:
 		// 批量跨出消息：目标链 → 源链
@@ -338,7 +297,7 @@ func (r *Relayer) processTargetMsg(msg Message) error {
 			"batchTimeout": m.BatchTimeout,
 		})
 		executor := r.source.Executor()
-		return executor.Execute(r.ctx, msg)
+		return executor.Execute(msg)
 
 	default:
 		return fmt.Errorf("unknown message type from target chain: %T", msg)
@@ -424,12 +383,22 @@ func (r *Relayer) Stop() error {
 	if r.cancel != nil {
 		r.cancel()
 	}
+	r.wg.Wait()
+
+	// 停止源端点
+	if err := r.source.Stop(); err != nil {
+		r.logger.Error("Failed to stop source endpoint", map[string]any{"error": err})
+	}
+
+	// 停止目标端点
+	if err := r.target.Stop(); err != nil {
+		r.logger.Error("Failed to stop target endpoint", map[string]any{"error": err})
+	}
 
 	// 关闭错误通道
+	close(r.sourceQueue)
+	close(r.targetQueue)
 	close(r.errCh)
-
-	// 等待所有协程退出
-	r.wg.Wait()
 
 	// 最后保存状态
 	if r.state != nil && r.stateMgr != nil {
