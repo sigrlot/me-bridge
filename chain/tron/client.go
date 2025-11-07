@@ -192,8 +192,8 @@ func (c *Client) WaitTransactionInfo(txHash string, timeout time.Duration) (*cor
 }
 
 // CheckTransaction 检查并更新交易状态
-func (c *Client) CheckTransaction(trackedTx *chain.TrackedTx) error {
-	txInfo, err := c.WaitTransactionInfo(trackedTx.Hash, c.timeout)
+func (c *Client) CheckTransaction(trackedTx *chain.TrackedTx, timeout time.Duration) error {
+	txInfo, err := c.WaitTransactionInfo(trackedTx.Hash, timeout)
 	if err != nil {
 		// 交易未找到或查询失败
 		trackedTx.Success = false
