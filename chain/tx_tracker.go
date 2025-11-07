@@ -93,6 +93,8 @@ func (t *TxTracker) Stop() {
 func (t *TxTracker) monitorLoop() {
 	defer t.wg.Done()
 
+	// TODO: 实现并行交易跟踪，或者改成串行模式
+	t.resultCh <- struct{}{}
 	for {
 		select {
 		case <-t.stopCh:
@@ -103,7 +105,7 @@ func (t *TxTracker) monitorLoop() {
 	}
 }
 
-// checkTransaction 检查交易状态,并将结果发送到相应的通道client
+// checkTransaction 检查交易状态,并将结果发送到相应的通道
 func (t *TxTracker) checkTransaction() {
 	t.mu.RLock()
 	tx := t.trackedTx
