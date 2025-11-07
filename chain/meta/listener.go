@@ -35,7 +35,6 @@ type EventListener struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
-	mu     sync.RWMutex
 }
 
 type RelayerInfo struct {
