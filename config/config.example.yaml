@@ -6,7 +6,7 @@ api:
 
 # 中继器配置
 relays:
-  - name: "eth-bsc-bridge"
+  - name: "bsc-me-bridge"
     gravity_id: "eth-bsc-gravity-v1"
     
     # 源链配置
@@ -27,7 +27,7 @@ relays:
       max_height_lag: 100
       min_balance: "1000000000000000000"  # 1 ETH (wei)
       max_gas_price: "100000000000"  # 100 Gwei
-      max_tx_wait_time: 300000  # 5分钟（毫秒）
+      max_tx_wait_time: 300
       
       # 签名器配置
       signer:
@@ -51,7 +51,7 @@ relays:
           rpc_url: "https://eth.llamarpc.com"
           ws_url: ""
       
-      timeout: 30000  # 连接超时（毫秒）
+      timeout: 30  # 连接超时
     
     # 目标链配置
     target:
@@ -71,7 +71,7 @@ relays:
       max_height_lag: 50
       min_balance: "1000000000000000000"  # 1 BNB (wei)
       max_gas_price: "10000000000"  # 10 Gwei
-      max_tx_wait_time: 180000  # 3分钟（毫秒）
+      max_tx_wait_time: 180  # 3分钟
       
       # 签名器配置
       signer:
@@ -95,7 +95,7 @@ relays:
           rpc_url: "https://bsc-dataseed1.defibit.io"
           ws_url: ""
       
-      timeout: 30000
+      timeout: 30
 
 # PostgreSQL 数据库配置
 postgres:
@@ -104,7 +104,7 @@ postgres:
   user: "bridge_user"
   password: "bridge_password"
   database: "bridge_db"
-  timeout: 30000  # 毫秒
+  timeout: 30
   max_open_conns: 25
   max_idle_conns: 5
 

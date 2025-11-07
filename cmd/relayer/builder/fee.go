@@ -65,7 +65,7 @@ func NewPriceOracleFromConfig(conf *config.PriceOracleConfig) (price.Oracle, err
 	for _, exConf := range conf.Exchanges {
 		exchange, err := ExchangeFactory(exConf.Name, exConf)
 		if err != nil {
-			return nil, fmt.Errorf("failed to create exchange %s: %v", exConf.Name, err)
+			return nil, fmt.Errorf("failed to create exchange %s: %w", exConf.Name, err)
 		}
 		exchanges = append(exchanges, exchange)
 	}
@@ -85,8 +85,8 @@ func NewPriceOracleFromConfig(conf *config.PriceOracleConfig) (price.Oracle, err
 }
 
 // ExchangeFactory 根据名称和配置创建交易所实例
-func ExchangeFactory(Name string, conf *config.ExchangeConfig) (price.Exchange, error) {
-	switch Name {
+func ExchangeFactory(name string, conf *config.ExchangeConfig) (price.Exchange, error) {
+	switch name {
 	case "binance":
 		return price.NewBinanceExchange(conf.Weight), nil
 	case "huobi":
@@ -94,6 +94,6 @@ func ExchangeFactory(Name string, conf *config.ExchangeConfig) (price.Exchange, 
 	case "okx":
 		return price.NewOKXExchange(conf.Weight), nil
 	default:
-		return nil, fmt.Errorf("unknown exchange: %s", Name)
+		return nil, fmt.Errorf("unknown exchange: %s", name)
 	}
 }

@@ -302,10 +302,8 @@ func (l *EventListener) parseRelayerSetConfirmEvent(ctx context.Context, event a
 	ctx, cancel := context.WithTimeout(ctx, l.client.timeout)
 	defer cancel()
 
-	var (
-		msg      *relayer.RelaySetUpdateMsg
-		rawEvent *relayer.RelaySetConfirmEvent
-	)
+	msg := &relayer.RelaySetUpdateMsg{}
+	rawEvent := &relayer.RelaySetConfirmEvent{}
 
 	// 解析事件信息
 	for _, attr := range event.Attributes {
@@ -360,14 +358,6 @@ func (l *EventListener) parseRelayerSetConfirmEvent(ctx context.Context, event a
 
 		// 解析签名
 		v, r, s := utils.MustSignatureToVRS([]byte(confirm.Signature))
-		if err != nil {
-			l.logger.Error("failed to parse signature", map[string]any{
-				"network": msg.RawEvent.Network,
-				"nonce":   msg.NewRelayerNonce,
-				"error":   err,
-			})
-			return nil, err
-		}
 		msg.Vs = append(msg.Vs, v)
 		msg.Rs = append(msg.Rs, r)
 		msg.Ss = append(msg.Ss, s)
@@ -383,7 +373,7 @@ func (l *EventListener) parseRelayerSetConfirmEvent(ctx context.Context, event a
 			"confirmPower": ConfirmPowerSum.String(),
 			"threshold":    l.currentRelayer.Quorum.Load().String(),
 		})
-		return nil, fmt.Errorf("%w: got %d, need %d", types.ErrNotEnoughConfirmations, ConfirmPowerSum.String(), l.currentRelayer.Quorum.Load().String())
+		return nil, fmt.Errorf("%w: got %s, need %s", types.ErrNotEnoughConfirmations, ConfirmPowerSum.String(), l.currentRelayer.Quorum.Load().String())
 	}
 
 	// 获取当前relay集合信息
@@ -464,10 +454,8 @@ func (l *EventListener) parseOutgoingBatchConfirmEvent(ctx context.Context, even
 	ctx, cancel := context.WithTimeout(ctx, l.client.timeout)
 	defer cancel()
 
-	var (
-		msg      *relayer.OutgoingBatchMsg
-		rawEvent *relayer.OutgoingBatchConfirmEvent
-	)
+	msg := &relayer.OutgoingBatchMsg{}
+	rawEvent := &relayer.OutgoingBatchConfirmEvent{}
 
 	// 解析事件
 	for _, attr := range event.Attributes {
@@ -523,7 +511,7 @@ func (l *EventListener) parseOutgoingBatchConfirmEvent(ctx context.Context, even
 	}
 
 	// 解析relay集合权重
-	var relayPowers map[string]uint64
+	relayPowers := make(map[string]uint64)
 	for _, member := range relaysResp.RelayerSet.Members {
 		relayPowers[member.ExternalAddress] = member.Power
 	}
@@ -565,15 +553,6 @@ func (l *EventListener) parseOutgoingBatchConfirmEvent(ctx context.Context, even
 		msg.Powers = append(msg.Powers, power)
 
 		v, r, s := utils.MustSignatureToVRS([]byte(confirm.Signature))
-		if err != nil {
-			l.logger.Error("failed to parse signature", map[string]any{
-				"network":       rawEvent.Network,
-				"tokenContract": rawEvent.TokenContract,
-				"nonce":         rawEvent.BatchNonce,
-				"error":         err,
-			})
-			return nil, err
-		}
 		msg.Vs = append(msg.Vs, v)
 		msg.Rs = append(msg.Rs, r)
 		msg.Ss = append(msg.Ss, s)
@@ -625,7 +604,7 @@ func (l *EventListener) updateRelayerCache() error {
 		return err
 	}
 
-	var powerSum *big.Int
+	powerSum := big.NewInt(0)
 	for _, member := range resp.RelayerSet.Members {
 		l.currentRelayer.Powers.Store(member.ExternalAddress, member.Power)
 		powerSum.Add(powerSum, new(big.Int).SetUint64(member.Power))

@@ -109,6 +109,9 @@ func (c *BaseCluster) Start() error {
 
 // Stop 停止后台监控
 func (c *BaseCluster) Stop() error {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
 	if c.cancel != nil {
 		c.cancel()
 	}
@@ -220,17 +223,20 @@ func (c *BaseCluster) recomputeBest() error {
 		return fmt.Errorf("no healthy Client in cluster")
 	}
 
-	// 检查当前最佳节点是否落后
-	if err := c.checkHeightLag(bestHeight); err != nil {
-		c.logger.Error("error checking height lag", map[string]any{
-			"error": err.Error(),
-		})
-		return err
-	}
-
+	// 更新最佳节点列表
 	c.mu.Lock()
 	c.bests = bests
 	c.mu.Unlock()
+
+	// 检查当前最佳节点是否落后
+	if c.currentBest != nil {
+		if err := c.checkHeightLag(bestHeight); err != nil {
+			c.logger.Error("error checking height lag", map[string]any{
+				"error": err.Error(),
+			})
+			return err
+		}
+	}
 
 	return nil
 }

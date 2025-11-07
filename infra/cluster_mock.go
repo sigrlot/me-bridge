@@ -31,7 +31,7 @@ func (m *MockCluster) Start() error {
 	// 模拟 BaseCluster 的行为，初始化所有节点
 	for _, node := range m.Nodes() {
 		if err := node.Init(); err != nil {
-			// 只记录错误，不返回（与 BaseCluster 行为一致）
+			return err
 		}
 	}
 	return nil
@@ -41,7 +41,7 @@ func (m *MockCluster) Stop() error {
 	// 模拟 BaseCluster 的行为，关闭所有节点
 	for _, node := range m.Nodes() {
 		if err := node.Close(); err != nil {
-			// 只记录错误，不返回（与 BaseCluster 行为一致）
+			return err
 		}
 	}
 	return nil

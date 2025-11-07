@@ -31,7 +31,7 @@ func NewRelayWithConfig(conf *config.RelayConfig) (*relayer.Relayer, error) {
 // NewEndpointWithConfig 使用配置创建端点
 func NewEndpointWithConfig(conf *config.EndpointConfig, errChan chan error) (*infra.Endpoint, error) {
 	// 创建客户端列表
-	var clients []infra.Node
+	clients := []infra.Node{}
 	for _, clientConf := range conf.Clients {
 		// 创建客户端
 		client, err := ClientFactor(conf, clientConf)
@@ -49,7 +49,7 @@ func NewEndpointWithConfig(conf *config.EndpointConfig, errChan chan error) (*in
 	// 获取构建器，用于根据客户端构建监听器和执行器
 	builder, err := ClientBuilderFactor(conf.Network)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get client builder for network %s: %v", conf.Network, err)
+		return nil, fmt.Errorf("failed to get client builder for network %s: %w", conf.Network, err)
 	}
 
 	// 创建集群，以保证客户端的可用性

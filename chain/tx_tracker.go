@@ -16,11 +16,10 @@ type TxChecker interface {
 // TxTracker 交易跟踪器
 // TODO: 支持全量交易结果入库，可能影响性能
 type TxTracker struct {
-	mu        sync.RWMutex
 	trackedTx TrackedTx // 当前跟踪的交易
-
 	txChecker TxChecker
 	errCh     chan error
+	logger    *log.Logger
 
 	maxWaitingTime time.Duration // 最大交易结果等待时间
 	// stuckTimeout time.Duration // 交易卡住判定时间
@@ -28,7 +27,8 @@ type TxTracker struct {
 	resultCh chan struct{}
 	stopCh   chan struct{}
 	wg       sync.WaitGroup
-	logger   *log.Logger
+
+	mu sync.RWMutex
 }
 
 // TrackedTx 被跟踪的交易
@@ -59,14 +59,14 @@ func NewTxTracker(checker TxChecker, maxWaitingTime time.Duration) *TxTracker {
 }
 
 // Track 开始跟踪一个交易
-func (t *TxTracker) Track(txHash, addres string, nonce uint64) {
+func (t *TxTracker) Track(txHash, address string, nonce uint64) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
 	t.trackedTx = TrackedTx{
 		Hash:    txHash,
 		Nonce:   nonce,
-		Address: addres,
+		Address: address,
 	}
 }
 

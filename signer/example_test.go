@@ -7,8 +7,8 @@ import (
 	"github.com/st-chain/me-bridge/signer/ipc"
 )
 
-// ExampleIPCSigner 演示 IPC 签名器使用
-func ExampleIPCSigner() {
+// Example 演示 IPC 签名器使用
+func Example() {
 	// 创建 IPC 客户端（同时支持多链）
 	client, err := ipc.NewClient("/tmp/signer.sock")
 	if err != nil {

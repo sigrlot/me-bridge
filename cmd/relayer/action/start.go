@@ -25,8 +25,8 @@ func StartAction(ctx *cli.Context) error {
 	}
 
 	// 解析并验证配置
-	var serverConfig *config.ServerConfig
-	if err := yaml.Unmarshal(yamlData, &serverConfig); err != nil {
+	serverConfig := &config.ServerConfig{}
+	if err := yaml.Unmarshal(yamlData, serverConfig); err != nil {
 		return fmt.Errorf("failed to parse YAML config: %w", err)
 	}
 	if err := serverConfig.Verify(); err != nil {

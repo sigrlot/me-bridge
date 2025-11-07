@@ -66,6 +66,9 @@ func NewBSCBuilderWithConfig(client infra.Node, oracle price.Oracle, conf *confi
 
 	// 创建执行器
 	signer, err := SignerFactory(conf.Type, conf.Signer)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to create signer: %w", err)
+	}
 	ethSigner, ok := signer.(sign.ETHSigner)
 	if !ok {
 		return nil, nil, fmt.Errorf("invalid signer type")

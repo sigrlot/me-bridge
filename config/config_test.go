@@ -75,6 +75,7 @@ func TestServerConfig_Verify(t *testing.T) {
 					Host:     "localhost",
 					Port:     "5432",
 					User:     "test",
+					Password: "test",
 					Database: "test_db",
 				},
 				Logger: &LogConfig{
@@ -103,6 +104,7 @@ func TestServerConfig_Verify(t *testing.T) {
 					Host:     "localhost",
 					Port:     "5432",
 					User:     "test",
+					Password: "test",
 					Database: "test_db",
 				},
 				Logger: &LogConfig{

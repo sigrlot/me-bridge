@@ -278,6 +278,10 @@ func (e *TransactionExecutor) executeRelaySetConfirmMsg(ctx context.Context, msg
 	}
 	// TODO: 添加gravityId
 	checkpoint, err := resp.RelayerSet.GetCheckpoint("gravityId")
+	if err != nil {
+		return fmt.Errorf("failed to get checkpoint: %w", err)
+	}
+
 	signature, err := ethSigner.SignEthData(ctx, checkpoint)
 	if err != nil {
 		return fmt.Errorf("failed to sign relayer set data: %w", err)
@@ -469,6 +473,9 @@ func (e *TransactionExecutor) executeOutgoingBatchConfirmMsg(ctx context.Context
 		TokenContract: msg.TokenContract,
 		Nonce:         msg.BatchNonce,
 	})
+	if err != nil {
+		return fmt.Errorf("failed to get batch request: %w", err)
+	}
 	checkpoint, err := batchResp.Batch.GetCheckpoint(e.gravityId) // TODO: 添加 gravityId
 	if err != nil {
 		return fmt.Errorf("failed to get batch checkpoint: %w", err)

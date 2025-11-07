@@ -2,6 +2,7 @@ package infra
 
 import (
 	"fmt"
+	"sync"
 
 	"github.com/st-chain/me-bridge/config"
 	"github.com/st-chain/me-bridge/oracle/price"
@@ -21,6 +22,7 @@ type Endpoint struct {
 	currentExecutor relayer.Executor
 
 	errCh chan error
+	mu    sync.RWMutex
 }
 
 // NewEndpoint 使用配置创建新的端点，并支持灵活的从集群中获取客户端
@@ -39,14 +41,19 @@ func (e *Endpoint) Start() error {
 
 // Stop 关闭端点的监听器和执行器
 func (e *Endpoint) Stop() error {
+	e.mu.Lock()
+	listener := e.currentListener
+	executor := e.currentExecutor
+	e.mu.Unlock()
+
 	// 关闭监听器和执行器
-	if e.currentListener != nil {
-		if err := e.currentListener.Close(); err != nil {
+	if listener != nil {
+		if err := listener.Close(); err != nil {
 			return fmt.Errorf("failed to close listener: %w", err)
 		}
 	}
-	if e.currentExecutor != nil {
-		if err := e.currentExecutor.Close(); err != nil {
+	if executor != nil {
+		if err := executor.Close(); err != nil {
 			return fmt.Errorf("failed to close executor: %w", err)
 		}
 	}
@@ -59,6 +66,9 @@ func (e *Endpoint) Stop() error {
 
 // Refresh 刷新端点的监听器和执行器
 func (e *Endpoint) Refresh(errCh chan error) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
 	e.errCh = errCh
 
 	// 关闭现有的监听器和执行器
@@ -106,8 +116,20 @@ func (e *Endpoint) Config() *config.EndpointConfig {
 }
 
 func (e *Endpoint) Status() relayer.EndpointStatus {
-	listenerStatue := e.currentListener.Status()
-	executorStatus := e.currentExecutor.Status()
+	e.mu.RLock()
+	listener := e.currentListener
+	executor := e.currentExecutor
+	e.mu.RUnlock()
+
+	if listener == nil || executor == nil {
+		return relayer.EndpointStatus{
+			Name:      e.Name(),
+			IsRunning: false,
+		}
+	}
+
+	listenerStatue := listener.Status()
+	executorStatus := executor.Status()
 
 	return relayer.EndpointStatus{
 		Name:      e.Name(),
@@ -119,10 +141,16 @@ func (e *Endpoint) Status() relayer.EndpointStatus {
 
 // Listener 获取当前监听器
 func (e *Endpoint) Listener() relayer.Listener {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+
 	return e.currentListener
 }
 
 // Executor 获取当前执行器
 func (e *Endpoint) Executor() relayer.Executor {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	
 	return e.currentExecutor
 }
