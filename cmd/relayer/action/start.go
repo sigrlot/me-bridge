@@ -35,7 +35,7 @@ func StartAction(ctx *cli.Context) error {
 	fmt.Printf("Load and verify config file %s successfully \n", configPath)
 
 	// 初始化日志
-	cfg := &serverConfig.Logger
+	cfg := serverConfig.Logger
 	logger, err := log.NewLogger(cfg.Level, cfg.Format, cfg.Output, cfg.Filename)
 	if err != nil {
 		return fmt.Errorf("failed to initialize logger: %w", err)

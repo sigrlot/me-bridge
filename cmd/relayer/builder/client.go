@@ -51,7 +51,7 @@ func NewBSCClientWithConfig(endpointConf *config.EndpointConfig, conf *config.Cl
 		return nil, fmt.Errorf("invalid chain ID: %s", chainID.String())
 	}
 
-	return bsc.NewClient(chainID, conf.RPCURL, time.Duration(endpointConf.Timeout)), nil
+	return bsc.NewClient(chainID, conf.RPCURL, time.Duration(endpointConf.Timeout)*time.Second), nil
 }
 
 // NewBSCBuilderWithConfig 使用配置创建BSC监听器和执行器
@@ -81,7 +81,7 @@ func NewBSCBuilderWithConfig(client infra.Node, oracle price.Oracle, conf *confi
 	if err != nil {
 		return nil, nil, err
 	}
-	txTrackr := chain.NewTxTracker(BSCClient, time.Duration(conf.MaxTxWaitTime))
+	txTrackr := chain.NewTxTracker(BSCClient, time.Duration(conf.MaxTxWaitTime)*time.Second)
 
 	executor := bsc.NewTransactionExecutor(
 		BSCClient,
@@ -102,7 +102,7 @@ func NewTronClientWithConfig(endpointConf *config.EndpointConfig, client *config
 		return nil, fmt.Errorf("invalid chain ID: %s", endpointConf.ChainID)
 	}
 
-	return tron.NewClient(chainId, client.RPCURL), nil
+	return tron.NewClient(chainId, client.RPCURL, time.Duration(endpointConf.Timeout)*time.Second), nil
 }
 
 // NewTronBuilderWithConfig 使用配置创建Tron监听器和执行器
@@ -138,7 +138,7 @@ func NewTronBuilderWithConfig(client infra.Node, oracle price.Oracle, conf *conf
 		}
 	}
 
-	txTrackr := chain.NewTxTracker(tronClient, time.Duration(conf.MaxTxWaitTime))
+	txTrackr := chain.NewTxTracker(tronClient, time.Duration(conf.MaxTxWaitTime)*time.Second)
 
 	executor := tron.NewTransactionExecutor(
 		tronClient,
@@ -185,7 +185,7 @@ func NewMetaBuilderWithConfig(client infra.Node, oracle price.Oracle, conf *conf
 	if err != nil {
 		return nil, nil, err
 	}
-	txTrackr := chain.NewTxTracker(metaClient, time.Duration(conf.MaxTxWaitTime))
+	txTrackr := chain.NewTxTracker(metaClient, time.Duration(conf.MaxTxWaitTime)*time.Second)
 
 	executor := meta.NewTransactionExecutor(
 		metaClient,
