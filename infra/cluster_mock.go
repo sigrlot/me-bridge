@@ -2,9 +2,21 @@ package infra
 
 import "sync"
 
+var _ Cluster = (*MockCluster)(nil)
+
 // MockCluster 是 cluster 接口的 mock 实现
 type MockCluster struct {
 	node Node
+}
+
+func (m *MockCluster) Nodes() []Node {
+	return []Node{m.node}
+}
+
+func (m *MockCluster) SetNodes(nodes []Node) {
+	if len(nodes) > 0 {
+		m.node = nodes[0]
+	}
 }
 
 func (m *MockCluster) RandomBest() Node {
@@ -13,6 +25,26 @@ func (m *MockCluster) RandomBest() Node {
 
 func (m *MockCluster) SetRandomBest(node Node) {
 	m.node = node
+}
+
+func (m *MockCluster) Start() error {
+	// 模拟 BaseCluster 的行为，初始化所有节点
+	for _, node := range m.Nodes() {
+		if err := node.Init(); err != nil {
+			// 只记录错误，不返回（与 BaseCluster 行为一致）
+		}
+	}
+	return nil
+}
+
+func (m *MockCluster) Stop() error {
+	// 模拟 BaseCluster 的行为，关闭所有节点
+	for _, node := range m.Nodes() {
+		if err := node.Close(); err != nil {
+			// 只记录错误，不返回（与 BaseCluster 行为一致）
+		}
+	}
+	return nil
 }
 
 func NewMockCluster(node Node) *MockCluster {

@@ -13,12 +13,12 @@ import (
 // TestNewEndpoint 测试创建新的 Endpoint
 func TestNewEndpoint(t *testing.T) {
 	mockCluster := &MockCluster{node: NewMockNode("test-node", 100)}
-	conf := config.EndpointConfig{
+	conf := &config.EndpointConfig{
 		Network: "ethereum",
 		ChainID: "1",
 	}
 
-	builder := func(client Node, oracle price.Oracle, c config.EndpointConfig) (relayer.Listener, relayer.Executor, error) {
+	builder := func(client Node, oracle price.Oracle, c *config.EndpointConfig) (relayer.Listener, relayer.Executor, error) {
 		return relayer.NewMockListener("test-listener"), relayer.NewMockExecutor("test-executor"), nil
 	}
 
@@ -56,12 +56,12 @@ func TestEndpoint_Name(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.want, func(t *testing.T) {
 			mockCluster := &MockCluster{node: NewMockNode("test-node", 100)}
-			conf := config.EndpointConfig{
+			conf := &config.EndpointConfig{
 				Network: tt.network,
 				ChainID: tt.chainID,
 			}
 
-			builder := func(client Node, oracle price.Oracle, c config.EndpointConfig) (relayer.Listener, relayer.Executor, error) {
+			builder := func(client Node, oracle price.Oracle, c *config.EndpointConfig) (relayer.Listener, relayer.Executor, error) {
 				return relayer.NewMockListener("listener"), relayer.NewMockExecutor("executor"), nil
 			}
 
@@ -77,7 +77,7 @@ func TestEndpoint_Name(t *testing.T) {
 
 // TestEndpoint_Config 测试 Endpoint 的配置返回值
 func TestEndpoint_Config(t *testing.T) {
-	conf := config.EndpointConfig{
+	conf := &config.EndpointConfig{
 		Network: "ethereum",
 		ChainID: "1",
 		Timeout: 30,
@@ -103,7 +103,7 @@ func TestEndpoint_Config(t *testing.T) {
 func TestEndpoint_Refresh(t *testing.T) {
 	var inputNode Node
 	var inputOracle price.Oracle
-	var inputConfig config.EndpointConfig
+	var inputConfig *config.EndpointConfig
 
 	// 准备：设置全局价格预言机
 	oracle := price.NewMockOracle()
@@ -117,7 +117,7 @@ func TestEndpoint_Refresh(t *testing.T) {
 	cluster := NewMockCluster(node)
 
 	// 创建测试builder，记录传入的节点
-	builder := func(_node Node, _oracle price.Oracle, _conf config.EndpointConfig) (relayer.Listener, relayer.Executor, error) {
+	builder := func(_node Node, _oracle price.Oracle, _conf *config.EndpointConfig) (relayer.Listener, relayer.Executor, error) {
 		inputNode = _node
 		inputOracle = _oracle
 		inputConfig = _conf
@@ -125,10 +125,11 @@ func TestEndpoint_Refresh(t *testing.T) {
 	}
 
 	// 创建 Endpoint
-	endpoint := NewEndpoint(cluster, config.EndpointConfig{Type: "test"}, builder)
+	endpoint := NewEndpoint(cluster, &config.EndpointConfig{Type: "test"}, builder)
 
 	// 刷新集群
-	err := endpoint.Refresh()
+	errCh := make(chan error, 1)
+	err := endpoint.Refresh(errCh)
 	if err != nil {
 		t.Fatalf("first Refresh() failed: %v", err)
 	}
@@ -151,13 +152,13 @@ func TestEndpoint_ConcurrentRefresh(t *testing.T) {
 	defer price.SetRootOracle(nil)
 
 	cluster := &MockCluster{node: NewMockNode("test-node", 100)}
-	conf := config.EndpointConfig{
+	conf := &config.EndpointConfig{
 		Network: "ethereum",
 		ChainID: "1",
 	}
 
 	var callCount atomic.Int32
-	builder := func(client Node, oracle price.Oracle, c config.EndpointConfig) (relayer.Listener, relayer.Executor, error) {
+	builder := func(client Node, oracle price.Oracle, c *config.EndpointConfig) (relayer.Listener, relayer.Executor, error) {
 		callCount.Add(1)
 		return relayer.NewMockListener("listener"), relayer.NewMockExecutor("executor"), nil
 	}
@@ -168,7 +169,8 @@ func TestEndpoint_ConcurrentRefresh(t *testing.T) {
 	done := make(chan bool)
 	for i := 0; i < 5; i++ {
 		go func() {
-			endpoint.Refresh()
+			errCh := make(chan error, 1)
+			endpoint.Refresh(errCh)
 			done <- true
 		}()
 	}
@@ -190,20 +192,21 @@ func TestEndpoint_Refresh_Error(t *testing.T) {
 	defer price.SetRootOracle(nil)
 
 	cluster := &MockCluster{node: NewMockNode("test-node", 100)}
-	conf := config.EndpointConfig{
+	conf := &config.EndpointConfig{
 		Network: "ethereum",
 		ChainID: "1",
 	}
 
 	// 创建一个返回错误的 builder
 	expectedErr := errors.New("builder error")
-	builder := func(client Node, oracle price.Oracle, c config.EndpointConfig) (relayer.Listener, relayer.Executor, error) {
+	builder := func(client Node, oracle price.Oracle, c *config.EndpointConfig) (relayer.Listener, relayer.Executor, error) {
 		return nil, nil, expectedErr
 	}
 
 	endpoint := NewEndpoint(cluster, conf, builder)
 
-	err := endpoint.Refresh()
+	errCh := make(chan error, 1)
+	err := endpoint.Refresh(errCh)
 	if err == nil {
 		t.Fatal("expected error from Refresh()")
 	}
@@ -216,7 +219,7 @@ func TestEndpoint_Refresh_Error(t *testing.T) {
 
 // TestEndpoint_Listener 测试 Endpoint 的 Listener 方法
 func TestEndpoint_Listener(t *testing.T) {
-	endpoint := NewEndpoint(nil, config.EndpointConfig{}, nil)
+	endpoint := NewEndpoint(nil, &config.EndpointConfig{}, nil)
 	listener := relayer.NewMockListener("test-listener")
 	endpoint.currentListener = listener
 
@@ -228,7 +231,7 @@ func TestEndpoint_Listener(t *testing.T) {
 
 // TestEndpoint_Executor 测试 Endpoint 的 Executor 方法
 func TestEndpoint_Executor(t *testing.T) {
-	endpoint := NewEndpoint(nil, config.EndpointConfig{}, nil)
+	endpoint := NewEndpoint(nil, &config.EndpointConfig{}, nil)
 	executor := relayer.NewMockExecutor("test-executor")
 	endpoint.currentExecutor = executor
 
@@ -241,7 +244,7 @@ func TestEndpoint_Executor(t *testing.T) {
 // TestEndpoint_Status 测试 Endpoint 的 Status 方法
 func TestEndpoint_Status(t *testing.T) {
 	cluster := &MockCluster{node: NewMockNode("test-node", 100)}
-	conf := config.EndpointConfig{
+	conf := &config.EndpointConfig{
 		Network: "ethereum",
 		ChainID: "1",
 	}
@@ -249,7 +252,7 @@ func TestEndpoint_Status(t *testing.T) {
 	listener := relayer.NewMockListener("test-listener")
 	executor := relayer.NewMockExecutor("test-executor")
 
-	builder := func(client Node, oracle price.Oracle, c config.EndpointConfig) (relayer.Listener, relayer.Executor, error) {
+	builder := func(client Node, oracle price.Oracle, c *config.EndpointConfig) (relayer.Listener, relayer.Executor, error) {
 		return listener, executor, nil
 	}
 
@@ -274,5 +277,48 @@ func TestEndpoint_Status(t *testing.T) {
 
 	if !status.IsRunning {
 		t.Error("expected Status().IsRunning to be true")
+	}
+}
+
+// TestEndpoint_StartStop 测试终端的启动和停止
+func TestEndpoint_StartStop(t *testing.T) {
+	node := NewMockNode("test-node", 100)
+	cluster := NewMockCluster(node)
+	conf := &config.EndpointConfig{
+		Network: "ethereum",
+		ChainID: "1",
+	}
+
+	listener := relayer.NewMockListener("test-listener")
+	executor := relayer.NewMockExecutor("test-executor")
+
+	builder := func(client Node, oracle price.Oracle, c *config.EndpointConfig) (relayer.Listener, relayer.Executor, error) {
+		return listener, executor, nil
+	}
+
+	endpoint := NewEndpoint(cluster, conf, builder)
+
+	// 启动
+	if err := endpoint.Start(); err != nil {
+		t.Fatalf("Start() failed: %v", err)
+	}
+
+	// 验证初始化
+	if !node.InitCalled() {
+		t.Error("expected node.Init() to be called")
+	}
+
+	// 设置 listener 和 executor
+	endpoint.currentListener = listener
+	endpoint.currentExecutor = executor
+
+	// 停止
+	if err := endpoint.Stop(); err != nil {
+		t.Fatalf("Stop() failed: %v", err)
+	}
+
+	// 验证清理
+	if !node.CloseCalled() {
+		t.Error("expected node.Close() to be called")
 	}
 }

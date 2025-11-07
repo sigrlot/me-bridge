@@ -1,7 +1,6 @@
 package relayer
 
 import (
-	"context"
 	"math/big"
 )
 
@@ -28,7 +27,7 @@ func (m *MockListener) Init(errCh chan error) error {
 	return m.initErr
 }
 
-func (m *MockListener) Subscribe(ctx context.Context, fromHeight uint64, msgChan chan<- Message) error {
+func (m *MockListener) Subscribe(fromHeight uint64, msgChan chan<- Message) error {
 	return nil
 }
 
@@ -73,7 +72,7 @@ func (m *MockExecutor) Init(errCh chan error) error {
 	return m.initErr
 }
 
-func (m *MockExecutor) Execute(ctx context.Context, msg Message) error {
+func (m *MockExecutor) Execute(msg Message) error {
 	return nil
 }
 

@@ -319,7 +319,7 @@ func (r *Relayer) buildBatchLoop() {
 				TokenContract: "",
 			}
 
-			if err := r.target.Executor().Execute(r.ctx, msg); err != nil {
+			if err := r.target.Executor().Execute(msg); err != nil {
 				r.logger.Error("Failed to build batch in target", map[string]any{"error": err})
 				// TODO: 构建失败处理（已有待处理batch、缺少交易等）
 				r.errCh <- fmt.Errorf("build batch error: %w", err)

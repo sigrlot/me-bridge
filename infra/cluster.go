@@ -87,12 +87,14 @@ func (c *BaseCluster) Start() error {
 	}
 
 	// 初始化所有节点
+	// TODO: 并行初始化
 	for _, node := range c.nodes {
 		if err := node.Init(); err != nil {
 			c.logger.Error("failed to initialize node", map[string]any{
 				"node":  node.Name(),
 				"error": err.Error(),
 			})
+			return err
 		}
 	}
 
@@ -112,12 +114,14 @@ func (c *BaseCluster) Stop() error {
 	}
 
 	// 关闭所有节点
+	// TODO: 并行关闭
 	for _, node := range c.nodes {
 		if err := node.Close(); err != nil {
 			c.logger.Error("failed to close node", map[string]any{
 				"node":  node.Name(),
 				"error": err.Error(),
 			})
+			return err
 		}
 	}
 

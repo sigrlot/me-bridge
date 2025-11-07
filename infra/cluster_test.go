@@ -6,8 +6,8 @@ import (
 	"time"
 )
 
-// TestNewCluster 测试创建新的集群
-func TestNewCluster(t *testing.T) {
+// TestNewBaseCluster 测试创建新的集群
+func TestNewBaseCluster(t *testing.T) {
 	nodes := []Node{
 		NewMockNode("node1", 100),
 		NewMockNode("node2", 200),
@@ -42,8 +42,7 @@ func TestCluster_ConcurrentAccess(t *testing.T) {
 	errCh := make(chan error, 10)
 	c := NewBaseCluster(nodes, 50*time.Millisecond, 10, errCh)
 
-	ctx := context.Background()
-	c.Start(ctx)
+	c.Start()
 	defer c.Stop()
 
 	// 并发读取
@@ -218,11 +217,7 @@ func TestCluster_MonitorLoop_UpdatesBest(t *testing.T) {
 	errCh := make(chan error, 10)
 	c := NewBaseCluster(nodes, 50*time.Millisecond, 10, errCh)
 
-	// 先进行一次初始计算
-	c.recomputeBest()
-
-	ctx := context.Background()
-	c.Start(ctx)
+	c.Start()
 	defer c.Stop()
 
 	// 初始最佳节点应该是 node1 或 node2
@@ -281,8 +276,7 @@ func TestCluster_StartStop(t *testing.T) {
 	errCh := make(chan error, 10)
 	c := NewBaseCluster(nodes, 100*time.Millisecond, 10, errCh)
 
-	ctx := context.Background()
-	err := c.Start(ctx)
+	err := c.Start()
 	if err != nil {
 		t.Fatalf("failed to start cluster: %v", err)
 	}
@@ -330,9 +324,11 @@ func TestCluster_CheckHeightLag(t *testing.T) {
 
 	// 差距超过 maxLag
 	node2.SetLatestHeight(120)
+
+	// 重新计算，node2 高度为 120，node1 为 100，差距 20 > maxLag 10
 	c.recomputeBest()
 
-	// 预期有错误发送到 errCh
+	// 应该有错误发送到 errCh
 	select {
 	case err := <-errCh:
 		if err == nil {
@@ -344,7 +340,6 @@ func TestCluster_CheckHeightLag(t *testing.T) {
 	}
 }
 
-// TestCluster_HandleError 测试错误处理
 func TestCluster_HandleError(t *testing.T) {
 	nodes := []Node{
 		NewMockNode("node1", 100),
