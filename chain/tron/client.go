@@ -2,6 +2,7 @@ package tron
 
 import (
 	"context"
+	"encoding/hex"
 	"fmt"
 	"math/big"
 	"sync"
@@ -9,39 +10,40 @@ import (
 	"time"
 
 	"github.com/fbsobreira/gotron-sdk/pkg/address"
-	"github.com/fbsobreira/gotron-sdk/pkg/client"
 	"github.com/fbsobreira/gotron-sdk/pkg/proto/api"
 	"github.com/fbsobreira/gotron-sdk/pkg/proto/core"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 
 	"github.com/st-chain/me-bridge/chain"
 	"github.com/st-chain/me-bridge/log"
+	"github.com/st-chain/me-bridge/utils"
 )
 
 var _ chain.Client = (*Client)(nil)
 
-// Tron 客户端
+// Client TRON 链客户端
 type Client struct {
-	chainID *big.Int
-	rpcURI  string
-	client  *client.GrpcClient
-	timeout time.Duration
-	logger  *log.Logger
-
-	// 当前区块高度
+	chainID       *big.Int
 	currentHeight atomic.Uint64
 
-	ctx     context.Context
-	cancel  context.CancelFunc
-	wg      sync.WaitGroup
-	stopped atomic.Bool
+	rpcURI   string
+	conn     *grpc.ClientConn
+	client   api.WalletClient
+	contract *Contract
+	timeout  time.Duration
+
+	ctx    context.Context
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
+
+	logger *log.Logger
 }
 
 // NewClient 创建新的 Tron 客户端实例
 func NewClient(
 	chainID *big.Int,
 	rpcURI string,
+	contractAddr string,
 	timeout time.Duration,
 ) *Client {
 	if timeout == 0 {
@@ -49,10 +51,11 @@ func NewClient(
 	}
 
 	return &Client{
-		chainID: chainID,
-		rpcURI:  rpcURI,
-		timeout: timeout,
-		logger:  log.WithComponent("tron-client"),
+		chainID:  chainID,
+		rpcURI:   rpcURI,
+		contract: NewContract(contractAddr, DefaultContractABI),
+		timeout:  timeout,
+		logger:   log.WithComponent("tron-client"),
 	}
 }
 
@@ -61,13 +64,12 @@ func (c *Client) Init() error {
 	c.ctx, c.cancel = context.WithCancel(context.Background())
 
 	// 连接 Tron 节点
-	cli := client.NewGrpcClient(c.rpcURI)
-	cli.SetTimeout(c.timeout)
-	err := cli.Start(grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := utils.NewGrpcClient(c.rpcURI, c.timeout)
 	if err != nil {
-		return err
+		return fmt.Errorf("failed to dial tron node: %w", err)
 	}
-	c.client = cli
+	c.conn = conn
+	c.client = api.NewWalletClient(conn)
 
 	// 启动监控循环
 	c.updateState()
@@ -111,8 +113,10 @@ func (c *Client) updateLoop() {
 
 // updateState 从节点获取最新的状态信息
 func (c *Client) updateState() error {
-	// 注意：不需要传入ctx，因为在Init的时候已经设置
-	block, err := c.client.GetNowBlock()
+	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
+	defer cancel()
+
+	block, err := c.client.GetNowBlock2(ctx, &api.EmptyMessage{})
 	if err != nil {
 		c.logger.Warn("Failed to update latest height", map[string]any{"error": err})
 		return err
@@ -128,15 +132,14 @@ func (c *Client) updateState() error {
 
 // Close 关闭并退出客户端
 func (c *Client) Close() error {
-	if c.stopped.Load() {
-		return nil
+	if c.cancel != nil {
+		c.cancel()
 	}
+	c.wg.Wait() // 等待所有协程退出
 
-	c.stopped.Store(true)
-	c.cancel() // 等待所有协程退出
-	c.wg.Wait()
-
-	c.client.Stop()
+	if c.conn != nil {
+		c.conn.Close()
+	}
 
 	c.logger.Info("Tron client closed")
 	return nil
@@ -147,37 +150,72 @@ func (c *Client) LatestHeight() uint64 {
 	return c.currentHeight.Load()
 }
 
-// GetAccount 获取账户信息
-func (c *Client) GetAccount(addr address.Address) (*core.Account, error) {
-	account, err := c.client.GetAccount(addr.Hex())
-	if err != nil {
-		return nil, err
-	}
-	return account, nil
-}
-
 // GetBalance 获取账户余额
 func (c *Client) GetBalance(addr address.Address) (*big.Int, error) {
-	account, err := c.GetAccount(addr)
+	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
+	defer cancel()
+
+	account, err := c.client.GetAccount(ctx, &core.Account{Address: addr.Bytes()})
 	if err != nil {
 		return nil, err
 	}
+
 	return big.NewInt(account.GetBalance()), nil
 }
 
 // GetAccountResource 获取账户资源
-func (c *Client) GetAccountResource(addr string) (*api.AccountResourceMessage, error) {
-	return c.client.GetAccountResource(addr)
+func (c *Client) GetAccountResource(addr address.Address) (*api.AccountResourceMessage, error) {
+	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
+	defer cancel()
+
+	return c.client.GetAccountResource(ctx, &core.Account{Address: addr.Bytes()})
+}
+
+// TriggerConstantContract 触发常量合约（使用 ABI 编码的数据）
+func (c *Client) TriggerConstantContract(
+	from address.Address,
+	contract address.Address,
+	data []byte,
+) (*api.TransactionExtention, error) {
+	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
+	defer cancel()
+
+	tx := &core.TriggerSmartContract{
+		OwnerAddress:    from.Bytes(),
+		ContractAddress: contract.Bytes(),
+		Data:            data,
+	}
+	return c.client.TriggerConstantContract(ctx, tx)
+}
+
+// TriggerContract 触发合约（使用 ABI 编码的数据）
+func (c *Client) TriggerContract(
+	from address.Address,
+	contract address.Address,
+	data []byte,
+) (*api.TransactionExtention, error) {
+	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
+	defer cancel()
+
+	tx := &core.TriggerSmartContract{
+		OwnerAddress:    from.Bytes(),
+		ContractAddress: contract.Bytes(),
+		Data:            data,
+	}
+	return c.client.TriggerContract(ctx, tx)
 }
 
 // WaitTransactionInfo 等待交易上链并返回回执
-func (c *Client) WaitTransactionInfo(txHash string, timeout time.Duration) (*core.TransactionInfo, error) {
+func (c *Client) WaitTransactionInfo(txHash []byte, timeout time.Duration) (*core.TransactionInfo, error) {
 	ctx, cancel := context.WithTimeout(c.ctx, timeout)
 	defer cancel()
 
 	for {
 		// 查询交易信息
-		transactionInfo, err := c.client.GetTransactionInfoByID(txHash)
+		queryCtx, queryCancel := context.WithTimeout(c.ctx, c.timeout)
+		transactionInfo, err := c.client.GetTransactionInfoById(queryCtx, &api.BytesMessage{Value: txHash})
+		queryCancel()
+
 		if err == nil && transactionInfo.Receipt != nil {
 			return transactionInfo, nil
 		}
@@ -193,7 +231,14 @@ func (c *Client) WaitTransactionInfo(txHash string, timeout time.Duration) (*cor
 
 // CheckTransaction 检查并更新交易状态
 func (c *Client) CheckTransaction(trackedTx *chain.TrackedTx, timeout time.Duration) error {
-	txInfo, err := c.WaitTransactionInfo(trackedTx.Hash, timeout)
+	txHash, err := hex.DecodeString(trackedTx.Hash)
+	if err != nil {
+		trackedTx.Success = false
+		trackedTx.Error = fmt.Errorf("invalid tx hash: %w", err)
+		return err
+	}
+
+	txInfo, err := c.WaitTransactionInfo(txHash, timeout)
 	if err != nil {
 		// 交易未找到或查询失败
 		trackedTx.Success = false

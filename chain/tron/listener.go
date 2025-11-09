@@ -10,6 +10,7 @@ import (
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/crypto"
+	"github.com/fbsobreira/gotron-sdk/pkg/proto/api"
 	"github.com/fbsobreira/gotron-sdk/pkg/proto/core"
 
 	"github.com/st-chain/me-bridge/log"
@@ -25,7 +26,6 @@ var (
 // EventListener 实现 relayer.Listener 接口，监听 Tron 链上的跨链事件
 type EventListener struct {
 	client        *Client
-	contract      *Contract
 	confirmBlocks uint64 // 确认区块数
 	status        *relayer.ListenerStatus
 
@@ -38,7 +38,7 @@ type EventListener struct {
 }
 
 // NewEventListener 创建新的 Tron 事件监听器
-func NewEventListener(client *Client, contract string, confirmBlocks uint64) *EventListener {
+func NewEventListener(client *Client, confirmBlocks uint64) *EventListener {
 	status := &relayer.ListenerStatus{
 		Name: client.Name() + "-listener",
 	}
@@ -48,7 +48,6 @@ func NewEventListener(client *Client, contract string, confirmBlocks uint64) *Ev
 
 	return &EventListener{
 		client:        client,
-		contract:      NewContract(contract, DefaultContractABI),
 		confirmBlocks: confirmBlocks,
 		status:        status,
 		logger:        log.WithComponent(client.Name() + "-listener"),
@@ -176,55 +175,36 @@ func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 	}
 }
 
-// CallContract 调用合约查询方法
-// func (c *Client) CallContract(ctx context.Context, fromAddress address.Address, methodName string, args ...interface{}) ([]interface{}, error) {
-// 	data, err := c.contractABI.Pack(methodName, args...)
-// 	if err != nil {
-// 		return nil, fmt.Errorf("failed to pack arguments: %w", err)
-// 	}
-// 	contractAddress, err := address.Base58ToAddress(c.contractAddress)
-// 	if err != nil {
-// 		return nil, fmt.Errorf("invalid contract address: %w", err)
-// 	}
-// 	contractCall := &core.TriggerSmartContract{
-// 		OwnerAddress:    fromAddress,
-// 		ContractAddress: contractAddress,
-// 		Data:            data,
-// 	}
-// 	// 查询合约
-// 	result, err := c.client.Client.TriggerConstantContract(ctx, contractCall)
-// 	if err != nil {
-// 		return nil, fmt.Errorf("failed to trigger constant contract: %w", err)
-// 	}
-// 	if len(result.GetConstantResult()) == 0 {
-// 		return nil, nil
-// 	}
-// 	// 解码返回结果
-// 	return c.contractABI.Unpack(methodName, result.GetConstantResult()[0])
-// }
-
 // parseBlock 解析单个区块
 func (l *EventListener) parseBlock(height int64) ([]relayer.Message, error) {
+	ctx, cancel := context.WithTimeout(l.ctx, l.client.timeout)
+	defer cancel()
+
 	msgs := []relayer.Message{}
 
-	block, err := l.client.client.GetBlockByNum(height)
+	// 获取区块信息
+	block, err := l.client.client.GetBlockByNum2(ctx, &api.NumberMessage{Num: height})
 	if err != nil {
 		return nil, fmt.Errorf("failed to get block %d: %w", height, err)
 	}
 
 	blockHeight := uint64(height)
 
-	// 解析区块中的所有交易日志
+	// 解析区块中的所有交易
 	for _, tx := range block.Transactions {
-		if tx.GetLogs() == nil {
-			continue
+		// 获取交易信息（包含日志）
+		txInfo, err := l.client.client.GetTransactionInfoById(ctx, &api.BytesMessage{Value: tx.GetTxid()})
+		if err != nil {
+			return nil, fmt.Errorf("failed to get transaction info for tx %x: %w", tx.GetTxid(), err)
 		}
 
-		for _, txLog := range tx.GetLogs() {
+		// 解析交易日志
+		for _, txLog := range txInfo.Log {
 			msg, err := l.parseEventWithHeight(txLog, blockHeight)
 			if err != nil {
 				l.logger.Error("Failed to parse log", map[string]any{
 					"block": height,
+					"txid":  fmt.Sprintf("%x", tx.GetTxid()),
 					"error": err,
 				})
 				return nil, fmt.Errorf("parse event failed: %w", err)
@@ -250,7 +230,7 @@ func (l *EventListener) parseBlock(height int64) ([]relayer.Message, error) {
 // parseEventWithHeight 解析事件日志为消息（带区块高度）
 func (l *EventListener) parseEventWithHeight(txLog *core.TransactionInfo_Log, blockHeight uint64) (relayer.Message, error) {
 	// 检查是否是目标合约的事件
-	if !strings.EqualFold(common.BytesToAddress(txLog.Address).Hex(), l.contract.Address) {
+	if !strings.EqualFold(common.BytesToAddress(txLog.Address).Hex(), l.client.contract.Address) {
 		return nil, nil
 	}
 
@@ -278,7 +258,8 @@ func (l *EventListener) parseAddBridgeTokenEvent(txLog *core.TransactionInfo_Log
 		return nil, fmt.Errorf("invalid AddBridgeTokenEvent: not enough topics")
 	}
 
-	event := l.contract.ABI.Events["AddBridgeTokenEvent"]
+	contract := l.client.contract
+	event := contract.ABI.Events["AddBridgeTokenEvent"]
 	values, err := event.Inputs.NonIndexed().Unpack(txLog.Data)
 	if err != nil {
 		return nil, fmt.Errorf("failed to unpack AddBridgeTokenEvent data: %w", err)
@@ -320,7 +301,8 @@ func (l *EventListener) parseSendToMeEvent(txLog *core.TransactionInfo_Log, bloc
 		return nil, fmt.Errorf("invalid SendToMeEvent: not enough topics")
 	}
 
-	event := l.contract.ABI.Events["SendToMeEvent"]
+	contract := l.client.contract
+	event := contract.ABI.Events["SendToMeEvent"]
 	values, err := event.Inputs.NonIndexed().Unpack(txLog.Data)
 	if err != nil {
 		return nil, fmt.Errorf("failed to unpack SendToMeEvent data: %w", err)

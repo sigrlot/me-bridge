@@ -22,17 +22,15 @@ var gasLimits = map[string]uint64{
 
 // TransactionExecutor 实现 relayer.Executor 接口，执行 BSC 链上的跨链交易
 type TransactionExecutor struct {
-	client   *Client
-	contract *Contract
-	status   *relayer.ExecutorStatus
-	errCh    chan error
-	logger   *log.Logger
+	client *Client
+	status *relayer.ExecutorStatus
+	errCh  chan error
+	logger *log.Logger
 
 	signer     sign.ETHSigner
 	minBalance *big.Int // 最小BSC余额预留
-
-	feeCalc   relayer.FeeCalculator
-	txTracker *chain.TxTracker // 交易跟踪器
+	feeCalc    relayer.FeeCalculator
+	txTracker  *chain.TxTracker // 交易跟踪器
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -41,7 +39,6 @@ type TransactionExecutor struct {
 // NewTransactionExecutor 创建新的 BSC 交易执行器
 func NewTransactionExecutor(
 	client *Client,
-	contract string,
 	signer sign.ETHSigner,
 	minBalance *big.Int,
 	feeCalc relayer.FeeCalculator,
@@ -51,7 +48,6 @@ func NewTransactionExecutor(
 
 	return &TransactionExecutor{
 		client:     client,
-		contract:   NewContract(contract, DefaultContractABI),
 		signer:     signer,
 		minBalance: minBalance,
 		feeCalc:    feeCalc,
@@ -136,13 +132,20 @@ func (e *TransactionExecutor) Execute(msg relayer.Message) error {
 
 // buildTx 构建交易
 func (e *TransactionExecutor) buildTx(ctx context.Context, to common.Address, data []byte) (*types.Transaction, error) {
-	// 获取当前 nonce 和 gas price
-	nonce := e.status.Nonce.Load()
-	gasPrice := e.client.GasPrice()
+	// 预估gas
+	// TODO: 增加配置项，决定是否预估
+	gasLimit, err := e.client.EstimateGas(to, data)
+	if err != nil {
+		return nil, fmt.Errorf("failed to estimate gas: %w", err)
+	}
 
-	// 构建交易
-	tx := types.NewTransaction(nonce, to, big.NewInt(0), gasLimits[""], new(big.Int).SetUint64(gasPrice), data)
-	return tx, nil
+	return types.NewTx(&types.LegacyTx{
+		Nonce:    e.status.Nonce.Load(),
+		GasPrice: new(big.Int).SetUint64(e.client.GasPrice()),
+		Gas:      uint64(float64(gasLimit) * 1.2),
+		To:       &to,
+		Data:     data,
+	}), nil
 }
 
 // sendTx 发送交易
@@ -179,7 +182,7 @@ func (e *TransactionExecutor) executeRelaySetUpdateMsg(ctx context.Context, msg 
 	})
 
 	// 获取方法的ABI
-	method, ok := e.contract.ABI.Methods["updateRelayerSet"]
+	method, ok := e.client.contract.ABI.Methods["updateRelayerSet"]
 	if !ok {
 		return fmt.Errorf("contract ABI does not contain method: updateRelayerSet")
 	}
@@ -206,7 +209,7 @@ func (e *TransactionExecutor) executeRelaySetUpdateMsg(ctx context.Context, msg 
 	})
 
 	// 构建并发送交易
-	tx, err := e.buildTx(ctx, common.HexToAddress(e.contract.Address), append(method.ID, data...))
+	tx, err := e.buildTx(ctx, common.HexToAddress(e.client.contract.Address), append(method.ID, data...))
 	if err != nil {
 		return fmt.Errorf("failed to build tx: %w", err)
 	}
@@ -228,7 +231,7 @@ func (e *TransactionExecutor) executeOutgoingBatchMsg(ctx context.Context, msg r
 	})
 
 	// 获取方法的ABI
-	method, ok := e.contract.ABI.Methods["submitBatch"]
+	method, ok := e.client.contract.ABI.Methods["submitBatch"]
 	if !ok {
 		return fmt.Errorf("contract ABI does not contain method: submitBatch")
 	}
@@ -258,7 +261,7 @@ func (e *TransactionExecutor) executeOutgoingBatchMsg(ctx context.Context, msg r
 	})
 
 	// 构建并发送交易
-	tx, err := e.buildTx(ctx, common.HexToAddress(e.contract.Address), append(method.ID, data...))
+	tx, err := e.buildTx(ctx, common.HexToAddress(e.client.contract.Address), append(method.ID, data...))
 	if err != nil {
 		return fmt.Errorf("failed to build tx: %w", err)
 	}

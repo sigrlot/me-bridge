@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/ethclient"
@@ -20,15 +21,16 @@ var _ chain.Client = (*Client)(nil)
 
 // BSC 客户端
 type Client struct {
-	chainID *big.Int
-	rpc     string
-	client  *ethclient.Client
-	timeout time.Duration
-	logger  *log.Logger
+	chainID  *big.Int
+	rpc      string
+	client   *ethclient.Client
+	contract *Contract
+	timeout  time.Duration
+	logger   *log.Logger
 
 	currentHeight   atomic.Uint64
 	currentGasPrice atomic.Uint64
-	maxGasPrice     uint64 // GasPrice上限（wei）
+	maxGasPrice     uint64 // GasPrice上限（wei）, 0表示不设上限
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -39,6 +41,8 @@ type Client struct {
 func NewClient(
 	chainID *big.Int,
 	rpc string,
+	contractAddr string,
+	maxGasPrice uint64,
 	timeout time.Duration,
 ) *Client {
 	if timeout == 0 {
@@ -46,10 +50,22 @@ func NewClient(
 	}
 
 	return &Client{
-		chainID: chainID,
-		rpc:     rpc,
-		timeout: timeout,
-		logger:  log.WithComponent("bsc-client"),
+		chainID:     chainID,
+		rpc:         rpc,
+		contract:    NewContract(contractAddr, DefaultContractABI),
+		timeout:     timeout,
+		maxGasPrice: maxGasPrice,
+		logger:      log.WithComponent("bsc-client"),
+	}
+}
+
+// SetMaxGasPrice 设置 Gas Price 上限（wei）
+func (c *Client) SetMaxGasPrice(maxGasPrice *big.Int) {
+	if maxGasPrice != nil && maxGasPrice.IsUint64() {
+		c.maxGasPrice = maxGasPrice.Uint64()
+		c.logger.Info("Max gas price set", map[string]any{
+			"maxGasPrice": maxGasPrice.String(),
+		})
 	}
 }
 
@@ -177,6 +193,19 @@ func (c *Client) GetNonce(address string) (uint64, error) {
 	defer cancel()
 
 	return c.client.PendingNonceAt(ctx, common.HexToAddress(address))
+}
+
+// EstimateGas 预估交易gas
+func (c *Client) EstimateGas(to common.Address, data []byte) (uint64, error) {
+	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
+	defer cancel()
+
+	msg := ethereum.CallMsg{
+		To:   &to,
+		Data: data,
+	}
+
+	return c.client.EstimateGas(ctx, msg)
 }
 
 // WaitTransactionReceipt 等待交易上链并返回回执

@@ -15,7 +15,6 @@ import (
 	"github.com/st-chain/me-bridge/chain"
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/relayer"
-	"github.com/st-chain/me-bridge/signer"
 	sign "github.com/st-chain/me-bridge/signer"
 	gravitypes "github.com/st-chain/me-hub/x/gravity/types"
 )
@@ -223,7 +222,7 @@ func (e *TransactionExecutor) buildTx(ctx context.Context, msg cosmostypes.Msg) 
 	}
 
 	// 设置签名
-	if err := txBuilder.SetSignatures(sig); err != nil {
+	if err = txBuilder.SetSignatures(sig); err != nil {
 		return nil, fmt.Errorf("keysigner: failed to set signatures: %w", err)
 	}
 
@@ -232,6 +231,25 @@ func (e *TransactionExecutor) buildTx(ctx context.Context, msg cosmostypes.Msg) 
 	if err != nil {
 		return nil, fmt.Errorf("keysigner: failed to encode tx: %w", err)
 	}
+
+	// 预执行检查：模拟交易执行，验证是否会成功
+	gasUsed, simResult, err := e.client.SimulateTransaction(txBytes)
+	if err != nil {
+		return nil, fmt.Errorf("transaction simulation failed: %w", err)
+	}
+
+	// 检查是否有足够的 gas
+	if gasUsed > e.gasLimit {
+		e.logger.Warn("Simulated gas usage exceeds gas limit", map[string]any{
+			"gasUsed":  gasUsed,
+			"gasLimit": e.gasLimit,
+		})
+	}
+
+	e.logger.Debug("Transaction simulation successful", map[string]any{
+		"gasUsed":   gasUsed,
+		"gasWanted": simResult.GasInfo.GasWanted,
+	})
 
 	return txBytes, nil
 }
@@ -272,7 +290,7 @@ func (e *TransactionExecutor) executeRelaySetConfirmMsg(ctx context.Context, msg
 	}
 
 	// TODO: 使用其他签名器
-	ethSigner, ok := e.signer.(signer.ETHSigner)
+	ethSigner, ok := e.signer.(sign.ETHSigner)
 	if !ok {
 		return fmt.Errorf("signer is not an ETHSigner")
 	}
@@ -464,7 +482,7 @@ func (e *TransactionExecutor) executeOutgoingBatchConfirmMsg(ctx context.Context
 		"timeout": msg.BatchTimeout,
 	})
 
-	ethSigner, ok := e.signer.(signer.ETHSigner)
+	ethSigner, ok := e.signer.(sign.ETHSigner)
 	if !ok {
 		return fmt.Errorf("signer is not an ETHSigner")
 	}

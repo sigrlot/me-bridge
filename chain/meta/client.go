@@ -9,9 +9,6 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/backoff"
-	"google.golang.org/grpc/credentials/insecure"
-	"google.golang.org/grpc/keepalive"
 
 	rpcclient "github.com/cometbft/cometbft/rpc/client/http"
 	"github.com/cosmos/cosmos-sdk/client/grpc/tmservice"
@@ -21,6 +18,7 @@ import (
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 	"github.com/st-chain/me-bridge/chain"
 	"github.com/st-chain/me-bridge/log"
+	"github.com/st-chain/me-bridge/utils"
 	gravitypes "github.com/st-chain/me-hub/x/gravity/types"
 )
 
@@ -45,10 +43,9 @@ type Client struct {
 
 	currentHeight atomic.Uint64
 
-	ctx     context.Context
-	cancel  context.CancelFunc
-	wg      sync.WaitGroup
-	stopped atomic.Bool
+	ctx    context.Context
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
 }
 
 // NewClient 创建 Meta 链客户端
@@ -58,6 +55,7 @@ func NewClient(chainID string, grpcURI, rpcURI string, timeout time.Duration) (*
 	}
 
 	// 创建RPC客户端
+	// TODO: 删除RPC客户端
 	rpcClient, err := rpcclient.New(rpcURI, "/websocket")
 	if err != nil {
 		return nil, fmt.Errorf("failed to create RPC client: %w", err)
@@ -68,7 +66,7 @@ func NewClient(chainID string, grpcURI, rpcURI string, timeout time.Duration) (*
 	}
 
 	// 创建gRPC客户端
-	conn, err := newConn(rpcURI, timeout)
+	conn, err := utils.NewGrpcClient(rpcURI, timeout)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create gRPC connection: %w", err)
 	}
@@ -90,35 +88,6 @@ func NewClient(chainID string, grpcURI, rpcURI string, timeout time.Duration) (*
 	}
 
 	return client, nil
-}
-
-// newConn 创建 gRPC 连接
-func newConn(target string, timeout time.Duration) (*grpc.ClientConn, error) {
-	conn, err := grpc.NewClient(target,
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
-		grpc.WithKeepaliveParams(keepalive.ClientParameters{
-			Time:                10 * time.Second,
-			Timeout:             timeout,
-			PermitWithoutStream: true,
-		}),
-		grpc.WithConnectParams(grpc.ConnectParams{
-			Backoff: backoff.Config{
-				BaseDelay:  1 * time.Second,
-				Multiplier: 1.6,
-				MaxDelay:   120 * time.Second,
-			},
-			MinConnectTimeout: timeout,
-		}),
-		grpc.WithDefaultCallOptions(
-			grpc.MaxCallSendMsgSize(100*1024*1024),
-			grpc.MaxCallRecvMsgSize(100*1024*1024),
-		),
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	return conn, nil
 }
 
 // Init 初始化客户端
@@ -178,12 +147,9 @@ func (c *Client) updateState() error {
 
 // Close 关闭并退出客户端
 func (c *Client) Close() error {
-	if c.stopped.Load() {
-		return nil
+	if c.cancel != nil {
+		c.cancel()
 	}
-
-	c.stopped.Store(true)
-	c.cancel()
 	c.wg.Wait()
 
 	c.conn.Close()
@@ -209,6 +175,34 @@ func (c *Client) GetBalance(address string) (*big.Int, error) {
 	}
 
 	return resp.Balance.Amount.BigInt(), nil
+}
+
+// SimulateTransaction 模拟交易执行，检查交易是否会成功
+func (c *Client) SimulateTransaction(txBytes []byte) (gasUsed uint64, result *tx.SimulateResponse, err error) {
+	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
+	defer cancel()
+
+	req := &tx.SimulateRequest{
+		TxBytes: txBytes,
+	}
+
+	resp, err := c.tx.Simulate(ctx, req)
+	if err != nil {
+		return 0, nil, fmt.Errorf("failed to simulate transaction: %w", err)
+	}
+
+	if resp.GasInfo == nil {
+		return 0, resp, fmt.Errorf("simulation returned nil GasInfo")
+	}
+
+	gasUsed = resp.GasInfo.GasUsed
+
+	c.logger.Debug("Transaction simulation successful", map[string]any{
+		"gasUsed":   gasUsed,
+		"gasWanted": resp.GasInfo.GasWanted,
+	})
+
+	return gasUsed, resp, nil
 }
 
 func (c *Client) GetAccountInfo(address string) (authtypes.AccountI, error) {

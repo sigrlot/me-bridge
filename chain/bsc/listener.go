@@ -30,7 +30,6 @@ var EventTopics = [][]common.Hash{
 // EventListener 实现 relayer.Listener 接口，监听 BSC 链上的跨链事件
 type EventListener struct {
 	client        *Client
-	contract      *Contract
 	confirmBlocks uint64 // 确认区块数
 	status        *relayer.ListenerStatus
 
@@ -43,7 +42,7 @@ type EventListener struct {
 }
 
 // NewEventListener 创建新的 BSC 事件监听器
-func NewEventListener(client *Client, contractAddress string, confirmBlocks uint64) *EventListener {
+func NewEventListener(client *Client, confirmBlocks uint64) *EventListener {
 	status := &relayer.ListenerStatus{
 		Name: client.Name() + "-listener",
 	}
@@ -53,7 +52,6 @@ func NewEventListener(client *Client, contractAddress string, confirmBlocks uint
 
 	return &EventListener{
 		client:        client,
-		contract:      NewContract(contractAddress, DefaultContractABI),
 		confirmBlocks: confirmBlocks,
 		status:        status,
 		logger:        log.WithComponent(client.Name() + "-listener"),
@@ -192,7 +190,7 @@ func (l *EventListener) parseBlock(height uint64) ([]relayer.Message, error) {
 	query := ethereum.FilterQuery{
 		FromBlock: block,
 		ToBlock:   block,
-		Addresses: []common.Address{common.HexToAddress(l.contract.Address)},
+		Addresses: []common.Address{common.HexToAddress(l.client.contract.Address)},
 		Topics:    EventTopics,
 	}
 
@@ -253,7 +251,7 @@ func (l *EventListener) parseAddBridgeTokenEvent(rawLog types.Log) (relayer.AddB
 	}
 
 	tokenContract := common.BytesToAddress(rawLog.Topics[1].Bytes()).Hex()
-	event := l.contract.ABI.Events["AddBridgeTokenEvent"]
+	event := l.client.contract.ABI.Events["AddBridgeTokenEvent"]
 	values, err := event.Inputs.NonIndexed().Unpack(rawLog.Data)
 	if err != nil {
 		return relayer.AddBridgeTokenMsg{}, fmt.Errorf("failed to unpack AddBridgeTokenEvent data: %w", err)
@@ -289,7 +287,7 @@ func (l *EventListener) parseSendToMeEvent(rawLog types.Log) (relayer.SendToMeMs
 		return relayer.SendToMeMsg{}, fmt.Errorf("unexpected event topic %s for SendToMeEvent", rawLog.Topics[0].Hex())
 	}
 
-	event := l.contract.ABI.Events["SendToMeEvent"]
+	event := l.client.contract.ABI.Events["SendToMeEvent"]
 	values, err := event.Inputs.NonIndexed().Unpack(rawLog.Data)
 	if err != nil {
 		return relayer.SendToMeMsg{}, fmt.Errorf("failed to unpack SendToMeEvent data: %w", err)

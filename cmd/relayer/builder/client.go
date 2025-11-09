@@ -51,7 +51,14 @@ func NewBSCClientWithConfig(endpointConf *config.EndpointConfig, conf *config.Cl
 		return nil, fmt.Errorf("invalid chain ID: %s", chainID.String())
 	}
 
-	return bsc.NewClient(chainID, conf.RPCURL, time.Duration(endpointConf.Timeout)*time.Second), nil
+	client := bsc.NewClient(chainID,
+		conf.RPCURL,
+		endpointConf.ContractAddr,
+		endpointConf.MaxGasPrice,
+		time.Duration(endpointConf.Timeout)*time.Second,
+	)
+
+	return client, nil
 }
 
 // NewBSCBuilderWithConfig 使用配置创建BSC监听器和执行器
@@ -62,7 +69,7 @@ func NewBSCBuilderWithConfig(client infra.Node, oracle price.Oracle, conf *confi
 	}
 
 	// 创建监听器
-	listener := bsc.NewEventListener(BSCClient, conf.ContractAddr, uint64(conf.Parse.ConfirmBlocks))
+	listener := bsc.NewEventListener(BSCClient, uint64(conf.Parse.ConfirmBlocks))
 
 	// 创建执行器
 	signer, err := SignerFactory(conf.Type, conf.Signer)
@@ -88,7 +95,6 @@ func NewBSCBuilderWithConfig(client infra.Node, oracle price.Oracle, conf *confi
 
 	executor := bsc.NewTransactionExecutor(
 		BSCClient,
-		conf.ContractAddr,
 		ethSigner,
 		minBalance,
 		feeCalculator,
@@ -105,7 +111,11 @@ func NewTronClientWithConfig(endpointConf *config.EndpointConfig, client *config
 		return nil, fmt.Errorf("invalid chain ID: %s", endpointConf.ChainID)
 	}
 
-	return tron.NewClient(chainId, client.RPCURL, time.Duration(endpointConf.Timeout)*time.Second), nil
+	return tron.NewClient(chainId,
+		client.RPCURL,
+		endpointConf.ContractAddr,
+		time.Duration(endpointConf.Timeout)*time.Second,
+	), nil
 }
 
 // NewTronBuilderWithConfig 使用配置创建Tron监听器和执行器
@@ -116,7 +126,7 @@ func NewTronBuilderWithConfig(client infra.Node, oracle price.Oracle, conf *conf
 	}
 
 	// 创建监听器
-	listener := tron.NewEventListener(tronClient, conf.ContractAddr, uint64(conf.Parse.ConfirmBlocks))
+	listener := tron.NewEventListener(tronClient, uint64(conf.Parse.ConfirmBlocks))
 
 	// 创建执行器
 	signer, err := SignerFactory(conf.Type, conf.Signer)
@@ -145,7 +155,6 @@ func NewTronBuilderWithConfig(client infra.Node, oracle price.Oracle, conf *conf
 
 	executor := tron.NewTransactionExecutor(
 		tronClient,
-		conf.ContractAddr,
 		tronSigner,
 		minBalance,
 		feeCalculator,
@@ -157,7 +166,12 @@ func NewTronBuilderWithConfig(client infra.Node, oracle price.Oracle, conf *conf
 
 // NewMetaClientWithConfig 使用配置创建Meta客户端
 func NewMetaClientWithConfig(endpointConf *config.EndpointConfig, conf *config.ClientConfig) (*meta.Client, error) {
-	return meta.NewClient(endpointConf.ChainID, conf.GRPCURL, conf.RPCURL, time.Duration(endpointConf.Timeout)*time.Second)
+	return meta.NewClient(
+		endpointConf.ChainID,
+		conf.GRPCURL,
+		conf.RPCURL,
+		time.Duration(endpointConf.Timeout)*time.Second,
+	)
 }
 
 // NewMetaBuilderWithConfig 使用配置创建Meta监听器和执行器
