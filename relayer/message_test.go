@@ -13,7 +13,7 @@ func TestRelaySetConfirmMsg_GetNonce(t *testing.T) {
 	}
 
 	nonceType, nonce := msg.GetNonce()
-	assert.Equal(t, RelayerNonce, nonceType)
+	assert.Equal(t, RelayerNonceType, nonceType)
 	assert.Equal(t, uint64(100), nonce)
 }
 
@@ -73,7 +73,7 @@ func TestRelaySetUpdateMsg_GetNonce(t *testing.T) {
 	}
 
 	nonceType, nonce := msg.GetNonce()
-	assert.Equal(t, RelayerNonce, nonceType)
+	assert.Equal(t, RelayerNonceType, nonceType)
 	assert.Equal(t, uint64(0), nonce)
 }
 
@@ -182,7 +182,7 @@ func TestAddBridgeTokenMsg_GetNonce(t *testing.T) {
 	}
 
 	nonceType, nonce := msg.GetNonce()
-	assert.Equal(t, EventNonce, nonceType)
+	assert.Equal(t, EventNonceType, nonceType)
 	assert.Equal(t, uint64(42), nonce)
 }
 
@@ -294,7 +294,7 @@ func TestSendToMeMsg_GetNonce(t *testing.T) {
 	}
 
 	nonceType, nonce := msg.GetNonce()
-	assert.Equal(t, EventNonce, nonceType)
+	assert.Equal(t, EventNonceType, nonceType)
 	assert.Equal(t, uint64(123), nonce)
 }
 
@@ -404,7 +404,7 @@ func TestCreateBatchMsg_GetNonce(t *testing.T) {
 	msg := CreateBatchMsg{}
 
 	nonceType, nonce := msg.GetNonce()
-	assert.Equal(t, BatchNonce, nonceType)
+	assert.Equal(t, BatchNonceType, nonceType)
 	assert.Equal(t, uint64(0), nonce)
 }
 
@@ -459,12 +459,12 @@ func TestCreateBatchMsg_Verify(t *testing.T) {
 
 // TestOutgoingBatchConfirmMsg_GetNonce 测试 OutgoingBatchConfirmMsg 的 GetNonce 方法
 func TestOutgoingBatchConfirmMsg_GetNonce(t *testing.T) {
-	msg := OutgoingBatchConfirmMsg{
+	msg := BatchConfirmMsg{
 		BatchNonce: 99,
 	}
 
 	nonceType, nonce := msg.GetNonce()
-	assert.Equal(t, BatchNonce, nonceType)
+	assert.Equal(t, BatchNonceType, nonceType)
 	assert.Equal(t, uint64(99), nonce)
 }
 
@@ -472,12 +472,12 @@ func TestOutgoingBatchConfirmMsg_GetNonce(t *testing.T) {
 func TestOutgoingBatchConfirmMsg_Verify(t *testing.T) {
 	tests := []struct {
 		name string
-		msg  OutgoingBatchConfirmMsg
+		msg  BatchConfirmMsg
 		want bool
 	}{
 		{
 			name: "valid message",
-			msg: OutgoingBatchConfirmMsg{
+			msg: BatchConfirmMsg{
 				Network:       "ethereum",
 				TokenContract: "0xToken",
 				TxIds:         "1,2,3",
@@ -487,7 +487,7 @@ func TestOutgoingBatchConfirmMsg_Verify(t *testing.T) {
 		},
 		{
 			name: "empty network",
-			msg: OutgoingBatchConfirmMsg{
+			msg: BatchConfirmMsg{
 				Network:       "",
 				TokenContract: "0xToken",
 				TxIds:         "1,2,3",
@@ -497,7 +497,7 @@ func TestOutgoingBatchConfirmMsg_Verify(t *testing.T) {
 		},
 		{
 			name: "empty token contract",
-			msg: OutgoingBatchConfirmMsg{
+			msg: BatchConfirmMsg{
 				Network:       "ethereum",
 				TokenContract: "",
 				TxIds:         "1,2,3",
@@ -507,7 +507,7 @@ func TestOutgoingBatchConfirmMsg_Verify(t *testing.T) {
 		},
 		{
 			name: "empty tx ids",
-			msg: OutgoingBatchConfirmMsg{
+			msg: BatchConfirmMsg{
 				Network:       "ethereum",
 				TokenContract: "0xToken",
 				TxIds:         "",
@@ -517,7 +517,7 @@ func TestOutgoingBatchConfirmMsg_Verify(t *testing.T) {
 		},
 		{
 			name: "zero batch timeout",
-			msg: OutgoingBatchConfirmMsg{
+			msg: BatchConfirmMsg{
 				Network:       "ethereum",
 				TokenContract: "0xToken",
 				TxIds:         "1,2,3",
@@ -544,7 +544,7 @@ func TestOutgoingBatchMsg_GetNonce(t *testing.T) {
 	}
 
 	nonceType, nonce := msg.GetNonce()
-	assert.Equal(t, BatchNonce, nonceType)
+	assert.Equal(t, BatchNonceType, nonceType)
 	assert.Equal(t, uint64(77), nonce)
 }
 

@@ -277,7 +277,7 @@ func (r *Relayer) processTargetMsg(msg Message) error {
 		executor := r.source.Executor()
 		return executor.Execute(msg)
 
-	case OutgoingBatchConfirmMsg:
+	case BatchConfirmMsg:
 		// 批量跨出确认消息：目标链 → 目标链
 		r.logger.Info("Routing batch confirm message to target executor", map[string]any{
 			"token":        m.TokenContract,

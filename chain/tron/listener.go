@@ -19,8 +19,10 @@ import (
 
 // Event topic signatures
 var (
-	AddBridgeTokenTopic = crypto.Keccak256Hash([]byte("AddBridgeTokenEvent(address,string,string,uint8,uint256)"))
-	SendToMeEventTopic  = crypto.Keccak256Hash([]byte("SendToMeEvent(address,address,string,uint256,uint256)"))
+	AddBridgeTokenTopic           = crypto.Keccak256Hash([]byte("AddBridgeTokenEvent(address,string,string,uint8,uint256)"))
+	SendToMeEventTopic            = crypto.Keccak256Hash([]byte("SendToMeEvent(address,address,string,uint256,uint256)"))
+	RelayerSetUpdatedTopic        = crypto.Keccak256Hash([]byte("RelayerSetUpdatedEvent(uint256,uint256,address[],uint256[])"))
+	TransactionBatchExecutedTopic = crypto.Keccak256Hash([]byte("TransactionBatchExecutedEvent(uint256,address,uint256)"))
 )
 
 // EventListener 实现 relayer.Listener 接口，监听 Tron 链上的跨链事件
@@ -200,7 +202,7 @@ func (l *EventListener) parseBlock(height int64) ([]relayer.Message, error) {
 
 		// 解析交易日志
 		for _, txLog := range txInfo.Log {
-			msg, err := l.parseEventWithHeight(txLog, blockHeight)
+			msg, err := l.parseEventWithHeight(txLog, blockHeight, tx)
 			if err != nil {
 				l.logger.Error("Failed to parse log", map[string]any{
 					"block": height,
@@ -228,7 +230,7 @@ func (l *EventListener) parseBlock(height int64) ([]relayer.Message, error) {
 }
 
 // parseEventWithHeight 解析事件日志为消息（带区块高度）
-func (l *EventListener) parseEventWithHeight(txLog *core.TransactionInfo_Log, blockHeight uint64) (relayer.Message, error) {
+func (l *EventListener) parseEventWithHeight(txLog *core.TransactionInfo_Log, blockHeight uint64, tx *api.TransactionExtention) (relayer.Message, error) {
 	// 检查是否是目标合约的事件
 	if !strings.EqualFold(common.BytesToAddress(txLog.Address).Hex(), l.client.contract.Address) {
 		return nil, nil
@@ -246,6 +248,10 @@ func (l *EventListener) parseEventWithHeight(txLog *core.TransactionInfo_Log, bl
 		return l.parseAddBridgeTokenEvent(txLog, blockHeight)
 	case SendToMeEventTopic:
 		return l.parseSendToMeEvent(txLog, blockHeight)
+	case RelayerSetUpdatedTopic:
+		return l.parseRelayerSetUpdatedEvent(txLog, blockHeight, tx)
+	case TransactionBatchExecutedTopic:
+		return l.parseTransactionBatchExecutedEvent(txLog, blockHeight, tx)
 	default:
 		// 不是目标事件，忽略
 		return nil, nil
@@ -336,4 +342,126 @@ func (l *EventListener) parseSendToMeEvent(txLog *core.TransactionInfo_Log, bloc
 	})
 
 	return msg, nil
+}
+
+// parseRelayerSetUpdatedEvent 解析 RelayerSetUpdatedEvent 事件
+func (l *EventListener) parseRelayerSetUpdatedEvent(txLog *core.TransactionInfo_Log, blockHeight uint64, tx *api.TransactionExtention) (relayer.Message, error) {
+	if len(txLog.Topics) < 2 {
+		return nil, fmt.Errorf("invalid RelayerSetUpdatedEvent: not enough topics")
+	}
+
+	// Topics[1] 是 indexed _newRelayerSetNonce
+	relayerSetNonce := new(big.Int).SetBytes(txLog.Topics[1]).Uint64()
+
+	// 解析非索引字段: _eventNonce, _relayers, _powers
+	contract := l.client.contract
+	event := contract.ABI.Events["RelayerSetUpdatedEvent"]
+	values, err := event.Inputs.NonIndexed().Unpack(txLog.Data)
+	if err != nil {
+		return nil, fmt.Errorf("failed to unpack RelayerSetUpdatedEvent data: %w", err)
+	}
+
+	eventNonce := values[0].(*big.Int).Uint64()
+	relayersRaw := values[1].([]common.Address)
+	powersRaw := values[2].([]*big.Int)
+
+	// 转换地址数组
+	members := make([]string, len(relayersRaw))
+	for i, addr := range relayersRaw {
+		members[i] = addr.Hex()
+	}
+
+	// 获取交易发送者地址
+	// Tron 交易的 owner_address 在 raw_data.contract[0].parameter.owner_address
+	var relayerAddress string
+	if tx.Transaction != nil && tx.Transaction.RawData != nil && len(tx.Transaction.RawData.Contract) > 0 {
+		ownerAddr := tx.Transaction.RawData.Contract[0].Parameter.GetValue()
+		// Tron 地址需要特殊处理，这里简化处理
+		relayerAddress = common.BytesToAddress(ownerAddr).Hex()
+	}
+
+	claimMsg := relayer.RelayerSetUpdateClaimMsg{
+		BaseMsg: relayer.BaseMessage{
+			Network: l.client.Name(),
+			Height:  blockHeight,
+			TxHash:  fmt.Sprintf("%x", tx.GetTxid()),
+		},
+		ChainName:       l.client.Name(),
+		EventNonce:      eventNonce,
+		RelayerSetNonce: relayerSetNonce,
+		Members:         members,
+		RelayerAddress:  relayerAddress,
+	}
+
+	if !claimMsg.Verify() {
+		return relayer.RelayerSetUpdateClaimMsg{}, fmt.Errorf("invalid RelayerSetUpdateClaimMsg data")
+	}
+
+	l.logger.Info("Parsed RelayerSetUpdatedEvent", map[string]any{
+		"eventNonce":      eventNonce,
+		"relayerSetNonce": relayerSetNonce,
+		"members":         members,
+		"powers":          powersRaw,
+		"relayerAddress":  relayerAddress,
+	})
+
+	return claimMsg, nil
+}
+
+// parseTransactionBatchExecutedEvent 解析 TransactionBatchExecutedEvent 事件
+func (l *EventListener) parseTransactionBatchExecutedEvent(txLog *core.TransactionInfo_Log, blockHeight uint64, tx *api.TransactionExtention) (relayer.Message, error) {
+	if len(txLog.Topics) < 3 {
+		return nil, fmt.Errorf("invalid TransactionBatchExecutedEvent: not enough topics")
+	}
+
+	// Topics[1] 是 indexed _batchNonce
+	batchNonce := new(big.Int).SetBytes(txLog.Topics[1]).Uint64()
+
+	// Topics[2] 是 indexed _token
+	tokenContract := common.BytesToAddress(txLog.Topics[2]).Hex()
+
+	// 解析非索引字段: _eventNonce
+	contract := l.client.contract
+	event := contract.ABI.Events["TransactionBatchExecutedEvent"]
+	values, err := event.Inputs.NonIndexed().Unpack(txLog.Data)
+	if err != nil {
+		return nil, fmt.Errorf("failed to unpack TransactionBatchExecutedEvent data: %w", err)
+	}
+
+	eventNonce := values[0].(*big.Int).Uint64()
+
+	// 获取交易发送者地址
+	var relayerAddress string
+	if tx.Transaction != nil && tx.Transaction.RawData != nil && len(tx.Transaction.RawData.Contract) > 0 {
+		ownerAddr := tx.Transaction.RawData.Contract[0].Parameter.GetValue()
+		relayerAddress = common.BytesToAddress(ownerAddr).Hex()
+	}
+
+	claimMsg := relayer.OutgoingBatchClaimMsg{
+		BaseMsg: relayer.BaseMessage{
+			Network: l.client.Name(),
+			Height:  blockHeight,
+			TxHash:  fmt.Sprintf("%x", tx.GetTxid()),
+		},
+		ChainName:      l.client.Name(),
+		BlockHeight:    blockHeight,
+		TokenContract:  tokenContract,
+		EventNonce:     eventNonce,
+		BatchNonce:     batchNonce,
+		RelayerAddress: relayerAddress,
+	}
+
+	if !claimMsg.Verify() {
+		return relayer.OutgoingBatchClaimMsg{}, fmt.Errorf("invalid OutgoingBatchClaimMsg data")
+	}
+
+	l.logger.Info("Parsed TransactionBatchExecutedEvent", map[string]any{
+		"batchNonce":     batchNonce,
+		"tokenContract":  tokenContract,
+		"eventNonce":     eventNonce,
+		"blockHeight":    blockHeight,
+		"relayerAddress": relayerAddress,
+	})
+
+	return claimMsg, nil
 }

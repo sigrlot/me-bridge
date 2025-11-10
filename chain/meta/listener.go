@@ -423,8 +423,8 @@ func (l *EventListener) parseRelayerSetConfirmEvent(ctx context.Context, event a
 }
 
 // parseRelayerSetConfirmEvent 解析批量转账事件
-func (l *EventListener) parseOutgoingBatchEvent(ctx context.Context, event abcitypes.Event) (relayer.OutgoingBatchConfirmMsg, error) {
-	msg := relayer.OutgoingBatchConfirmMsg{}
+func (l *EventListener) parseOutgoingBatchEvent(ctx context.Context, event abcitypes.Event) (relayer.BatchConfirmMsg, error) {
+	msg := relayer.BatchConfirmMsg{}
 	for _, attr := range event.Attributes {
 		switch attr.Key {
 		case gravitypes.AttributeKeyOutgoingBatchNonce:
@@ -437,7 +437,7 @@ func (l *EventListener) parseOutgoingBatchEvent(ctx context.Context, event abcit
 	}
 
 	if !msg.Verify() {
-		return relayer.OutgoingBatchConfirmMsg{}, fmt.Errorf("invalid OutgoingBatchConfirmMsg data")
+		return relayer.BatchConfirmMsg{}, fmt.Errorf("invalid OutgoingBatchConfirmMsg data")
 	}
 
 	l.logger.Info("Parsed OutgoingBatchEvent", map[string]any{

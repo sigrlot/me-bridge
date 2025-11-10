@@ -158,15 +158,19 @@ func (e *TransactionExecutor) Execute(msg relayer.Message) error {
 
 	switch m := msg.(type) {
 	case relayer.RelaySetConfirmMsg:
-		return e.executeRelaySetConfirmMsg(ctx, m)
+		return e.executeRelayerSetConfirmMsg(ctx, m)
+	case relayer.RelayerSetUpdateClaimMsg:
+		return e.executeRelayerSetUpdateClaimMsg(ctx, m)
 	case relayer.AddBridgeTokenMsg:
 		return e.executeAddBridgeTokenMsg(ctx, m)
 	case relayer.SendToMeMsg:
 		return e.executeSendToMeMsg(ctx, m)
 	case relayer.CreateBatchMsg:
 		return e.executeCreateBatchMsg(ctx, m)
-	case relayer.OutgoingBatchConfirmMsg:
+	case relayer.BatchConfirmMsg:
 		return e.executeOutgoingBatchConfirmMsg(ctx, m)
+	case relayer.OutgoingBatchClaimMsg:
+		return e.executeOutgoingBatchClaimMsg(ctx, m)
 	default:
 		return fmt.Errorf("unsupported message type: %T", msg)
 	}
@@ -276,7 +280,7 @@ func (e *TransactionExecutor) sendTx(ctx context.Context, txBytes []byte) (txHas
 	return resp.TxResponse.TxHash, nil
 }
 
-func (e *TransactionExecutor) executeRelaySetConfirmMsg(ctx context.Context, msg relayer.RelaySetConfirmMsg) error {
+func (e *TransactionExecutor) executeRelayerSetConfirmMsg(ctx context.Context, msg relayer.RelaySetConfirmMsg) error {
 	e.logger.Debug("Executing update relay set message", map[string]any{
 		"nonce": msg.RelayerNonce,
 	})
@@ -330,6 +334,60 @@ func (e *TransactionExecutor) executeRelaySetConfirmMsg(ctx context.Context, msg
 	e.logger.Info("ConfirmRelaySet transaction sent", map[string]any{
 		"txHash": txHash,
 		"nonce":  e.sequence.Load(),
+	})
+
+	return nil
+}
+
+// executeRelayerSetUpdateClaimMsg 执行中继器集合更新Claim消息
+func (e *TransactionExecutor) executeRelayerSetUpdateClaimMsg(ctx context.Context, msg relayer.RelayerSetUpdateClaimMsg) error {
+	e.logger.Debug("Executing relayer set update claim message", map[string]any{
+		"chainName":       msg.ChainName,
+		"eventNonce":      msg.EventNonce,
+		"relayerSetNonce": msg.RelayerSetNonce,
+		"members":         msg.Members,
+	})
+
+	// 将地址字符串转换为 BridgeValidator 数组
+	// 注意：这里假设 MsgRelayerSetUpdateClaim 需要 BridgeValidator 数组
+	// 如果只需要地址数组，可以直接使用 msg.Members
+	var members []gravitypes.BridgeValidator
+	for _, addr := range msg.Members {
+		members = append(members, gravitypes.BridgeValidator{
+			Power:           0, // TODO: 从链上查询或事件中获取 power
+			ExternalAddress: addr,
+		})
+	}
+
+	// 构建 Gravity Msg
+	gravityMsg := &gravitypes.MsgRelayerSetUpdateClaim{
+		EventNonce:      msg.EventNonce,
+		BlockHeight:     msg.BaseMsg.Height,
+		RelayerSetNonce: msg.RelayerSetNonce,
+		Members:         members,
+		RelayerAddress:  e.signer.CosmosAddress().String(),
+		ChainName:       msg.ChainName,
+	}
+
+	txBytes, err := e.buildTx(ctx, gravityMsg)
+	if err != nil {
+		e.logger.Error("Failed to build RelayerSetUpdateClaim transaction", map[string]any{
+			"error": err,
+			"nonce": e.sequence.Load(),
+		})
+		return fmt.Errorf("failed to build RelayerSetUpdateClaim transaction: %w", err)
+	}
+
+	txHash, err := e.sendTx(ctx, txBytes)
+	if err != nil {
+		return err
+	}
+
+	e.logger.Info("RelayerSetUpdateClaim transaction sent", map[string]any{
+		"txHash":          txHash,
+		"nonce":           e.sequence.Load(),
+		"eventNonce":      msg.EventNonce,
+		"relayerSetNonce": msg.RelayerSetNonce,
 	})
 
 	return nil
@@ -475,7 +533,7 @@ func (e *TransactionExecutor) executeCreateBatchMsg(ctx context.Context, msg rel
 }
 
 // executeOutgoingBatchConfirmMsg 执行创建批次确认消息
-func (e *TransactionExecutor) executeOutgoingBatchConfirmMsg(ctx context.Context, msg relayer.OutgoingBatchConfirmMsg) error {
+func (e *TransactionExecutor) executeOutgoingBatchConfirmMsg(ctx context.Context, msg relayer.BatchConfirmMsg) error {
 	e.logger.Debug("Executing create batch message", map[string]any{
 		"nonce":   msg.BatchNonce,
 		"txIds":   msg.TxIds,
@@ -542,6 +600,51 @@ func (e *TransactionExecutor) executeOutgoingBatchConfirmMsg(ctx context.Context
 	e.logger.Info("CreateBatch transaction sent", map[string]any{
 		"txHash": txResp.TxResponse.TxHash,
 		"nonce":  e.sequence.Load(),
+	})
+
+	return nil
+}
+
+// executeOutgoingBatchClaimMsg 执行批量跨出Claim消息
+func (e *TransactionExecutor) executeOutgoingBatchClaimMsg(ctx context.Context, msg relayer.OutgoingBatchClaimMsg) error {
+	e.logger.Debug("Executing outgoing batch claim message", map[string]any{
+		"chainName":     msg.ChainName,
+		"eventNonce":    msg.EventNonce,
+		"batchNonce":    msg.BatchNonce,
+		"tokenContract": msg.TokenContract,
+		"blockHeight":   msg.BlockHeight,
+	})
+
+	// 构建 Gravity Msg
+	gravityMsg := &gravitypes.MsgSendToExternalClaim{
+		EventNonce:     msg.EventNonce,
+		BlockHeight:    msg.BlockHeight,
+		BatchNonce:     msg.BatchNonce,
+		TokenContract:  msg.TokenContract,
+		RelayerAddress: e.signer.CosmosAddress().String(),
+		ChainName:      msg.ChainName,
+	}
+
+	txBytes, err := e.buildTx(ctx, gravityMsg)
+	if err != nil {
+		e.logger.Error("Failed to build SendToExternalClaim transaction", map[string]any{
+			"error": err,
+			"nonce": e.sequence.Load(),
+		})
+		return fmt.Errorf("failed to build SendToExternalClaim transaction: %w", err)
+	}
+
+	txHash, err := e.sendTx(ctx, txBytes)
+	if err != nil {
+		return err
+	}
+
+	e.logger.Info("SendToExternalClaim transaction sent", map[string]any{
+		"txHash":      txHash,
+		"nonce":       e.sequence.Load(),
+		"eventNonce":  msg.EventNonce,
+		"batchNonce":  msg.BatchNonce,
+		"blockHeight": msg.BlockHeight,
 	})
 
 	return nil
