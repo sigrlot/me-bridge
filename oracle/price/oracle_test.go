@@ -6,6 +6,8 @@ import (
 	"math/big"
 	"testing"
 	"time"
+
+	"github.com/st-chain/me-bridge/types"
 )
 
 func waitForCondition(t *testing.T, timeout time.Duration, fn func() bool) {
@@ -21,8 +23,8 @@ func waitForCondition(t *testing.T, timeout time.Duration, fn func() bool) {
 }
 
 func TestPriceOracle_StartAndStop(t *testing.T) {
-	mock := NewMockExchange("mock", 1, true, map[string]*big.Float{TokenTRON: big.NewFloat(100)})
-	oracle := NewPriceOracle([]string{TokenTRON}, []Exchange{mock}, NewFilter(1, 1), time.Minute, 10*time.Millisecond, 1)
+	mock := NewMockExchange("mock", 1, true, map[types.TokenType]*big.Float{types.TokenTRON: big.NewFloat(100)})
+	oracle := NewPriceOracle([]types.TokenType{types.TokenTRON}, []Exchange{mock}, NewFilter(1, 1), time.Minute, 10*time.Millisecond, 1)
 
 	// 启动预言机
 	ctx := context.Background()
@@ -49,8 +51,8 @@ func TestPriceOracle_StartAndStop(t *testing.T) {
 }
 
 func TestPriceOracle_GetPrice(t *testing.T) {
-	exchange := NewMockExchange("mock", 1, true, map[string]*big.Float{TokenTRON: big.NewFloat(100)})
-	oracle := NewPriceOracle([]string{TokenTRON}, []Exchange{exchange}, NewFilter(1, 1), time.Minute, time.Minute, 1)
+	exchange := NewMockExchange("mock", 1, true, map[types.TokenType]*big.Float{types.TokenTRON: big.NewFloat(100)})
+	oracle := NewPriceOracle([]types.TokenType{types.TokenTRON}, []Exchange{exchange}, NewFilter(1, 1), time.Minute, time.Minute, 1)
 
 	ctx := context.Background()
 	if err := oracle.Start(ctx); err != nil {
@@ -59,7 +61,7 @@ func TestPriceOracle_GetPrice(t *testing.T) {
 	defer oracle.Stop()
 
 	// 首次调用查询交易所
-	price, err := oracle.GetPrice(ctx, TokenTRON)
+	price, err := oracle.GetPrice(ctx, types.TokenTRON)
 	if err != nil {
 		t.Fatalf("GetPrice failed on first call: %v", err)
 	}
@@ -68,10 +70,10 @@ func TestPriceOracle_GetPrice(t *testing.T) {
 	}
 
 	// 修改交易所价格
-	exchange.SetPrice(TokenTRON, big.NewFloat(200))
+	exchange.SetPrice(types.TokenTRON, big.NewFloat(200))
 
 	// 再次调用，价格不刷新（使用缓存）
-	price, err = oracle.GetPrice(ctx, TokenTRON)
+	price, err = oracle.GetPrice(ctx, types.TokenTRON)
 	if err != nil {
 		t.Fatalf("GetPrice failed on cached read: %v", err)
 	}
@@ -81,11 +83,11 @@ func TestPriceOracle_GetPrice(t *testing.T) {
 
 	// 强制缓存过期
 	oracle.priceMutex.Lock()
-	oracle.priceCache[TokenTRON].Timestamp = time.Now().Add(-time.Hour)
+	oracle.priceCache[types.TokenTRON].Timestamp = time.Now().Add(-time.Hour)
 	oracle.priceMutex.Unlock()
 
 	// 再次调用，价格刷新
-	price, err = oracle.GetPrice(ctx, TokenTRON)
+	price, err = oracle.GetPrice(ctx, types.TokenTRON)
 	if err != nil {
 		t.Fatalf("GetPrice failed after cache expiry: %v", err)
 	}
@@ -95,11 +97,11 @@ func TestPriceOracle_GetPrice(t *testing.T) {
 }
 
 func TestPriceOracle_GetPrices(t *testing.T) {
-	mock := NewMockExchange("mock", 1, true, map[string]*big.Float{TokenTRON: big.NewFloat(42), TokenBNB: big.NewFloat(42)})
-	oracle := NewPriceOracle([]string{TokenTRON, TokenBNB}, []Exchange{mock}, NewFilter(1, 1), time.Minute, time.Minute, 1)
+	mock := NewMockExchange("mock", 1, true, map[types.TokenType]*big.Float{types.TokenTRON: big.NewFloat(42), types.TokenBNB: big.NewFloat(42)})
+	oracle := NewPriceOracle([]types.TokenType{types.TokenTRON, types.TokenBNB}, []Exchange{mock}, NewFilter(1, 1), time.Minute, time.Minute, 1)
 
 	ctx := context.Background()
-	result, err := oracle.GetPrices(ctx, []string{TokenTRON, TokenBNB})
+	result, err := oracle.GetPrices(ctx, []types.TokenType{types.TokenTRON, types.TokenBNB})
 	if err != nil {
 		t.Fatalf("GetPrices failed: %v", err)
 	}
@@ -108,7 +110,7 @@ func TestPriceOracle_GetPrices(t *testing.T) {
 		t.Fatalf("expected 2 prices, got %d", len(result))
 	}
 
-	for _, token := range []string{TokenTRON, TokenBNB} {
+	for _, token := range []types.TokenType{types.TokenTRON, types.TokenBNB} {
 		data, ok := result[token]
 		if !ok {
 			t.Fatalf("missing price for token %s", token)
@@ -123,12 +125,12 @@ func TestPriceOracle_GetPrices(t *testing.T) {
 }
 
 func TestPriceOracle_FetchPricesFromExchanges(t *testing.T) {
-	healthy := NewMockExchange("healthy", 1, true, map[string]*big.Float{TokenTRON: big.NewFloat(10)})
-	unhealthy := NewMockExchange("unhealthy", 1, false, map[string]*big.Float{TokenTRON: big.NewFloat(20)})
-	oracle := NewPriceOracle([]string{TokenTRON, TokenBNB}, []Exchange{healthy, unhealthy}, NewFilter(1, 1), time.Minute, time.Minute, 1)
+	healthy := NewMockExchange("healthy", 1, true, map[types.TokenType]*big.Float{types.TokenTRON: big.NewFloat(10)})
+	unhealthy := NewMockExchange("unhealthy", 1, false, map[types.TokenType]*big.Float{types.TokenTRON: big.NewFloat(20)})
+	oracle := NewPriceOracle([]types.TokenType{types.TokenTRON, types.TokenBNB}, []Exchange{healthy, unhealthy}, NewFilter(1, 1), time.Minute, time.Minute, 1)
 
 	ctx := context.Background()
-	points, err := oracle.fetchPricesFromExchanges(ctx, TokenTRON)
+	points, err := oracle.fetchPricesFromExchanges(ctx, types.TokenTRON)
 	if err != nil {
 		t.Fatalf("fetchPricesFromExchanges failed: %v", err)
 	}
@@ -147,7 +149,7 @@ func TestPriceOracle_FetchPricesFromExchanges(t *testing.T) {
 }
 
 func TestPriceOracle_CalculateWeightedMedian(t *testing.T) {
-	oracle := NewPriceOracle([]string{TokenTRON, TokenBNB}, nil, DefaultFilter(), time.Minute, time.Minute, 0)
+	oracle := NewPriceOracle([]types.TokenType{types.TokenTRON, types.TokenBNB}, nil, DefaultFilter(), time.Minute, time.Minute, 0)
 	prices := []PricePoint{
 		NewPricePoint("a", "", big.NewFloat(100), 1, time.Now()),
 		NewPricePoint("b", "", big.NewFloat(200), 2, time.Now()),
@@ -162,13 +164,13 @@ func TestPriceOracle_CalculateWeightedMedian(t *testing.T) {
 }
 
 func TestPriceOracle_AppliesPriceChangeLimit(t *testing.T) {
-	mock := NewMockExchange("mock", 1, true, map[string]*big.Float{TokenTRON: big.NewFloat(100)})
+	mock := NewMockExchange("mock", 1, true, map[types.TokenType]*big.Float{types.TokenTRON: big.NewFloat(100)})
 	filter := NewFilter(1, 1)
-	oracle := NewPriceOracle([]string{TokenTRON, TokenBNB}, []Exchange{mock}, filter, time.Minute, time.Minute, 0.1)
+	oracle := NewPriceOracle([]types.TokenType{types.TokenTRON, types.TokenBNB}, []Exchange{mock}, filter, time.Minute, time.Minute, 0.1)
 	ctx := context.Background()
 
 	// 初始价格为100
-	price, err := oracle.GetPrice(ctx, TokenTRON)
+	price, err := oracle.GetPrice(ctx, types.TokenTRON)
 	if err != nil {
 		t.Fatalf("GetPrice failed: %v", err)
 	}
@@ -179,12 +181,12 @@ func TestPriceOracle_AppliesPriceChangeLimit(t *testing.T) {
 
 	// 强制缓存过期
 	oracle.priceMutex.Lock()
-	oracle.priceCache[TokenTRON].Timestamp = time.Now().Add(-time.Hour)
+	oracle.priceCache[types.TokenTRON].Timestamp = time.Now().Add(-time.Hour)
 	oracle.priceMutex.Unlock()
 
 	// 调整价格为200，阻尼限制（上升）价格为110
-	mock.SetPrice(TokenTRON, big.NewFloat(200))
-	price, err = oracle.GetPrice(ctx, TokenTRON)
+	mock.SetPrice(types.TokenTRON, big.NewFloat(200))
+	price, err = oracle.GetPrice(ctx, types.TokenTRON)
 	if err != nil {
 		t.Fatalf("GetPrice failed after cache expiry: %v", err)
 	}
@@ -198,12 +200,12 @@ func TestPriceOracle_AppliesPriceChangeLimit(t *testing.T) {
 
 	// 强制缓存过期
 	oracle.priceMutex.Lock()
-	oracle.priceCache[TokenTRON].Timestamp = time.Now().Add(-time.Hour)
+	oracle.priceCache[types.TokenTRON].Timestamp = time.Now().Add(-time.Hour)
 	oracle.priceMutex.Unlock()
 
 	// 调整价格为50，阻尼限制（下降）价格为
-	mock.SetPrice(TokenTRON, big.NewFloat(50))
-	price, err = oracle.GetPrice(ctx, TokenTRON)
+	mock.SetPrice(types.TokenTRON, big.NewFloat(50))
+	price, err = oracle.GetPrice(ctx, types.TokenTRON)
 	if err != nil {
 		t.Fatalf("GetPrice failed after second cache expiry: %v", err)
 	}
@@ -218,16 +220,16 @@ func TestPriceOracle_AppliesPriceChangeLimit(t *testing.T) {
 
 func TestPriceOracle_CalculateConfidence(t *testing.T) {
 	exchanges := []Exchange{
-		NewMockExchange("a", 1, true, map[string]*big.Float{TokenTRON: big.NewFloat(100)}),
-		NewMockExchange("b", 1, true, map[string]*big.Float{TokenTRON: big.NewFloat(100)}),
-		NewMockExchange("c", 1, true, map[string]*big.Float{TokenTRON: big.NewFloat(100)}),
-		NewMockExchange("d", 1, true, map[string]*big.Float{TokenTRON: big.NewFloat(100)}),
+		NewMockExchange("a", 1, true, map[types.TokenType]*big.Float{types.TokenTRON: big.NewFloat(100)}),
+		NewMockExchange("b", 1, true, map[types.TokenType]*big.Float{types.TokenTRON: big.NewFloat(100)}),
+		NewMockExchange("c", 1, true, map[types.TokenType]*big.Float{types.TokenTRON: big.NewFloat(100)}),
+		NewMockExchange("d", 1, true, map[types.TokenType]*big.Float{types.TokenTRON: big.NewFloat(100)}),
 	}
-	oracle := NewPriceOracle([]string{TokenTRON, TokenBNB}, exchanges, DefaultFilter(), time.Minute, time.Minute, 0)
+	oracle := NewPriceOracle([]types.TokenType{types.TokenTRON, types.TokenBNB}, exchanges, DefaultFilter(), time.Minute, time.Minute, 0)
 
 	prices := []PricePoint{
-		NewPricePoint("a", TokenTRON, big.NewFloat(100), 1, time.Now()),
-		NewPricePoint("b", TokenTRON, big.NewFloat(100), 1, time.Now()),
+		NewPricePoint("a", types.TokenTRON, big.NewFloat(100), 1, time.Now()),
+		NewPricePoint("b", types.TokenTRON, big.NewFloat(100), 1, time.Now()),
 	}
 	confidence := oracle.calculateConfidence(prices)
 	expected := 0.75

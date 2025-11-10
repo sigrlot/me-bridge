@@ -16,6 +16,7 @@ import (
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/relayer"
 	sign "github.com/st-chain/me-bridge/signer"
+	"github.com/st-chain/me-bridge/types"
 	gravitypes "github.com/st-chain/me-hub/x/gravity/types"
 )
 
@@ -486,10 +487,19 @@ func (e *TransactionExecutor) executeSendToMeMsg(ctx context.Context, msg relaye
 func (e *TransactionExecutor) executeCreateBatchMsg(ctx context.Context, msg relayer.CreateBatchMsg) error {
 	e.logger.Debug("Executing create batch message", map[string]any{})
 
+	// TODO: 根据合约选择Token类型
+	tokenType := types.TokenBNB
+
+	// 计算最低费用
+	minFee, err := e.feeCalc.CalculateFee(tokenType, big.NewFloat(0.1))
+	if err != nil {
+		return fmt.Errorf("failed to calculate minimum fee: %w", err)
+	}
+
 	gravityMsg := &gravitypes.MsgRequestBatch{
 		Sender:     e.signer.CosmosAddress().String(),
 		Denom:      msg.TokenContract,
-		MinimumFee: cosmostypes.NewInt(0), // TODO: 计算合适的最低费用
+		MinimumFee: cosmostypes.NewIntFromBigInt(types.GetBaseAmount(tokenType, minFee)),
 		FeeReceive: e.signer.CosmosAddress().String(),
 		ChainName:  msg.Network,
 		BaseFee:    cosmostypes.NewInt(0),

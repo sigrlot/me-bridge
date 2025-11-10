@@ -8,6 +8,7 @@ import (
 	"github.com/st-chain/me-bridge/config"
 	"github.com/st-chain/me-bridge/oracle/price"
 	"github.com/st-chain/me-bridge/relayer"
+	"github.com/st-chain/me-bridge/types"
 )
 
 // NewFeeCalculatorFromConfig 使用配置创建费用计算器
@@ -58,7 +59,7 @@ func NewFeeCalculatorFromConfig(oracle price.Oracle, conf *config.FeeCalculatorC
 // NewPriceOracleFromConfig 使用配置创建价格预言机
 func NewPriceOracleFromConfig(conf *config.PriceOracleConfig) (price.Oracle, error) {
 	// 支持的代币列表
-	tokens := price.DefaultTokens()
+	tokens := types.DefaultTokens()
 
 	// 创建交易所实例
 	exchanges := []price.Exchange{}

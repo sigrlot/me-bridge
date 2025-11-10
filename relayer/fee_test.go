@@ -6,12 +6,13 @@ import (
 	"testing"
 
 	"github.com/st-chain/me-bridge/oracle/price"
+	"github.com/st-chain/me-bridge/types"
 	"github.com/stretchr/testify/assert"
 )
 
 // TestNewComplexFeeCalculator 测试创建复合费用计算器
 func TestNewComplexFeeCalculator(t *testing.T) {
-	oracle := price.NewPriceOracle([]string{}, []price.Exchange{}, nil, 0, 0, 0)
+	oracle := price.NewPriceOracle([]types.TokenType{}, []price.Exchange{}, nil, 0, 0, 0)
 	fixedFee := big.NewFloat(1.0)
 	percentage := big.NewFloat(0.01)
 	minFee := big.NewFloat(0.5)
@@ -99,7 +100,7 @@ func TestComplexFeeCalculator_CalculateFee(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			oracle := price.NewMockOracle()
-			oracle.SetPrice("TOKEN", &price.PriceData{Price: big.NewFloat(tt.tokenPrice)})
+			oracle.SetPrice(types.TokenType("TOKEN"), &price.PriceData{Price: big.NewFloat(tt.tokenPrice)})
 
 			calculator := NewComplexFeeCalculator(
 				oracle,
@@ -109,7 +110,7 @@ func TestComplexFeeCalculator_CalculateFee(t *testing.T) {
 				big.NewFloat(tt.maxFee),
 			)
 
-			fee, err := calculator.CalculateFee("TOKEN", big.NewFloat(tt.amount))
+			fee, err := calculator.CalculateFee(types.TokenType("TOKEN"), big.NewFloat(tt.amount))
 			assert.NoError(t, err)
 			assert.NotNil(t, fee)
 
@@ -122,9 +123,9 @@ func TestComplexFeeCalculator_CalculateFee(t *testing.T) {
 // TestComplexFeeCalculator_CalculateFee_MultipleTokens 测试多个代币
 func TestComplexFeeCalculator_CalculateFee_MultipleTokens(t *testing.T) {
 	mock := price.NewMockOracle()
-	mock.SetPrice("ETH", &price.PriceData{Price: big.NewFloat(2000.0)})
-	mock.SetPrice("BTC", &price.PriceData{Price: big.NewFloat(50000.0)})
-	mock.SetPrice("USDT", &price.PriceData{Price: big.NewFloat(1.0)})
+	mock.SetPrice(types.TokenType("ETH"), &price.PriceData{Price: big.NewFloat(2000.0)})
+	mock.SetPrice(types.TokenType("BTC"), &price.PriceData{Price: big.NewFloat(50000.0)})
+	mock.SetPrice(types.TokenType("USDT"), &price.PriceData{Price: big.NewFloat(1.0)})
 
 	calculator := NewComplexFeeCalculator(
 		mock,
@@ -135,29 +136,29 @@ func TestComplexFeeCalculator_CalculateFee_MultipleTokens(t *testing.T) {
 	)
 
 	tests := []struct {
-		token       string
+		token       types.TokenType
 		amount      float64
 		expectedFee float64
 	}{
 		{
-			token:       "ETH",
+			token:       types.TokenType("ETH"),
 			amount:      1.0,
 			expectedFee: 21.0, // 2000 * 0.01 + 1.0
 		},
 		{
-			token:       "BTC",
+			token:       types.TokenType("BTC"),
 			amount:      0.1,
 			expectedFee: 51.0, // 5000 * 0.01 + 1.0
 		},
 		{
-			token:       "USDT",
+			token:       types.TokenType("USDT"),
 			amount:      100.0,
 			expectedFee: 2.0, // 100 * 0.01 + 1.0 = 2.0, min fee is 2.0
 		},
 	}
 
 	for _, tt := range tests {
-		t.Run(tt.token, func(t *testing.T) {
+		t.Run(string(tt.token), func(t *testing.T) {
 			fee, err := calculator.CalculateFee(tt.token, big.NewFloat(tt.amount))
 
 			assert.NoError(t, err)
@@ -172,7 +173,7 @@ func TestComplexFeeCalculator_CalculateFee_MultipleTokens(t *testing.T) {
 // TestComplexFeeCalculator_CalculateFee_UnknownToken 测试获取未知代币的价格
 func TestComplexFeeCalculator_CalculateFee_UnknownToken(t *testing.T) {
 	mock := price.NewMockOracle()
-	mock.SetPrice("TOKEN", &price.PriceData{Price: big.NewFloat(100.0)})
+	mock.SetPrice(types.TokenType("TOKEN"), &price.PriceData{Price: big.NewFloat(100.0)})
 
 	calculator := NewComplexFeeCalculator(
 		mock,
@@ -182,7 +183,7 @@ func TestComplexFeeCalculator_CalculateFee_UnknownToken(t *testing.T) {
 		nil,
 	)
 
-	fee, err := calculator.CalculateFee("UNKNOWN_TOKEN", big.NewFloat(10.0))
+	fee, err := calculator.CalculateFee(types.TokenType("UNKNOWN_TOKEN"), big.NewFloat(10.0))
 
 	assert.Error(t, err)
 	assert.Nil(t, fee)
@@ -202,7 +203,7 @@ func TestComplexFeeCalculator_CalculateFee_PriceOracleError(t *testing.T) {
 		nil,
 	)
 
-	fee, err := calculator.CalculateFee("TOKEN", big.NewFloat(10.0))
+	fee, err := calculator.CalculateFee(types.TokenType("TOKEN"), big.NewFloat(10.0))
 
 	assert.Error(t, err)
 	assert.Nil(t, fee)

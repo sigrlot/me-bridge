@@ -5,11 +5,13 @@ import (
 	"errors"
 	"math/big"
 	"sync"
+
+	"github.com/st-chain/me-bridge/types"
 )
 
 // MockOracle 模拟价格预言机用于测试
 type MockOracle struct {
-	prices map[string]*PriceData
+	prices map[types.TokenType]*PriceData
 	mu     sync.RWMutex
 	err    error
 }
@@ -17,12 +19,12 @@ type MockOracle struct {
 // NewMockOracle 创建一个新的模拟价格预言机
 func NewMockOracle() *MockOracle {
 	return &MockOracle{
-		prices: make(map[string]*PriceData),
+		prices: make(map[types.TokenType]*PriceData),
 	}
 }
 
 // GetPrice 获取指定代币的价格
-func (m *MockOracle) GetPrice(ctx context.Context, token string) (*PriceData, error) {
+func (m *MockOracle) GetPrice(ctx context.Context, token types.TokenType) (*PriceData, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -39,14 +41,14 @@ func (m *MockOracle) GetPrice(ctx context.Context, token string) (*PriceData, er
 }
 
 // SetPrice 设置指定代币的价格
-func (m *MockOracle) SetPrice(token string, priceData *PriceData) {
+func (m *MockOracle) SetPrice(token types.TokenType, priceData *PriceData) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.prices[token] = priceData
 }
 
 // ClearPrice 清空指定代币的价格数据
-func (m *MockOracle) ClearPrice(ctx context.Context, token string) {
+func (m *MockOracle) ClearPrice(ctx context.Context, token types.TokenType) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -54,7 +56,7 @@ func (m *MockOracle) ClearPrice(ctx context.Context, token string) {
 }
 
 // GetPrices 批量获取指定代币的价格
-func (m *MockOracle) GetPrices(ctx context.Context, tokens []string) (map[string]*PriceData, error) {
+func (m *MockOracle) GetPrices(ctx context.Context, tokens []types.TokenType) (map[types.TokenType]*PriceData, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -62,11 +64,11 @@ func (m *MockOracle) GetPrices(ctx context.Context, tokens []string) (map[string
 		return nil, m.err
 	}
 
-	prices := make(map[string]*PriceData)
+	prices := make(map[types.TokenType]*PriceData)
 	for _, token := range tokens {
 		priceData, ok := m.prices[token]
 		if !ok {
-			return nil, errors.New("token not found: " + token)
+			return nil, errors.New("token not found: " + string(token))
 		}
 		prices[token] = priceData
 	}
@@ -75,7 +77,7 @@ func (m *MockOracle) GetPrices(ctx context.Context, tokens []string) (map[string
 }
 
 // SetPrices 批量设置代币价格
-func (m *MockOracle) SetPrices(prices map[string]*PriceData) {
+func (m *MockOracle) SetPrices(prices map[types.TokenType]*PriceData) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -85,7 +87,7 @@ func (m *MockOracle) SetPrices(prices map[string]*PriceData) {
 }
 
 // ClearPrices 批量清空指定代币的价格数据
-func (m *MockOracle) ClearPrices(ctx context.Context, tokens []string) {
+func (m *MockOracle) ClearPrices(ctx context.Context, tokens []types.TokenType) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -111,7 +113,7 @@ func (m *MockOracle) ClearError() {
 }
 
 // EstimateValue 计算指定数量token的总价值
-func (m *MockOracle) EstimateValue(token string, amount *big.Float) (*big.Float, error) {
+func (m *MockOracle) EstimateValue(token types.TokenType, amount *big.Float) (*big.Float, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -130,7 +132,7 @@ func (m *MockOracle) EstimateValue(token string, amount *big.Float) (*big.Float,
 }
 
 // HasPrice 检查是否已设置指定代币的价格
-func (m *MockOracle) HasPrice(token string) bool {
+func (m *MockOracle) HasPrice(token types.TokenType) bool {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	_, ok := m.prices[token]

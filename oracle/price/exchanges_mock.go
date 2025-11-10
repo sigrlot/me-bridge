@@ -5,6 +5,8 @@ import (
 	"math/big"
 	"sync"
 	"time"
+
+	"github.com/st-chain/me-bridge/types"
 )
 
 type MockExchange struct {
@@ -13,7 +15,7 @@ type MockExchange struct {
 	healthy      bool
 	healthyCalls int
 
-	prices        map[string]*big.Float
+	prices        map[types.TokenType]*big.Float
 	getPriceCalls int
 
 	mu  sync.RWMutex
@@ -21,7 +23,7 @@ type MockExchange struct {
 }
 
 // NewMockExchange 创建一个新的模拟交易所
-func NewMockExchange(name string, weight float64, healthy bool, prices map[string]*big.Float) *MockExchange {
+func NewMockExchange(name string, weight float64, healthy bool, prices map[types.TokenType]*big.Float) *MockExchange {
 	return &MockExchange{
 		BaseExchange: BaseExchange{
 			name:   name,
@@ -50,7 +52,7 @@ func (m *MockExchange) SetHealthy(healthy bool) {
 }
 
 // GetPrice 获取指定代币的价格
-func (m *MockExchange) GetPrice(ctx context.Context, token string) (*PricePoint, error) {
+func (m *MockExchange) GetPrice(ctx context.Context, token types.TokenType) (*PricePoint, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -75,12 +77,12 @@ func (m *MockExchange) GetPrice(ctx context.Context, token string) (*PricePoint,
 }
 
 // SetPrice 设置指定代币的价格
-func (m *MockExchange) SetPrice(token string, price *big.Float) {
+func (m *MockExchange) SetPrice(token types.TokenType, price *big.Float) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	if m.prices == nil {
-		m.prices = make(map[string]*big.Float)
+		m.prices = make(map[types.TokenType]*big.Float)
 	}
 	m.prices[token] = price
 }

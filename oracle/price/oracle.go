@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/st-chain/me-bridge/log"
+	"github.com/st-chain/me-bridge/types"
 )
 
 // rootOracle 全局价格预言机实例
@@ -33,13 +34,13 @@ func SetRootOracle(oracle Oracle) {
 // Oracle 价格估值接口，用于解耦和测试
 type Oracle interface {
 	// GetPrice 获取指定token的最新价格
-	GetPrice(ctx context.Context, token string) (*PriceData, error)
+	GetPrice(ctx context.Context, token types.TokenType) (*PriceData, error)
 
 	// GetPrices 批量获取指定token的最新价格
-	GetPrices(ctx context.Context, tokens []string) (map[string]*PriceData, error)
+	GetPrices(ctx context.Context, tokens []types.TokenType) (map[types.TokenType]*PriceData, error)
 
 	// EstimateValue 计算指定数量token的总价值（以USD计价）
-	EstimateValue(token string, amount *big.Float) (*big.Float, error)
+	EstimateValue(token types.TokenType, amount *big.Float) (*big.Float, error)
 }
 
 // PriceOracle 价格预言机
@@ -47,12 +48,12 @@ type PriceOracle struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	tokens    []string
+	tokens    []types.TokenType
 	exchanges []Exchange
 	filter    *Filter
 
 	// 价格缓存
-	priceCache map[string]*PriceData
+	priceCache map[types.TokenType]*PriceData
 	priceAge   time.Duration // 缓存有效期，为0时不限制有效期
 	priceMutex sync.RWMutex
 
@@ -64,7 +65,7 @@ type PriceOracle struct {
 }
 
 // NewPriceOracle 创建新的价格预言机实例
-func NewPriceOracle(tokens []string, exchanges []Exchange, filter *Filter, priceAge time.Duration, updateInterval time.Duration, updateDamping float64) *PriceOracle {
+func NewPriceOracle(tokens []types.TokenType, exchanges []Exchange, filter *Filter, priceAge time.Duration, updateInterval time.Duration, updateDamping float64) *PriceOracle {
 	ctx, cancel := context.WithCancel(context.Background())
 
 	// 设置时间默认值
@@ -83,7 +84,7 @@ func NewPriceOracle(tokens []string, exchanges []Exchange, filter *Filter, price
 		exchanges: exchanges,
 		filter:    filter,
 
-		priceCache:     make(map[string]*PriceData),
+		priceCache:     make(map[types.TokenType]*PriceData),
 		priceAge:       priceAge,
 		updateInterval: updateInterval,
 		updateDamping:  updateDamping,
@@ -97,7 +98,7 @@ func (o *PriceOracle) Start(ctx context.Context) error {
 
 	// 立即获取一次价格
 	for _, token := range o.tokens {
-		go func(t string) {
+		go func(t types.TokenType) {
 			if _, err := o.updatePrice(ctx, t); err != nil {
 				o.logger.Error("init price failed", map[string]any{
 					"token": t,
@@ -127,7 +128,7 @@ func (o *PriceOracle) Stop() error {
 }
 
 // GetPrice 获取代币价格
-func (o *PriceOracle) GetPrice(ctx context.Context, token string) (*PriceData, error) {
+func (o *PriceOracle) GetPrice(ctx context.Context, token types.TokenType) (*PriceData, error) {
 	// 先检查缓存
 	o.priceMutex.RLock()
 	cached := o.priceCache[token]
@@ -144,14 +145,14 @@ func (o *PriceOracle) GetPrice(ctx context.Context, token string) (*PriceData, e
 }
 
 // GetPrices 批量获取价格
-func (o *PriceOracle) GetPrices(ctx context.Context, tokens []string) (map[string]*PriceData, error) {
-	result := make(map[string]*PriceData)
+func (o *PriceOracle) GetPrices(ctx context.Context, tokens []types.TokenType) (map[types.TokenType]*PriceData, error) {
+	result := make(map[types.TokenType]*PriceData)
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 
 	for _, token := range tokens {
 		wg.Add(1)
-		go func(t string) {
+		go func(t types.TokenType) {
 			defer wg.Done()
 
 			price, err := o.GetPrice(ctx, t)
@@ -181,7 +182,7 @@ func (o *PriceOracle) updateLoop() {
 			return
 		case <-o.updateTicker.C:
 			for _, token := range o.tokens {
-				go func(t string) {
+				go func(t types.TokenType) {
 					if _, err := o.updatePrice(o.ctx, t); err != nil {
 						o.logger.Error("periodic price update failed", map[string]any{
 							"token": t,
@@ -195,7 +196,7 @@ func (o *PriceOracle) updateLoop() {
 }
 
 // updatePrice 更新单个代币价格
-func (o *PriceOracle) updatePrice(ctx context.Context, token string) (*PriceData, error) {
+func (o *PriceOracle) updatePrice(ctx context.Context, token types.TokenType) (*PriceData, error) {
 	// 从所有交易所获取价格
 	pricePoints, err := o.fetchPricesFromExchanges(ctx, token)
 	if err != nil {
@@ -243,7 +244,7 @@ func (o *PriceOracle) updatePrice(ctx context.Context, token string) (*PriceData
 }
 
 // fetchPricesFromExchanges 从所有交易所获取价格
-func (o *PriceOracle) fetchPricesFromExchanges(ctx context.Context, token string) ([]PricePoint, error) {
+func (o *PriceOracle) fetchPricesFromExchanges(ctx context.Context, token types.TokenType) ([]PricePoint, error) {
 	var prices []PricePoint
 	var wg sync.WaitGroup
 	var mu sync.Mutex
@@ -349,7 +350,7 @@ func (o *PriceOracle) calculateWeightedMedian(prices []PricePoint) *big.Float {
 }
 
 // applyPriceChangeLimit 应用价格波动阻尼限制
-func (o *PriceOracle) applyPriceChangeLimit(token string, newPrice *big.Float) *big.Float {
+func (o *PriceOracle) applyPriceChangeLimit(token types.TokenType, newPrice *big.Float) *big.Float {
 	if o.updateDamping == 0 {
 		return newPrice
 	}
@@ -448,7 +449,7 @@ func (o *PriceOracle) calculateConfidence(prices []PricePoint) float64 {
 }
 
 // EstimateValue 计算指定数量token的总价值
-func (o *PriceOracle) EstimateValue(token string, amount *big.Float) (*big.Float, error) {
+func (o *PriceOracle) EstimateValue(token types.TokenType, amount *big.Float) (*big.Float, error) {
 	price, err := o.GetPrice(o.ctx, token)
 	if err != nil {
 		return nil, err
@@ -460,5 +461,5 @@ func (o *PriceOracle) EstimateValue(token string, amount *big.Float) (*big.Float
 }
 
 func DefaultPriceOracle() *PriceOracle {
-	return NewPriceOracle(DefaultTokens(), DefaultExchanges(), DefaultFilter(), 12*time.Hour, 5*time.Minute, 0.2)
+	return NewPriceOracle(types.DefaultTokens(), DefaultExchanges(), DefaultFilter(), 12*time.Hour, 5*time.Minute, 0.2)
 }

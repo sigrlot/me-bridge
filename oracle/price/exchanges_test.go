@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/st-chain/me-bridge/types"
 )
 
 func TestBinanceExchange_GetPrice(t *testing.T) {
@@ -31,7 +33,7 @@ func TestBinanceExchange_GetPrice(t *testing.T) {
 	e.client = srv.Client()
 
 	ctx := context.Background()
-	price, err := e.GetPrice(ctx, TokenTRON)
+	price, err := e.GetPrice(ctx, types.TokenTRON)
 	if err != nil {
 		t.Fatalf("BinanceExchange GetPrice failed: %v", err)
 	}
@@ -85,7 +87,7 @@ func TestOKXExchange_GetPrice(t *testing.T) {
 	e.client = srv.Client()
 
 	ctx := context.Background()
-	price, err := e.GetPrice(ctx, TokenTRON)
+	price, err := e.GetPrice(ctx, types.TokenTRON)
 	if err != nil {
 		t.Fatalf("OKXExchange GetPrice failed: %v", err)
 	}
@@ -130,7 +132,7 @@ func TestHuobiExchange_GetPrice(t *testing.T) {
 	e.client = srv.Client()
 
 	ctx := context.Background()
-	price, err := e.GetPrice(ctx, TokenTRON)
+	price, err := e.GetPrice(ctx, types.TokenTRON)
 	if err != nil {
 		t.Fatalf("HuobiExchange GetPrice failed: %v", err)
 	}
@@ -175,10 +177,10 @@ func TestUniswapExchange_GetPrice(t *testing.T) {
 	e := NewUniswapExchange(1)
 	e.baseURL = srv.URL
 	e.client = srv.Client()
-	e.coinPairs[TokenTRON] = "0x1234"
+	e.coinPairs[types.TokenTRON] = "0x1234"
 
 	ctx := context.Background()
-	price, err := e.GetPrice(ctx, TokenTRON)
+	price, err := e.GetPrice(ctx, types.TokenTRON)
 	if err != nil {
 		t.Fatalf("UniswapExchange GetPrice failed: %v", err)
 	}

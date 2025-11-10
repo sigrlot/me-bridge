@@ -4,17 +4,18 @@ import (
 	"math/big"
 
 	"github.com/st-chain/me-bridge/oracle/price"
+	"github.com/st-chain/me-bridge/types"
 )
 
 // FeeCalculator 计算跨链交易的费用
 type FeeCalculator interface {
-	CalculateFee(token string, amount *big.Float) (*big.Float, error)
+	CalculateFee(token types.TokenType, amount *big.Float) (*big.Float, error)
 }
 
 // ComplexFeeCalculator 复合费用计算器
 type ComplexFeeCalculator struct {
 	priceOracle   price.Oracle
-	fixedFee      *big.Float // 固定费用
+	fixedFee      *big.Float // 固定费用(USD)
 	percentagePay *big.Float // 费用百分比，例如0.01表示1%
 	minFee        *big.Float // 最小费用
 	maxFee        *big.Float // 最大费用
@@ -32,13 +33,14 @@ func NewComplexFeeCalculator(priceOracle price.Oracle, fixedFee, percentage, min
 }
 
 // CalculateFee 根据金额计算费用
-func (c *ComplexFeeCalculator) CalculateFee(token string, amount *big.Float) (*big.Float, error) {
+func (c *ComplexFeeCalculator) CalculateFee(token types.TokenType, amount *big.Float) (*big.Float, error) {
 	value, err := c.priceOracle.EstimateValue(token, amount)
 	if err != nil {
 		return nil, err
 	}
 
 	// 计算百分比费用
+	// TODO: 确定具体收费需求
 	percentageFee := new(big.Float).Mul(value, c.percentagePay)
 
 	// 计算总费用
