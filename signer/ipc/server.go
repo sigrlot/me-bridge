@@ -66,7 +66,7 @@ func (s *Server) Start() error {
 				case <-s.quit:
 					return
 				default:
-					s.logger.Error("failed to accept connection", map[string]any{"error": err})
+					s.logger.Error("failed to accept connection", map[string]any{"error": err.Error()})
 					continue
 				}
 			}
@@ -101,7 +101,7 @@ func (s *Server) handleConnection(conn net.Conn) {
 		var msg map[string]interface{}
 		if err := decoder.Decode(&msg); err != nil {
 			if err != io.EOF {
-				s.logger.Error("failed to decode message", map[string]any{"error": err})
+				s.logger.Error("failed to decode message", map[string]any{"error": err.Error()})
 			}
 			return
 		}
@@ -116,7 +116,7 @@ func (s *Server) handleConnection(conn net.Conn) {
 		response := s.handleMethod(method, params)
 
 		if err := encoder.Encode(response); err != nil {
-			s.logger.Error("failed to encode response", map[string]any{"error": err})
+			s.logger.Error("failed to encode response", map[string]any{"error": err.Error()})
 			return
 		}
 	}

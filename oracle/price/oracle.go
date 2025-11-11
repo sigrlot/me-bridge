@@ -102,7 +102,7 @@ func (o *PriceOracle) Start(ctx context.Context) error {
 			if _, err := o.updatePrice(ctx, t); err != nil {
 				o.logger.Error("init price failed", map[string]any{
 					"token": t,
-					"error": err,
+					"error": err.Error(),
 				})
 			}
 		}(token)
@@ -159,7 +159,7 @@ func (o *PriceOracle) GetPrices(ctx context.Context, tokens []types.TokenType) (
 			if err != nil {
 				o.logger.Error("get price failed", map[string]any{
 					"token": t,
-					"error": err,
+					"error": err.Error(),
 				})
 				return
 			}
@@ -186,7 +186,7 @@ func (o *PriceOracle) updateLoop() {
 					if _, err := o.updatePrice(o.ctx, t); err != nil {
 						o.logger.Error("periodic price update failed", map[string]any{
 							"token": t,
-							"error": err,
+							"error": err.Error(),
 						})
 					}
 				}(token)

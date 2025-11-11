@@ -23,6 +23,7 @@ var _ chain.Client = (*Client)(nil)
 
 // Client TRON 链客户端
 type Client struct {
+	network       string
 	chainID       *big.Int
 	currentHeight atomic.Uint64
 
@@ -41,6 +42,7 @@ type Client struct {
 
 // NewClient 创建新的 Tron 客户端实例
 func NewClient(
+	network string,
 	chainID *big.Int,
 	rpcURI string,
 	contractAddr string,
@@ -51,6 +53,7 @@ func NewClient(
 	}
 
 	return &Client{
+		network:  network,
 		chainID:  chainID,
 		rpcURI:   rpcURI,
 		contract: NewContract(contractAddr, DefaultContractABI),
@@ -104,7 +107,7 @@ func (c *Client) updateLoop() {
 				return
 			case <-ticker.C:
 				if err := c.updateState(); err != nil {
-					c.logger.Error("Failed to update block height", map[string]any{"error": err})
+					c.logger.Error("Failed to update block height", map[string]any{"error": err.Error()})
 				}
 			}
 		}
@@ -118,14 +121,14 @@ func (c *Client) updateState() error {
 
 	block, err := c.client.GetNowBlock2(ctx, &api.EmptyMessage{})
 	if err != nil {
-		c.logger.Warn("Failed to update latest height", map[string]any{"error": err})
+		c.logger.Warn("Failed to update latest height", map[string]any{"error": err.Error()})
 		return err
 	}
 
 	height := uint64(block.GetBlockHeader().GetRawData().GetNumber())
 	c.currentHeight.Store(height)
 
-	c.logger.Debug("Block height updated", map[string]any{"height": height})
+	c.logger.Debug("Block height updated", map[string]any{"height": fmt.Sprintf("%v", height)})
 
 	return nil
 }

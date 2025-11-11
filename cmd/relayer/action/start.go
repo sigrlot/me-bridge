@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/st-chain/me-bridge/cmd/relayer/builder"
 	"github.com/st-chain/me-bridge/config"
@@ -89,5 +91,25 @@ func StartAction(ctx *cli.Context) error {
 		"relayer_name": relayer.Name(),
 	})
 
+	// 等待退出信号
+	sigChan := make(chan os.Signal, 1)
+	signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM, syscall.SIGINT)
+	log.Info("me-bridge relayer is running, press Ctrl+C to stop", nil)
+
+	// 阻塞等待信号
+	sig := <-sigChan
+	log.Info("received shutdown signal, stopping relayer...", map[string]interface{}{
+		"signal": sig.String(),
+	})
+
+	// 优雅关闭
+	if err := relayer.Stop(); err != nil {
+		log.Error("failed to stop relayer", map[string]interface{}{
+			"error": err.Error(),
+		})
+		return err
+	}
+
+	log.Info("me-bridge relayer stopped successfully", nil)
 	return nil
 }

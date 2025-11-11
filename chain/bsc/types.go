@@ -10,7 +10,7 @@ var DefaultContractABI *abi.ABI
 func init() {
 	var err error
 
-	DefaultContractABI, err = eth.BridgeLogicETHMetaData.GetAbi()
+	DefaultContractABI, err = eth.BridgeLogicMetaData.GetAbi()
 	if err != nil {
 		panic(err)
 	}

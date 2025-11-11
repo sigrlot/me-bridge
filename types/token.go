@@ -5,14 +5,16 @@ import "math/big"
 type TokenType string
 
 const (
-	TokenTRON TokenType = "TRX"
 	TokenBNB  TokenType = "BNB"
+	TokenTRON TokenType = "TRX"
+	TokenMEC  TokenType = "MEC"
 )
 
 // 代币精度
 var TokenDecimals = map[TokenType]int64{
+	TokenBNB:  18,
 	TokenTRON: 6,
-	TokenBNB:  8,
+	TokenMEC:  8,
 }
 
 func GetBaseAmount(token TokenType, amount *big.Float) *big.Int {
@@ -27,5 +29,5 @@ func GetBaseAmount(token TokenType, amount *big.Float) *big.Int {
 
 // DefaultTokens 返回默认支持的代币列表
 func DefaultTokens() []TokenType {
-	return []TokenType{TokenTRON, TokenBNB}
+	return []TokenType{TokenTRON, TokenBNB, TokenMEC}
 }

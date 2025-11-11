@@ -45,17 +45,9 @@ type RelayerInfo struct {
 
 // NewEventListener 创建新的 Meta 事件监听器
 func NewEventListener(client *Client, contractAddress string, confirmBlocks uint64) *EventListener {
-	status := &relayer.ListenerStatus{
-		Name: client.Name() + "-listener",
-	}
-	status.Height.Store(0)
-	status.EventNonce.Store(0)
-	status.IsRunning.Store(false)
-
 	return &EventListener{
 		client:        client,
 		confirmBlocks: confirmBlocks,
-		status:        status,
 		logger:        log.WithComponent(client.Name() + "-listener"),
 	}
 }
@@ -63,6 +55,9 @@ func NewEventListener(client *Client, contractAddress string, confirmBlocks uint
 // Init 初始化监听器
 func (l *EventListener) Init(errCh chan error) error {
 	l.ctx, l.cancel = context.WithCancel(context.Background())
+	l.status = &relayer.ListenerStatus{
+		Name: l.client.Name() + "-listener",
+	}
 	l.errCh = errCh
 
 	// 初始化 relay 缓存
@@ -102,7 +97,7 @@ func (l *EventListener) Subscribe(fromHeight uint64, msgChan chan<- relayer.Mess
 		defer l.wg.Done()
 		defer l.status.IsRunning.Store(false)
 
-		l.parseLoop(l.ctx, msgChan)
+		l.parseLoop(msgChan)
 	}()
 
 	l.logger.Info("Meta EventListener started", map[string]any{
@@ -113,15 +108,15 @@ func (l *EventListener) Subscribe(fromHeight uint64, msgChan chan<- relayer.Mess
 }
 
 // parseLoop 解析区块并提取跨链事件
-func (l *EventListener) parseLoop(ctx context.Context, msgChan chan<- relayer.Message) {
+func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 	ticker := time.NewTicker(5 * time.Second) // Meta 链出块时间约 5-6 秒
 	defer ticker.Stop()
 
 	for {
 		select {
-		case <-ctx.Done():
+		case <-l.ctx.Done():
 			l.logger.Info("parseLoop stopped", map[string]any{
-				"reason": ctx.Err(),
+				"reason": l.ctx.Err(),
 				"height": l.status.Height.Load(),
 			})
 			return
@@ -134,30 +129,30 @@ func (l *EventListener) parseLoop(ctx context.Context, msgChan chan<- relayer.Me
 			for parseHeight <= latestHeight-l.confirmBlocks {
 				// 避免循环阻塞
 				select {
-				case <-ctx.Done():
+				case <-l.ctx.Done():
 					return
 				default:
 				}
 
 				// 解析单个区块
-				msgs, err := l.parseBlock(ctx, int64(parseHeight))
+				msgs, err := l.parseBlock(int64(parseHeight))
 				if err != nil {
 					l.logger.Error("Failed to parse block", map[string]any{
-						"block": parseHeight,
-						"error": err,
+						"height": fmt.Sprintf("%v", parseHeight),
+						"error":  err.Error(),
 					})
 
 					// 发送错误并退出
 					select {
 					case l.errCh <- err:
 						l.logger.Info("Sent error to error channel", map[string]any{
-							"block": parseHeight,
-							"error": err,
+							"height": fmt.Sprintf("%v", parseHeight),
+							"error":  err.Error(),
 						})
 					default:
 						l.logger.Warn("Error channel is full, dropping error", map[string]any{
-							"block": parseHeight,
-							"error": err,
+							"height": fmt.Sprintf("%v", parseHeight),
+							"error":  err.Error(),
 						})
 					}
 					return
@@ -172,9 +167,9 @@ func (l *EventListener) parseLoop(ctx context.Context, msgChan chan<- relayer.Me
 							"msgType":   fmt.Sprintf("%T", msg),
 							"nonceType": nonceType,
 							"nonce":     nonce,
-							"height":    parseHeight,
+							"height":    fmt.Sprintf("%v", parseHeight),
 						})
-					case <-ctx.Done():
+					case <-l.ctx.Done():
 						return
 					}
 				}
@@ -188,7 +183,14 @@ func (l *EventListener) parseLoop(ctx context.Context, msgChan chan<- relayer.Me
 }
 
 // parseBlock 解析单个区块
-func (l *EventListener) parseBlock(ctx context.Context, height int64) ([]relayer.Message, error) {
+func (l *EventListener) parseBlock(height int64) ([]relayer.Message, error) {
+	l.logger.Info("Parsing block", map[string]any{
+		"height": fmt.Sprintf("%v", height),
+	})
+
+	ctx, cancel := context.WithTimeout(l.ctx, l.client.timeout)
+	defer cancel()
+
 	msgs := []relayer.Message{}
 
 	block, err := l.client.rpcClient.Block(ctx, &height)
@@ -202,7 +204,7 @@ func (l *EventListener) parseBlock(ctx context.Context, height int64) ([]relayer
 		txResult, err := l.client.rpcClient.Tx(ctx, tx.Hash(), true)
 		if err != nil {
 			l.logger.Error("Failed to fetch tx result", map[string]any{
-				"height": height,
+				"height": fmt.Sprintf("%v", height),
 				"error":  err,
 			})
 			continue
@@ -215,13 +217,13 @@ func (l *EventListener) parseBlock(ctx context.Context, height int64) ([]relayer
 				if errors.Is(err, types.ErrNotEnoughConfirmations) {
 					l.logger.Warn("Insufficient confirmations", map[string]any{
 						"event":  event.Type,
-						"height": height,
+						"height": fmt.Sprintf("%v", height),
 					})
 					continue
 				}
 
 				l.logger.Error("Failed to parse event", map[string]any{
-					"height": height,
+					"height": fmt.Sprintf("%v", height),
 					"type":   event.Type,
 					"error":  err,
 				})
@@ -237,7 +239,7 @@ func (l *EventListener) parseBlock(ctx context.Context, height int64) ([]relayer
 
 	if len(msgs) > 0 {
 		l.logger.Info("Found events", map[string]any{
-			"height": height,
+			"height": fmt.Sprintf("%v", height),
 			"count":  len(msgs),
 		})
 	}
@@ -592,7 +594,7 @@ func (l *EventListener) updateRelayerCache() error {
 	ctx, cancel := context.WithTimeout(l.ctx, l.client.timeout)
 	defer cancel()
 
-	network := l.client.Name()
+	network := l.client.GetRemoteInfo()
 	resp, err := l.client.gravity.CurrentRelayerSet(ctx, &gravitypes.QueryCurrentRelayerSetRequest{
 		ChainName: network,
 	})

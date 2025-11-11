@@ -61,7 +61,7 @@ func runSignerService(cmd *cobra.Command, args []string) {
 	// 创建 ECDSA 签名器
 	signer, err := key.NewECDSASigner(privateKey)
 	if err != nil {
-		logger.Fatal("Failed to create ECDSA signer", map[string]any{"error": err})
+		logger.Fatal("Failed to create ECDSA signer", map[string]any{"error": err.Error()})
 	}
 	defer signer.Close()
 
@@ -75,13 +75,13 @@ func runSignerService(cmd *cobra.Command, args []string) {
 	// 创建 IPC 服务器
 	server, err := ipc.NewServer(socketPath, signer)
 	if err != nil {
-		logger.Fatal("Failed to create IPC server", map[string]any{"error": err})
+		logger.Fatal("Failed to create IPC server", map[string]any{"error": err.Error()})
 	}
 	defer server.Stop()
 
 	// 启动服务器
 	if err := server.Start(); err != nil {
-		logger.Fatal("Failed to start IPC server", map[string]any{"error": err})
+		logger.Fatal("Failed to start IPC server", map[string]any{"error": err.Error()})
 	}
 
 	logger.Info("Signer service started successfully", map[string]any{"socket": socketPath})

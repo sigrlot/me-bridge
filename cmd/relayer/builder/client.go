@@ -51,7 +51,9 @@ func NewBSCClientWithConfig(endpointConf *config.EndpointConfig, conf *config.Cl
 		return nil, fmt.Errorf("invalid chain ID: %s", chainID.String())
 	}
 
-	client := bsc.NewClient(chainID,
+	client := bsc.NewClient(
+		endpointConf.Network,
+		chainID,
 		conf.RPCURL,
 		endpointConf.ContractAddr,
 		endpointConf.MaxGasPrice,
@@ -65,7 +67,7 @@ func NewBSCClientWithConfig(endpointConf *config.EndpointConfig, conf *config.Cl
 func NewBSCBuilderWithConfig(client infra.Node, oracle price.Oracle, conf *config.EndpointConfig) (relayer.Listener, relayer.Executor, error) {
 	BSCClient, ok := client.(*bsc.Client)
 	if !ok {
-		return nil, nil, fmt.Errorf("invalid client type for BSC")
+		return nil, nil, fmt.Errorf("invalid client type for BSC, actual type: %T", client)
 	}
 
 	// 创建监听器
@@ -111,7 +113,9 @@ func NewTronClientWithConfig(endpointConf *config.EndpointConfig, client *config
 		return nil, fmt.Errorf("invalid chain ID: %s", endpointConf.ChainID)
 	}
 
-	return tron.NewClient(chainId,
+	return tron.NewClient(
+		endpointConf.Network,
+		chainId,
 		client.RPCURL,
 		endpointConf.ContractAddr,
 		time.Duration(endpointConf.Timeout)*time.Second,
@@ -167,6 +171,7 @@ func NewTronBuilderWithConfig(client infra.Node, oracle price.Oracle, conf *conf
 // NewMetaClientWithConfig 使用配置创建Meta客户端
 func NewMetaClientWithConfig(endpointConf *config.EndpointConfig, conf *config.ClientConfig) (*meta.Client, error) {
 	return meta.NewClient(
+		endpointConf.Network,
 		endpointConf.ChainID,
 		conf.GRPCURL,
 		conf.RPCURL,
@@ -178,7 +183,7 @@ func NewMetaClientWithConfig(endpointConf *config.EndpointConfig, conf *config.C
 func NewMetaBuilderWithConfig(client infra.Node, oracle price.Oracle, conf *config.EndpointConfig) (relayer.Listener, relayer.Executor, error) {
 	metaClient, ok := client.(*meta.Client)
 	if !ok {
-		return nil, nil, fmt.Errorf("invalid client type for Tron")
+		return nil, nil, fmt.Errorf("invalid client type for Meta")
 	}
 
 	listener := meta.NewEventListener(metaClient, conf.ContractAddr, uint64(conf.Parse.ConfirmBlocks))
@@ -187,7 +192,7 @@ func NewMetaBuilderWithConfig(client infra.Node, oracle price.Oracle, conf *conf
 	if err != nil {
 		return nil, nil, err
 	}
-	cosmosSigner, ok := signer.(sign.CosmosSigner)
+	cosethSigner, ok := signer.(sign.CosethSigner)
 	if !ok {
 		return nil, nil, fmt.Errorf("invalid signer type")
 	}
@@ -206,7 +211,7 @@ func NewMetaBuilderWithConfig(client infra.Node, oracle price.Oracle, conf *conf
 
 	executor := meta.NewTransactionExecutor(
 		metaClient,
-		cosmosSigner,
+		cosethSigner,
 		minBalance,
 		maxGasPrice,
 		feeCalculator,

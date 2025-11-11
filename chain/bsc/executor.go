@@ -62,6 +62,10 @@ func NewTransactionExecutor(
 // Init 初始化执行器
 func (e *TransactionExecutor) Init(errCh chan error) error {
 	e.ctx, e.cancel = context.WithCancel(context.Background())
+	e.status = &relayer.ExecutorStatus{
+		Name:    e.client.Name() + "-executor",
+		Address: e.signer.EthAddress().String(),
+	}
 	e.errCh = errCh
 
 	// 检查签名器余额
@@ -70,7 +74,7 @@ func (e *TransactionExecutor) Init(errCh chan error) error {
 		return fmt.Errorf("failed to get balance: %w", err)
 	}
 	if e.minBalance != nil && e.minBalance.Cmp(big.NewInt(0)) > 0 && balance.Cmp(e.minBalance) < 0 {
-		return fmt.Errorf("insufficient balance: have %s, need at least %s", balance.String(), e.minBalance.String())
+		return fmt.Errorf("insufficient balance from address %s: have %s, need at least %s", e.signer.EthAddress().Hex(), balance.String(), e.minBalance.String())
 	}
 	e.logger.Info("Executor BSC balance check", map[string]any{
 		"address": e.signer.EthAddress().Hex(),
@@ -204,10 +208,6 @@ func (e *TransactionExecutor) executeRelaySetUpdateMsg(ctx context.Context, msg 
 		return fmt.Errorf("failed to pack updateRelayerSet params: %w", err)
 	}
 
-	e.logger.Debug("Encoded updateRelayerSet data", map[string]any{
-		"data": fmt.Sprintf("%x", data),
-	})
-
 	// 构建并发送交易
 	tx, err := e.buildTx(ctx, common.HexToAddress(e.client.contract.Address), append(method.ID, data...))
 	if err != nil {
@@ -255,10 +255,6 @@ func (e *TransactionExecutor) executeOutgoingBatchMsg(ctx context.Context, msg r
 	if err != nil {
 		return fmt.Errorf("failed to pack updateRelayerSet params: %w", err)
 	}
-
-	e.logger.Debug("Encoded updateRelayerSet data", map[string]any{
-		"data": fmt.Sprintf("%x", data),
-	})
 
 	// 构建并发送交易
 	tx, err := e.buildTx(ctx, common.HexToAddress(e.client.contract.Address), append(method.ID, data...))

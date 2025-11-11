@@ -7,6 +7,8 @@ import (
 	"math/big"
 	"testing"
 
+	cosmostypes "github.com/cosmos/cosmos-sdk/types"
+	"github.com/cosmos/cosmos-sdk/types/bech32"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 	ethcrypto "github.com/ethereum/go-ethereum/crypto"
@@ -16,9 +18,15 @@ import (
 
 const (
 	// 测试用私钥（仅用于测试，请勿在生产环境使用）
-	testPrivateKey = "ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
+	testPrivateKey = "dbcbc6b4ebfe5c6020628b4bc8f166fb5bd010e9b9998522216e27c4d42a52f8"
 	// 对应的以太坊地址
-	testEthAddress = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+	testEthAddress = "0x48E57fb8b0F909Ed8eFbb3c756117627dA602eC9"
+	// 对应的Tron地址
+	testTronAddress = "TGceajZv7QK4XLf7hsmud5iqzCv2aNdWVB"
+	// 对应的 Cosmos 地址
+	testCosmosAddress = "me16rqwncg802dyh5q927cqpu956xrn92289g0jg9"
+	// 对应的 Coseth 地址
+	testCosethAddress = "me1frjhlw9slyy7mrhmk0r4vytkyldxqtkf326amv"
 )
 
 func TestNewECDSASigner(t *testing.T) {
@@ -234,6 +242,11 @@ func TestECDSASigner_CosmosAddress(t *testing.T) {
 	addr := signer.CosmosAddress()
 	assert.NotNil(t, addr)
 	assert.Greater(t, len(addr), 0)
+
+	// 转换为 bech32 格式并验证
+	bech32Addr, err := bech32.ConvertAndEncode("me", addr)
+	require.NoError(t, err)
+	assert.Equal(t, testCosmosAddress, bech32Addr)
 }
 
 func TestECDSASigner_CosmosPubKey(t *testing.T) {
@@ -247,6 +260,11 @@ func TestECDSASigner_CosmosPubKey(t *testing.T) {
 	pubKeyBytes := pubKey.Bytes()
 	assert.NotNil(t, pubKeyBytes)
 	assert.Greater(t, len(pubKeyBytes), 0)
+
+	// 验证从公钥派生的地址与 CosmosAddress() 一致
+	derivedAddr := cosmostypes.AccAddress(pubKey.Address().Bytes())
+	cosmosAddr := signer.CosmosAddress()
+	assert.Equal(t, cosmosAddr, derivedAddr)
 }
 
 func TestECDSASigner_SignCosmosTx(t *testing.T) {
@@ -259,7 +277,7 @@ func TestECDSASigner_SignCosmosTx(t *testing.T) {
 	sig, err := signer.SignCosmosTx(ctx, testTxData)
 	require.NoError(t, err)
 	assert.NotNil(t, sig)
-	assert.Equal(t, 65, len(sig), "cosmos signature should be 65 bytes")
+	assert.Equal(t, 64, len(sig), "cosmos signature should be 64 bytes")
 }
 
 func TestECDSASigner_SignCosmosData(t *testing.T) {
@@ -272,13 +290,78 @@ func TestECDSASigner_SignCosmosData(t *testing.T) {
 	sig, err := signer.SignCosmosData(ctx, testData)
 	require.NoError(t, err)
 	assert.NotNil(t, sig)
-	assert.Equal(t, 65, len(sig), "cosmos signature should be 65 bytes")
+	assert.Equal(t, 64, len(sig), "cosmos signature should be 64 bytes")
 
-	// 验证签名可以恢复公钥
+	// 验证签名
 	hash := sha256.Sum256(testData)
-	pubKey, err := ethcrypto.SigToPub(hash[:], sig)
+	r := new(big.Int).SetBytes(sig[:32])
+	s := new(big.Int).SetBytes(sig[32:64])
+	valid := ecdsa.Verify(signer.pubKey, hash[:], r, s)
+	assert.True(t, valid, "signature should be valid")
+}
+
+// CosethSigner 接口测试
+func TestECDSASigner_CosethAddress(t *testing.T) {
+	signer, err := NewECDSASigner(testPrivateKey)
 	require.NoError(t, err)
+
+	addr := signer.CosethAddress()
+	assert.NotNil(t, addr)
+	assert.Greater(t, len(addr), 0)
+
+	// 转换为 bech32 格式并验证
+	bech32Addr, err := bech32.ConvertAndEncode("me", addr)
+	require.NoError(t, err)
+	assert.Equal(t, testCosethAddress, bech32Addr)
+}
+
+func TestECDSASigner_CosethPubKey(t *testing.T) {
+	signer, err := NewECDSASigner(testPrivateKey)
+	require.NoError(t, err)
+
+	// 验证公钥字节
+	pubKey := signer.CosethPubKey()
 	assert.NotNil(t, pubKey)
+	assert.Greater(t, len(pubKey), 0)
+
+	// 对于 ethermint，地址派生方式不同
+	// 它使用以太坊地址而不是从公钥直接派生
+	ethAddr := signer.EthAddress()
+	cosethAddr := signer.CosethAddress()
+	assert.Equal(t, ethAddr.Bytes(), []byte(cosethAddr))
+}
+
+func TestECDSASigner_SignCosethTx(t *testing.T) {
+	signer, err := NewECDSASigner(testPrivateKey)
+	require.NoError(t, err)
+
+	ctx := context.Background()
+	testTxData := []byte("test coseth transaction data")
+
+	sig, err := signer.SignCosethTx(ctx, testTxData)
+	require.NoError(t, err)
+	assert.NotNil(t, sig)
+	assert.Equal(t, 64, len(sig), "coseth signature should be 64 bytes")
+}
+
+func TestECDSASigner_SignCosethData(t *testing.T) {
+	signer, err := NewECDSASigner(testPrivateKey)
+	require.NoError(t, err)
+
+	ctx := context.Background()
+	testData := []byte("test coseth data")
+
+	sig, err := signer.SignCosethData(ctx, testData)
+	require.NoError(t, err)
+	assert.NotNil(t, sig)
+	assert.Equal(t, 64, len(sig), "coseth signature should be 64 bytes")
+
+	// 验证签名
+	hash := sha256.Sum256(testData)
+	r := new(big.Int).SetBytes(sig[:32])
+	s := new(big.Int).SetBytes(sig[32:64])
+	valid := ecdsa.Verify(signer.pubKey, hash[:], r, s)
+	assert.True(t, valid, "signature should be valid")
 }
 
 // 接口实现测试

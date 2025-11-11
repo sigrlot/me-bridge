@@ -22,8 +22,13 @@ import (
 
 // gasLimits 定义了不同交易类型的默认 Gas 限制
 var gasLimits = map[string]uint64{
-	"transfer": 21000,
-	"BatchOut": 60000,
+	"/metaearth.gravity.v1.MsgRelayerSetConfirm":     50000,
+	"/metaearth.gravity.v1.MsgRelayerSetUpdateClaim": 50000,
+	"/metaearth.gravity.v1.MsgBridgeTokenClaim":      50000,
+	"/metaearth.gravity.v1.MsgSendToMeClaim":         50000,
+	"/metaearth.gravity.v1.MsgRequestBatch":          50000,
+	"/metaearth.gravity.v1.MsgConfirmBatch":          50000,
+	"/metaearth.gravity.v1.MsgSendToExternalClaim":   50000,
 }
 
 // TransactionExecutor 实现 relayer.Executor 接口，执行 Meta 链上的跨链交易
@@ -34,13 +39,12 @@ type TransactionExecutor struct {
 	errCh     chan error
 	logger    *log.Logger
 
-	signer     sign.CosmosSigner
+	signer     sign.CosethSigner
 	accNumber  uint64
 	sequence   atomic.Uint64
 	minBalance *big.Int // 最小余额
 
 	maxGasPrice *big.Int
-	gasLimit    uint64
 	feeLimit    cosmostypes.Coins
 	feeCalc     relayer.FeeCalculator
 	txTracker   *chain.TxTracker // 交易跟踪器
@@ -52,26 +56,15 @@ type TransactionExecutor struct {
 // NewTransactionExecutor 创建新的 ME 交易执行器
 func NewTransactionExecutor(
 	client *Client,
-	cosmosSigner sign.CosmosSigner,
+	signer sign.CosethSigner,
 	minBalance *big.Int,
 	maxGasPrice *big.Int,
 	feeCalc relayer.FeeCalculator,
 	txTracker *chain.TxTracker,
 ) *TransactionExecutor {
-	status := &relayer.ExecutorStatus{
-		Name: client.Name() + "-executor",
-	}
-	status.Nonce.Store(0)
-	status.Height.Store(0)
-	status.RelayerNonce.Store(0)
-	status.EventNonce.Store(0)
-	status.BatchNonce.Store(0)
-	status.IsRunning.Store(false)
-
 	return &TransactionExecutor{
 		client:      client,
-		status:      status,
-		signer:      cosmosSigner,
+		signer:      signer,
 		minBalance:  minBalance,
 		maxGasPrice: maxGasPrice,
 		feeCalc:     feeCalc,
@@ -83,23 +76,28 @@ func NewTransactionExecutor(
 // Init 初始化执行器
 func (e *TransactionExecutor) Init(errCh chan error) error {
 	e.ctx, e.cancel = context.WithCancel(context.Background())
+	e.status = &relayer.ExecutorStatus{
+		Name:    e.client.Name() + "-executor",
+		Address: e.signer.CosethAddress().String(),
+	}
 	e.errCh = errCh
 
 	// 检查签名器余额
-	balance, err := e.client.GetBalance(e.signer.CosmosAddress().String())
+	signerAddress := e.signer.CosethAddress().String()
+	balance, err := e.client.GetBalance(signerAddress)
 	if err != nil {
-		return fmt.Errorf("failed to get balance: %w", err)
+		return fmt.Errorf("failed to get balance from address %s: %w", balance, err)
 	}
 	if e.minBalance != nil && e.minBalance.Cmp(big.NewInt(0)) > 0 && balance.Cmp(e.minBalance) < 0 {
-		return fmt.Errorf("insufficient balance: have %s, need at least %s", balance.String(), e.minBalance.String())
+		return fmt.Errorf("insufficient balance from address %s: have %s, need at least %s", signerAddress, balance.String(), e.minBalance.String())
 	}
 	e.logger.Info("Executor BSC balance check", map[string]any{
-		"address": e.signer.CosmosAddress().String(),
+		"address": e.signer.CosethAddress().String(),
 		"balance": balance.String(),
 	})
 
 	// 初始化签名器nonce
-	accInfo, err := e.client.GetAccountInfo(e.signer.CosmosAddress().String())
+	accInfo, err := e.client.GetAccountInfo(e.signer.CosethAddress().String())
 	if err != nil {
 		return fmt.Errorf("failed to get nonce: %w", err)
 	}
@@ -109,7 +107,7 @@ func (e *TransactionExecutor) Init(errCh chan error) error {
 	e.txTracker.Start(errCh)
 
 	e.logger.Info("BSC TransactionExecutor started", map[string]any{
-		"address": e.signer.CosmosAddress().String(),
+		"address": e.signer.CosethAddress().String(),
 		"nonce":   accInfo.GetSequence(),
 	})
 
@@ -134,22 +132,6 @@ func (e *TransactionExecutor) Close() error {
 // Status 返回执行器状态
 func (e *TransactionExecutor) Status() relayer.ExecutorStatus {
 	return *e.status
-}
-
-// ObservedState 获取当前链上已确认的跨链消息状态
-func (e *TransactionExecutor) ObservedState(network string) (height *big.Int, eventNonce uint64, err error) {
-	ctx, cancel := context.WithTimeout(e.ctx, e.client.timeout)
-	defer cancel()
-
-	// TODO: 获取 eventNonce
-	resp, err := e.client.gravity.LastObservedBlockHeight(ctx, &gravitypes.QueryLastObservedBlockHeightRequest{
-		ChainName: network,
-	})
-	if err != nil {
-		return nil, 0, fmt.Errorf("failed to get last observed height: %w", err)
-	}
-
-	return new(big.Int).SetUint64(resp.ExternalBlockHeight), 0, nil
 }
 
 // Execute 执行单个消息
@@ -188,9 +170,16 @@ func (e *TransactionExecutor) buildTx(ctx context.Context, msg cosmostypes.Msg) 
 		return nil, fmt.Errorf("keysigner: failed to set message: %w", err)
 	}
 
+	// 根据消息类型获取gasLimit
+	msgType := cosmostypes.MsgTypeURL(msg)
+	gasLimit, ok := gasLimits[msgType]
+	if !ok {
+		return nil, fmt.Errorf("gas limit not defined for message type: %s", msgType)
+	}
+
 	// 设置手续费
 	txBuilder.SetFeeAmount(e.feeLimit)
-	txBuilder.SetGasLimit(e.gasLimit)
+	txBuilder.SetGasLimit(gasLimit)
 
 	// 设置签名模式
 	signMode := txConfig.SignModeHandler().DefaultMode()
@@ -209,7 +198,7 @@ func (e *TransactionExecutor) buildTx(ctx context.Context, msg cosmostypes.Msg) 
 	}
 
 	// 对数据进行签名
-	signature, err := e.signer.SignCosmosTx(ctx, bytesToSign)
+	signature, err := e.signer.SignCosethTx(ctx, bytesToSign)
 	if err != nil {
 		return nil, fmt.Errorf("keysigner: failed to sign cosmos tx: %w", err)
 	}
@@ -221,7 +210,7 @@ func (e *TransactionExecutor) buildTx(ctx context.Context, msg cosmostypes.Msg) 
 	}
 
 	sig := signing.SignatureV2{
-		PubKey:   e.signer.CosmosPubKey(),
+		PubKey:   e.signer.CosethPubKey(),
 		Data:     sigData,
 		Sequence: e.sequence.Load(),
 	}
@@ -244,16 +233,18 @@ func (e *TransactionExecutor) buildTx(ctx context.Context, msg cosmostypes.Msg) 
 	}
 
 	// 检查是否有足够的 gas
-	if gasUsed > e.gasLimit {
+	if gasUsed > gasLimit {
 		e.logger.Warn("Simulated gas usage exceeds gas limit", map[string]any{
 			"gasUsed":  gasUsed,
-			"gasLimit": e.gasLimit,
+			"gasLimit": gasLimit,
 		})
 	}
 
 	e.logger.Debug("Transaction simulation successful", map[string]any{
 		"gasUsed":   gasUsed,
 		"gasWanted": simResult.GasInfo.GasWanted,
+		"msgType":   msgType,
+		"gasLimit":  gasLimit,
 	})
 
 	return txBytes, nil
@@ -266,7 +257,7 @@ func (e *TransactionExecutor) sendTx(ctx context.Context, txBytes []byte) (txHas
 	})
 	if err != nil {
 		e.logger.Error("Failed to submit batch transaction", map[string]any{
-			"error": err,
+			"error": err.Error(),
 			"nonce": e.sequence.Load(),
 		})
 		return "", fmt.Errorf("failed to submit batch transaction: %w", err)
@@ -276,14 +267,15 @@ func (e *TransactionExecutor) sendTx(ctx context.Context, txBytes []byte) (txHas
 	e.sequence.Add(1)
 
 	// 跟踪交易
-	e.txTracker.Track(resp.TxResponse.TxHash, e.signer.CosmosAddress().String(), e.sequence.Load())
+	e.txTracker.Track(resp.TxResponse.TxHash, e.signer.CosethAddress().String(), e.sequence.Load())
 
 	return resp.TxResponse.TxHash, nil
 }
 
 func (e *TransactionExecutor) executeRelayerSetConfirmMsg(ctx context.Context, msg relayer.RelaySetConfirmMsg) error {
 	e.logger.Debug("Executing update relay set message", map[string]any{
-		"nonce": msg.RelayerNonce,
+		"network":      msg.Network,
+		"relayerNonce": msg.RelayerNonce,
 	})
 
 	resp, err := e.client.gravity.RelayerSetRequest(ctx, &gravitypes.QueryRelayerSetRequestRequest{
@@ -312,7 +304,7 @@ func (e *TransactionExecutor) executeRelayerSetConfirmMsg(ctx context.Context, m
 
 	gravityMsg := &gravitypes.MsgRelayerSetConfirm{
 		Nonce:           msg.RelayerNonce,
-		RelayerAddress:  e.signer.CosmosAddress().String(),
+		RelayerAddress:  e.signer.CosethAddress().String(),
 		ExternalAddress: "",
 		Signature:       hex.EncodeToString(signature),
 		ChainName:       msg.Network,
@@ -321,7 +313,7 @@ func (e *TransactionExecutor) executeRelayerSetConfirmMsg(ctx context.Context, m
 	txBytes, err := e.buildTx(ctx, gravityMsg)
 	if err != nil {
 		e.logger.Error("Failed to build ConfirmRelaySetMsg transaction", map[string]any{
-			"error": err,
+			"error": err.Error(),
 			"nonce": e.sequence.Load(),
 		})
 		return fmt.Errorf("failed to build ConfirmRelaySetMsg transaction: %w", err)
@@ -332,9 +324,10 @@ func (e *TransactionExecutor) executeRelayerSetConfirmMsg(ctx context.Context, m
 		return err
 	}
 
-	e.logger.Info("ConfirmRelaySet transaction sent", map[string]any{
-		"txHash": txHash,
-		"nonce":  e.sequence.Load(),
+	e.logger.Info("ConfirmRelaySetMsg transaction sent", map[string]any{
+		"txHash":  txHash,
+		"relayer": e.signer.CosethAddress().String(),
+		"nonce":   e.sequence.Load(),
 	})
 
 	return nil
@@ -342,18 +335,18 @@ func (e *TransactionExecutor) executeRelayerSetConfirmMsg(ctx context.Context, m
 
 // executeRelayerSetUpdateClaimMsg 执行中继器集合更新Claim消息
 func (e *TransactionExecutor) executeRelayerSetUpdateClaimMsg(ctx context.Context, msg relayer.RelayerSetUpdateClaimMsg) error {
-	e.logger.Debug("Executing relayer set update claim message", map[string]any{
-		"chainName":       msg.ChainName,
+	e.logger.Debug("Executing RelayerSetUpdateClaimMsg", map[string]any{
+		"chainName":       msg.Network,
 		"eventNonce":      msg.EventNonce,
 		"relayerSetNonce": msg.RelayerSetNonce,
-		"members":         msg.Members,
+		"members":         msg.Relayers,
 	})
 
 	// 将地址字符串转换为 BridgeValidator 数组
 	// 注意：这里假设 MsgRelayerSetUpdateClaim 需要 BridgeValidator 数组
 	// 如果只需要地址数组，可以直接使用 msg.Members
 	var members []gravitypes.BridgeValidator
-	for _, addr := range msg.Members {
+	for _, addr := range msg.Relayers {
 		members = append(members, gravitypes.BridgeValidator{
 			Power:           0, // TODO: 从链上查询或事件中获取 power
 			ExternalAddress: addr,
@@ -366,17 +359,17 @@ func (e *TransactionExecutor) executeRelayerSetUpdateClaimMsg(ctx context.Contex
 		BlockHeight:     msg.BaseMsg.Height,
 		RelayerSetNonce: msg.RelayerSetNonce,
 		Members:         members,
-		RelayerAddress:  e.signer.CosmosAddress().String(),
-		ChainName:       msg.ChainName,
+		RelayerAddress:  e.signer.CosethAddress().String(),
+		ChainName:       msg.Network,
 	}
 
 	txBytes, err := e.buildTx(ctx, gravityMsg)
 	if err != nil {
-		e.logger.Error("Failed to build RelayerSetUpdateClaim transaction", map[string]any{
-			"error": err,
+		e.logger.Error("Failed to build RelayerSetUpdateClaimMsg transaction", map[string]any{
+			"error": err.Error(),
 			"nonce": e.sequence.Load(),
 		})
-		return fmt.Errorf("failed to build RelayerSetUpdateClaim transaction: %w", err)
+		return fmt.Errorf("failed to build RelayerSetUpdateClaimMsg transaction: %w", err)
 	}
 
 	txHash, err := e.sendTx(ctx, txBytes)
@@ -384,7 +377,7 @@ func (e *TransactionExecutor) executeRelayerSetUpdateClaimMsg(ctx context.Contex
 		return err
 	}
 
-	e.logger.Info("RelayerSetUpdateClaim transaction sent", map[string]any{
+	e.logger.Info("RelayerSetUpdateClaimMsg transaction sent", map[string]any{
 		"txHash":          txHash,
 		"nonce":           e.sequence.Load(),
 		"eventNonce":      msg.EventNonce,
@@ -396,7 +389,7 @@ func (e *TransactionExecutor) executeRelayerSetUpdateClaimMsg(ctx context.Contex
 
 // executeAddBridgeTokenMsg 执行添加代币消息
 func (e *TransactionExecutor) executeAddBridgeTokenMsg(ctx context.Context, msg relayer.AddBridgeTokenMsg) error {
-	e.logger.Debug("Executing add token message", map[string]any{
+	e.logger.Debug("Executing AddBridgeTokenMsg", map[string]any{
 		"token": msg.TokenContract,
 		"nonce": msg.EventNonce,
 	})
@@ -409,17 +402,17 @@ func (e *TransactionExecutor) executeAddBridgeTokenMsg(ctx context.Context, msg 
 		Name:           msg.Name,
 		Symbol:         msg.Symbol,
 		Decimals:       msg.Decimals,
-		RelayerAddress: e.signer.CosmosAddress().String(),
+		RelayerAddress: e.signer.CosethAddress().String(),
 		ChainName:      msg.Network,
 	}
 
 	txBytes, err := e.buildTx(ctx, gravityMsg)
 	if err != nil {
-		e.logger.Error("Failed to build AddTokenMsg transaction", map[string]any{
-			"error": err,
+		e.logger.Error("Failed to build AddBridgeTokenMsg transaction", map[string]any{
+			"error": err.Error(),
 			"nonce": e.sequence.Load(),
 		})
-		return fmt.Errorf("failed to build AddTokenMsg transaction: %w", err)
+		return fmt.Errorf("failed to build AddToAddBridgeTokenMsgkenMsg transaction: %w", err)
 	}
 
 	txHash, err := e.sendTx(ctx, txBytes)
@@ -427,7 +420,7 @@ func (e *TransactionExecutor) executeAddBridgeTokenMsg(ctx context.Context, msg 
 		return err
 	}
 
-	e.logger.Info("SubmitBatch transaction sent", map[string]any{
+	e.logger.Info("AddBridgeTokenMsg transaction sent", map[string]any{
 		"txHash": txHash,
 		"nonce":  e.sequence.Load(),
 	})
@@ -437,7 +430,7 @@ func (e *TransactionExecutor) executeAddBridgeTokenMsg(ctx context.Context, msg 
 
 // executeSendToMeMsg 执行跨入消息
 func (e *TransactionExecutor) executeSendToMeMsg(ctx context.Context, msg relayer.SendToMeMsg) error {
-	e.logger.Debug("Executing batch out message", map[string]any{
+	e.logger.Debug("Executing SendToMeMsg", map[string]any{
 		"token":    msg.TokenContract,
 		"sender":   msg.Sender,
 		"receiver": msg.Receiver,
@@ -457,17 +450,17 @@ func (e *TransactionExecutor) executeSendToMeMsg(ctx context.Context, msg relaye
 		Amount:         amount,
 		Sender:         msg.Sender,
 		Receiver:       msg.Receiver,
-		RelayerAddress: e.signer.CosmosAddress().String(),
+		RelayerAddress: e.signer.CosethAddress().String(),
 		ChainName:      msg.Network,
 	}
 
 	txBytes, err := e.buildTx(ctx, gravityMsg)
 	if err != nil {
-		e.logger.Error("Failed to build SendInMsg transaction", map[string]any{
-			"error": err,
+		e.logger.Error("Failed to build SendToMeMsg transaction", map[string]any{
+			"error": err.Error(),
 			"nonce": e.sequence.Load(),
 		})
-		return fmt.Errorf("failed to build SendInMsg transaction: %w", err)
+		return fmt.Errorf("failed to build SendToMeMsg transaction: %w", err)
 	}
 
 	txHash, err := e.sendTx(ctx, txBytes)
@@ -475,7 +468,7 @@ func (e *TransactionExecutor) executeSendToMeMsg(ctx context.Context, msg relaye
 		return err
 	}
 
-	e.logger.Info("SubmitBatch transaction sent", map[string]any{
+	e.logger.Info("SendToMeMsg transaction sent", map[string]any{
 		"txHash": txHash,
 		"nonce":  e.sequence.Load(),
 	})
@@ -485,7 +478,7 @@ func (e *TransactionExecutor) executeSendToMeMsg(ctx context.Context, msg relaye
 
 // executeCreateBatchMsg 执行创建批次消息
 func (e *TransactionExecutor) executeCreateBatchMsg(ctx context.Context, msg relayer.CreateBatchMsg) error {
-	e.logger.Debug("Executing create batch message", map[string]any{})
+	e.logger.Debug("Executing CreateBatchMsg", map[string]any{})
 
 	// TODO: 根据合约选择Token类型
 	tokenType := types.TokenBNB
@@ -497,45 +490,32 @@ func (e *TransactionExecutor) executeCreateBatchMsg(ctx context.Context, msg rel
 	}
 
 	gravityMsg := &gravitypes.MsgRequestBatch{
-		Sender:     e.signer.CosmosAddress().String(),
+		Sender:     e.signer.CosethAddress().String(),
 		Denom:      msg.TokenContract,
 		MinimumFee: cosmostypes.NewIntFromBigInt(types.GetBaseAmount(tokenType, minFee)),
-		FeeReceive: e.signer.CosmosAddress().String(),
+		FeeReceive: e.signer.CosethAddress().String(),
 		ChainName:  msg.Network,
 		BaseFee:    cosmostypes.NewInt(0),
 	}
 
 	txBytes, err := e.buildTx(ctx, gravityMsg)
 	if err != nil {
-		e.logger.Error("Failed to build RequestBatch transaction", map[string]any{
-			"sender":  e.signer.CosmosAddress().String(),
+		e.logger.Error("Failed to build CreateBatchMsg transaction", map[string]any{
+			"sender":  e.signer.CosethAddress().String(),
 			"network": msg.Network,
 			"denom":   msg.TokenContract,
 			"error":   err,
 		})
-		return fmt.Errorf("failed to build RequestBatch transaction: %w", err)
+		return fmt.Errorf("failed to build CreateBatchMsg transaction: %w", err)
 	}
 
-	txResp, err := e.client.tx.BroadcastTx(ctx, &txtypes.BroadcastTxRequest{
-		TxBytes: txBytes,
-		Mode:    txtypes.BroadcastMode_BROADCAST_MODE_SYNC,
-	})
+	txHash, err := e.sendTx(ctx, txBytes)
 	if err != nil {
-		e.logger.Error("Failed to submit create batch transaction", map[string]any{
-			"error": err,
-			"nonce": e.sequence.Load(),
-		})
-		return fmt.Errorf("failed to submit create batch transaction: %w", err)
+		return err
 	}
 
-	// 成功发送交易
-	e.sequence.Add(1)
-
-	// 跟踪交易
-	e.txTracker.Track(txResp.TxResponse.TxHash, e.signer.CosmosAddress().String(), e.sequence.Load())
-
-	e.logger.Info("CreateBatch transaction sent", map[string]any{
-		"txHash": txResp.TxResponse.TxHash,
+	e.logger.Info("CreateBatchMsg transaction sent", map[string]any{
+		"txHash": txHash,
 		"nonce":  e.sequence.Load(),
 	})
 
@@ -544,7 +524,7 @@ func (e *TransactionExecutor) executeCreateBatchMsg(ctx context.Context, msg rel
 
 // executeOutgoingBatchConfirmMsg 执行创建批次确认消息
 func (e *TransactionExecutor) executeOutgoingBatchConfirmMsg(ctx context.Context, msg relayer.BatchConfirmMsg) error {
-	e.logger.Debug("Executing create batch message", map[string]any{
+	e.logger.Debug("Executing OutgoingBatchConfirmMsg", map[string]any{
 		"nonce":   msg.BatchNonce,
 		"txIds":   msg.TxIds,
 		"timeout": msg.BatchTimeout,
@@ -574,7 +554,7 @@ func (e *TransactionExecutor) executeOutgoingBatchConfirmMsg(ctx context.Context
 	gravityMsg := &gravitypes.MsgConfirmBatch{
 		Nonce:           msg.BatchNonce,
 		TokenContract:   msg.TokenContract,
-		RelayerAddress:  e.signer.CosmosAddress().String(),
+		RelayerAddress:  e.signer.CosethAddress().String(),
 		ExternalAddress: ethSigner.EthAddress().Hex(),
 		Signature:       hex.EncodeToString(signature),
 		ChainName:       msg.Network,
@@ -582,33 +562,20 @@ func (e *TransactionExecutor) executeOutgoingBatchConfirmMsg(ctx context.Context
 
 	txBytes, err := e.buildTx(ctx, gravityMsg)
 	if err != nil {
-		e.logger.Error("Failed to build CreateBatchMsg transaction", map[string]any{
-			"error": err,
+		e.logger.Error("Failed to build OutgoingBatchConfirmMsg transaction", map[string]any{
+			"error": err.Error(),
 			"nonce": e.sequence.Load(),
 		})
-		return fmt.Errorf("failed to build CreateBatchMsg transaction: %w", err)
+		return fmt.Errorf("failed to build OutgoingBatchConfirmMsg transaction: %w", err)
 	}
 
-	txResp, err := e.client.tx.BroadcastTx(ctx, &txtypes.BroadcastTxRequest{
-		TxBytes: txBytes,
-		Mode:    txtypes.BroadcastMode_BROADCAST_MODE_SYNC,
-	})
+	txHash, err := e.sendTx(ctx, txBytes)
 	if err != nil {
-		e.logger.Error("Failed to submit create batch transaction", map[string]any{
-			"error": err,
-			"nonce": e.sequence.Load(),
-		})
-		return fmt.Errorf("failed to submit create batch transaction: %w", err)
+		return err
 	}
 
-	//
-	e.sequence.Add(1)
-
-	// 跟踪交易
-	e.txTracker.Track(txResp.TxResponse.TxHash, e.signer.CosmosAddress().String(), e.sequence.Load())
-
-	e.logger.Info("CreateBatch transaction sent", map[string]any{
-		"txHash": txResp.TxResponse.TxHash,
+	e.logger.Info("OutgoingBatchConfirmMsg transaction sent", map[string]any{
+		"txHash": txHash,
 		"nonce":  e.sequence.Load(),
 	})
 
@@ -617,8 +584,8 @@ func (e *TransactionExecutor) executeOutgoingBatchConfirmMsg(ctx context.Context
 
 // executeOutgoingBatchClaimMsg 执行批量跨出Claim消息
 func (e *TransactionExecutor) executeOutgoingBatchClaimMsg(ctx context.Context, msg relayer.OutgoingBatchClaimMsg) error {
-	e.logger.Debug("Executing outgoing batch claim message", map[string]any{
-		"chainName":     msg.ChainName,
+	e.logger.Debug("Executing OutgoingBatchClaimMsg", map[string]any{
+		"chainName":     msg.Network,
 		"eventNonce":    msg.EventNonce,
 		"batchNonce":    msg.BatchNonce,
 		"tokenContract": msg.TokenContract,
@@ -631,17 +598,17 @@ func (e *TransactionExecutor) executeOutgoingBatchClaimMsg(ctx context.Context, 
 		BlockHeight:    msg.BlockHeight,
 		BatchNonce:     msg.BatchNonce,
 		TokenContract:  msg.TokenContract,
-		RelayerAddress: e.signer.CosmosAddress().String(),
-		ChainName:      msg.ChainName,
+		RelayerAddress: e.signer.CosethAddress().String(),
+		ChainName:      msg.Network,
 	}
 
 	txBytes, err := e.buildTx(ctx, gravityMsg)
 	if err != nil {
-		e.logger.Error("Failed to build SendToExternalClaim transaction", map[string]any{
-			"error": err,
+		e.logger.Error("Failed to build OutgoingBatchClaimMsg transaction", map[string]any{
+			"error": err.Error(),
 			"nonce": e.sequence.Load(),
 		})
-		return fmt.Errorf("failed to build SendToExternalClaim transaction: %w", err)
+		return fmt.Errorf("failed to build OutgoingBatchClaimMsg transaction: %w", err)
 	}
 
 	txHash, err := e.sendTx(ctx, txBytes)
@@ -649,7 +616,7 @@ func (e *TransactionExecutor) executeOutgoingBatchClaimMsg(ctx context.Context, 
 		return err
 	}
 
-	e.logger.Info("SendToExternalClaim transaction sent", map[string]any{
+	e.logger.Info("OutgoingBatchClaimMsg transaction sent", map[string]any{
 		"txHash":      txHash,
 		"nonce":       e.sequence.Load(),
 		"eventNonce":  msg.EventNonce,

@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	"github.com/st-chain/me-bridge/config"
+	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/oracle/price"
 	"github.com/st-chain/me-bridge/relayer"
 )
@@ -18,11 +19,13 @@ type Endpoint struct {
 	config  *config.EndpointConfig
 	builder ClientBuilder
 
+	currentClient   Node
 	currentListener relayer.Listener
 	currentExecutor relayer.Executor
 
-	errCh chan error
-	mu    sync.RWMutex
+	errCh  chan error
+	mu     sync.RWMutex
+	logger *log.Logger
 }
 
 // NewEndpoint 使用配置创建新的端点，并支持灵活的从集群中获取客户端
@@ -31,6 +34,7 @@ func NewEndpoint(clus Cluster, conf *config.EndpointConfig, builder ClientBuilde
 		cluster: clus,
 		config:  conf,
 		builder: builder,
+		logger:  log.WithComponent(fmt.Sprintf("endpoint-%s", conf.Network)),
 	}
 }
 
@@ -41,6 +45,8 @@ func (e *Endpoint) Start() error {
 
 // Stop 关闭端点的监听器和执行器
 func (e *Endpoint) Stop() error {
+	e.logger.Info("Stopping endpoint")
+
 	e.mu.Lock()
 	listener := e.currentListener
 	executor := e.currentExecutor
@@ -60,8 +66,16 @@ func (e *Endpoint) Stop() error {
 
 	// 停止集群监控
 	e.cluster.Stop()
+	e.logger.Info("Endpoint stopped")
 
 	return nil
+}
+
+// GetStateManager 返回状态管理器
+func (e *Endpoint) GetStateManager() (bool, relayer.StateManager) {
+	stateMgr, ok := e.currentClient.(relayer.StateManager)
+
+	return ok, stateMgr
 }
 
 // Refresh 刷新端点的监听器和执行器
@@ -85,6 +99,7 @@ func (e *Endpoint) Refresh(errCh chan error) error {
 
 	// 使用集群中的随机最佳节点重新创建监听器和执行器
 	client := e.cluster.RandomBest()
+	e.currentClient = client
 	oracle, err := price.GetRootOracle()
 	if err != nil {
 		return fmt.Errorf("failed to get price oracle: %w", err)
@@ -151,6 +166,6 @@ func (e *Endpoint) Listener() relayer.Listener {
 func (e *Endpoint) Executor() relayer.Executor {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
-	
+
 	return e.currentExecutor
 }

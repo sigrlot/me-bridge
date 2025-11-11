@@ -6,118 +6,133 @@ api:
 
 # 中继器配置
 relays:
-  - name: "bsc-me-bridge"
-    gravity_id: "eth-bsc-gravity-v1"
-    
-    # 源链配置
-    source:
-      type: "source"
-      network: "ethereum"
-      chain_id: "1"
-      contract_address: "0x1234567890123456789012345678901234567890"
-      
-      # 解析配置
-      parse_config:
-        from_height: 0
-        to_height: 0  # 0 表示持续监听
-        confirm_blocks: 12
-        parse_mode: "execute"  # "store_only" 或 "execute"
-      
-      # 节点监控配置
-      max_height_lag: 100
-      min_balance: "1000000000000000000"  # 1 ETH (wei)
-      max_gas_price: "100000000000"  # 100 Gwei
-      max_tx_wait_time: 300
-      
-      # 签名器配置
-      signer:
-        type: "local"  # "local" 或 "ipc"
-        socket_path: ""  # IPC 模式时使用
-      
-      # 费用计算器配置
-      fee_calculator:
-        type: "fixed"
-        config:
-          fee: "1000000000000000"  # 固定费用
-      
-      # 客户端配置
-      clients:
-        - name: "mainnet-primary"
-          grpc_url: ""
-          rpc_url: "https://mainnet.infura.io/v3/your-key"
-          ws_url: "wss://mainnet.infura.io/ws/v3/your-key"
-        - name: "mainnet-backup"
-          grpc_url: ""
-          rpc_url: "https://eth.llamarpc.com"
-          ws_url: ""
-      
-      timeout: 30  # 连接超时
-    
-    # 目标链配置
-    target:
-      type: "target"
-      network: "bsc"
-      chain_id: "56"
-      contract_address: "0x0987654321098765432109876543210987654321"
-      
-      # 解析配置
-      parse_config:
-        from_height: 0
-        to_height: 0
-        confirm_blocks: 3
-        parse_mode: "execute"
-      
-      # 节点监控配置
-      max_height_lag: 50
-      min_balance: "1000000000000000000"  # 1 BNB (wei)
-      max_gas_price: "10000000000"  # 10 Gwei
-      max_tx_wait_time: 180  # 3分钟
-      
-      # 签名器配置
-      signer:
-        type: "ipc"  # 使用 IPC 签名服务
-        socket_path: "/var/run/signer/signer.sock"
-      
-      # 费用计算器配置
-      fee_calculator:
-        type: "fixed"
-        config:
-          fee: "500000000000000"
-      
-      # 客户端配置
-      clients:
-        - name: "bsc-mainnet"
-          grpc_url: ""
-          rpc_url: "https://bsc-dataseed.binance.org"
-          ws_url: "wss://bsc-dataseed.binance.org"
-        - name: "bsc-backup"
-          grpc_url: ""
-          rpc_url: "https://bsc-dataseed1.defibit.io"
-          ws_url: ""
-      
-      timeout: 30
+  name: "bsc-me-bridge"
+  gravity_id: "eth-bsc-gravity-v1"
+
+  # 源链配置
+  source:
+    type: "source"
+    network: "bsc"
+    chain_id: "97"
+    contract_address: "0xFcBC4D79F3e077ab7377317dC283eb7ac821c80a"
+    init_height: 1
+
+    # 解析配置
+    parse_config:
+      from_height: 0
+      to_height: 0 # 0 表示持续监听
+      confirm_blocks: 12
+      parse_mode: "execute" # "store_only" 或 "execute"
+
+    # 节点监控配置
+    max_height_lag: 30
+    min_balance: "10000000000000000" # 0.01 BNB
+    max_gas_price: 100000000000 # 100 Gwei
+    max_tx_wait_time: 300
+
+    # 签名器配置
+    signer:
+      type: "local" # "local" 或 "ipc"
+      socket_path: "" # IPC 模式时使用
+
+    # 费用计算器配置（可选，nil 表示不收取跨链到该端点的费用）
+    fee_calculator:
+      fixed_fee: "1000000000000000" # 固定费用
+      percentage_pay: "0" # 百分比费用（0.001表示0.1%）
+      min_fee: "0" # 最小费用
+      max_fee: "5000000000000000" # 最大费用
+
+    # 客户端配置
+    clients:
+      - name: "testnet-1"
+        grpc_url: "https://bsc-testnet-dataseed.bnbchain.org"
+        rpc_url: "https://bsc-testnet-dataseed.bnbchain.org"
+      # - name: "testnet-2"
+      #   grpc_url: "https://bsc-testnet.bnbchain.org"
+      #   rpc_url: "https://bsc-testnet.bnbchain.org"
+      # - name: "testnet-3"
+      #   grpc_url: "https://bsc-prebsc-dataseed.bnbchain.org"
+      #   rpc_url: "https://bsc-prebsc-dataseed.bnbchain.org"
+    timeout: 30 # 连接超时
+
+  # 目标链配置
+  target:
+    type: "target"
+    network: "meta"
+    chain_id: "mechain_100-1"
+    init_height: 1
+
+    # 解析配置
+    parse_config:
+      from_height: 0
+      to_height: 0
+      confirm_blocks: 3
+      parse_mode: "execute"
+
+    # 节点监控配置
+    max_height_lag: 20
+    min_balance: "100000000" # 1 MEC
+    max_gas_price: 2000000 # 0.02 MEC
+    max_tx_wait_time: 180 # 3分钟
+
+    # 签名器配置
+    signer:
+      type: "local" # 使用本地签名服务
+      socket_path: "/var/run/signer/signer.sock" # IPC 模式时使用
+
+    # 费用计算器配置（可选）
+    fee_calculator:
+      fixed_fee: "5000000"
+      percentage_pay: "0"
+      min_fee: "0"
+      max_fee: "500000000"
+
+    # 客户端配置
+    clients:
+      - name: "meta-local"
+        grpc_url: ""
+        rpc_url: "http://192.168.1.100:36657"
+        ws_url: ""
+
+    timeout: 30
+
+# 价格预言机配置
+price_oracle:
+  # 交易所配置列表
+  exchange_config:
+    - name: "binance"
+      weight: 1.2
+    - name: "okx"
+      weight: 1
+    - name: "huobi"
+      weight: 0.8
+
+  update_interval: 60 # 更新间隔（秒），默认值：60
+  price_age: 43200 # 价格有效期（秒），默认值：43200（12小时）
+  min_sources: 2 # 最少数据源数量，默认值：0（不限制数据源数量）
+  outlier_threshold: 0.1 # 离散性过滤偏差系数（0.1表示偏差10%），数据源必须>=3个才会生效，取值范围（0 ~ 1），默认值：0（不进行离散性过滤）
+  update_damping: 0.05 # 更新阻尼系数（0.05表示最大变化5%），取值范围（0 ~ 1），默认值：0（不进行阻尼限制）
 
 # PostgreSQL 数据库配置
 postgres:
   host: "localhost"
   port: "5432"
-  user: "bridge_user"
-  password: "bridge_password"
-  database: "bridge_db"
+  user: "relayer"
+  password: "relayer"
+  database: "me_bridge"
   timeout: 30
   max_open_conns: 25
   max_idle_conns: 5
 
 # 日志配置
 logger:
-  level: "info"  # trace, debug, info, warn, error, fatal, panic
-  format: "json"  # json, console, ethereum
-  output: "stdout"  # stdout, stderr, file
-  filename: ""  # 当 output 为 file 时使用
+  level: "info" # trace, debug, info, warn, error, fatal, panic
+  format: "beut" # json, console, beut
+  output: "stdout" # stdout, stderr, file
+  filename: "" # 当 output 为 file 时使用
 
 # 链路追踪配置（当前未使用）
 trace:
-  host: "localhost:14268"  # Jaeger 服务地址
+  host: "localhost:14268" # Jaeger 服务地址
   enable: false
   sample_rate: 0.1
-

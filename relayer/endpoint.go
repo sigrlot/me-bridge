@@ -15,6 +15,9 @@ type Endpoint interface {
 	// Config 返回端点配置
 	Config() *config.EndpointConfig
 
+	// GetStateManager 返回状态管理器
+	GetStateManager() (bool, StateManager)
+
 	// Refresh 刷新当前 Listener 和 Executor
 	Refresh(errCh chan error) error
 
@@ -40,6 +43,15 @@ type EndpointStatus struct {
 	Listener  ListenerStatus // 监听器健康状态
 	Executor  ExecutorStatus // 执行器健康状态
 	IsRunning bool           // 是否健康
+}
+
+// StateManager 管理跨链状态
+type StateManager interface {
+	// GetRemoteInfo 返回远端信息
+	GetRemoteInfo() (network string)
+
+	// GetStartPoints 获取当前链上已确认的跨链区块状态
+	GetStartPoints() (height uint64, remoteHeight uint64, err error)
 }
 
 // Listener 负责监听源链上的跨链事件

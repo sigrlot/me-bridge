@@ -38,10 +38,18 @@ func NewIPCSignerFromConfig(endpointType string, conf *config.SignerConfig) (sig
 func NewLocalSignerFromConfig(endpointType string, conf *config.SignerConfig) (signer.Signer, error) {
 	envVarName := strings.ToUpper(endpointType) + "_PRIVATE_KEY"
 	privateKey := os.Getenv(envVarName)
+	if privateKey == "" {
+		return nil, fmt.Errorf("environment variable %s is not set", envVarName)
+	}
+
+	length := len(privateKey)
+	if length != 64 && length != 66 {
+		return nil, fmt.Errorf("environment variable %s length is invalid: %d", envVarName, length)
+	}
 
 	s, err := key.NewECDSASigner(privateKey)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create ECDSA signer: %w", err)
+		return nil, fmt.Errorf("failed to create ECDSA signer from endpointType %s: %w", endpointType, err)
 	}
 
 	return s, nil

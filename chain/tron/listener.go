@@ -41,17 +41,9 @@ type EventListener struct {
 
 // NewEventListener 创建新的 Tron 事件监听器
 func NewEventListener(client *Client, confirmBlocks uint64) *EventListener {
-	status := &relayer.ListenerStatus{
-		Name: client.Name() + "-listener",
-	}
-	status.Height.Store(0)
-	status.EventNonce.Store(0)
-	status.IsRunning.Store(false)
-
 	return &EventListener{
 		client:        client,
 		confirmBlocks: confirmBlocks,
-		status:        status,
 		logger:        log.WithComponent(client.Name() + "-listener"),
 	}
 }
@@ -59,6 +51,9 @@ func NewEventListener(client *Client, confirmBlocks uint64) *EventListener {
 // Init 初始化监听器
 func (l *EventListener) Init(errCh chan error) error {
 	l.ctx, l.cancel = context.WithCancel(context.Background())
+	l.status = &relayer.ListenerStatus{
+		Name: l.client.Name() + "-listener",
+	}
 	l.errCh = errCh
 
 	return nil
@@ -133,21 +128,21 @@ func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 				msgs, err := l.parseBlock(int64(parseHeight))
 				if err != nil {
 					l.logger.Error("Failed to parse block", map[string]any{
-						"block": parseHeight,
-						"error": err,
+						"height": fmt.Sprintf("%v", parseHeight),
+						"error":  err.Error(),
 					})
 
 					// 发送错误并退出
 					select {
 					case l.errCh <- err:
 						l.logger.Info("Sent error to error channel", map[string]any{
-							"block": parseHeight,
-							"error": err,
+							"height": fmt.Sprintf("%v", parseHeight),
+							"error":  err.Error(),
 						})
 					default:
 						l.logger.Warn("Error channel is full, dropping error", map[string]any{
-							"block": parseHeight,
-							"error": err,
+							"height": fmt.Sprintf("%v", parseHeight),
+							"error":  err.Error(),
 						})
 					}
 					return
@@ -162,7 +157,7 @@ func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 							"msgType":   fmt.Sprintf("%T", msg),
 							"nonceType": nonceType,
 							"nonce":     nonce,
-							"height":    parseHeight,
+							"height":    fmt.Sprintf("%v", parseHeight),
 						})
 					case <-l.ctx.Done():
 						return
@@ -179,6 +174,10 @@ func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 
 // parseBlock 解析单个区块
 func (l *EventListener) parseBlock(height int64) ([]relayer.Message, error) {
+	l.logger.Info("Parsing block", map[string]any{
+		"height": fmt.Sprintf("%v", height),
+	})
+
 	ctx, cancel := context.WithTimeout(l.ctx, l.client.timeout)
 	defer cancel()
 
@@ -205,9 +204,9 @@ func (l *EventListener) parseBlock(height int64) ([]relayer.Message, error) {
 			msg, err := l.parseEventWithHeight(txLog, blockHeight, tx)
 			if err != nil {
 				l.logger.Error("Failed to parse log", map[string]any{
-					"block": height,
-					"txid":  fmt.Sprintf("%x", tx.GetTxid()),
-					"error": err,
+					"height": height,
+					"txid":   fmt.Sprintf("%x", tx.GetTxid()),
+					"error":  err.Error(),
 				})
 				return nil, fmt.Errorf("parse event failed: %w", err)
 			}
@@ -221,7 +220,7 @@ func (l *EventListener) parseBlock(height int64) ([]relayer.Message, error) {
 
 	if len(msgs) > 0 {
 		l.logger.Info("Found events", map[string]any{
-			"height": height,
+			"height": fmt.Sprintf("%v", height),
 			"count":  len(msgs),
 		})
 	}
@@ -371,26 +370,16 @@ func (l *EventListener) parseRelayerSetUpdatedEvent(txLog *core.TransactionInfo_
 		members[i] = addr.Hex()
 	}
 
-	// 获取交易发送者地址
-	// Tron 交易的 owner_address 在 raw_data.contract[0].parameter.owner_address
-	var relayerAddress string
-	if tx.Transaction != nil && tx.Transaction.RawData != nil && len(tx.Transaction.RawData.Contract) > 0 {
-		ownerAddr := tx.Transaction.RawData.Contract[0].Parameter.GetValue()
-		// Tron 地址需要特殊处理，这里简化处理
-		relayerAddress = common.BytesToAddress(ownerAddr).Hex()
-	}
-
 	claimMsg := relayer.RelayerSetUpdateClaimMsg{
 		BaseMsg: relayer.BaseMessage{
 			Network: l.client.Name(),
 			Height:  blockHeight,
 			TxHash:  fmt.Sprintf("%x", tx.GetTxid()),
 		},
-		ChainName:       l.client.Name(),
+		Network:         l.client.Name(),
 		EventNonce:      eventNonce,
 		RelayerSetNonce: relayerSetNonce,
-		Members:         members,
-		RelayerAddress:  relayerAddress,
+		Relayers:        members,
 	}
 
 	if !claimMsg.Verify() {
@@ -402,7 +391,6 @@ func (l *EventListener) parseRelayerSetUpdatedEvent(txLog *core.TransactionInfo_
 		"relayerSetNonce": relayerSetNonce,
 		"members":         members,
 		"powers":          powersRaw,
-		"relayerAddress":  relayerAddress,
 	})
 
 	return claimMsg, nil
@@ -430,38 +418,29 @@ func (l *EventListener) parseTransactionBatchExecutedEvent(txLog *core.Transacti
 
 	eventNonce := values[0].(*big.Int).Uint64()
 
-	// 获取交易发送者地址
-	var relayerAddress string
-	if tx.Transaction != nil && tx.Transaction.RawData != nil && len(tx.Transaction.RawData.Contract) > 0 {
-		ownerAddr := tx.Transaction.RawData.Contract[0].Parameter.GetValue()
-		relayerAddress = common.BytesToAddress(ownerAddr).Hex()
-	}
-
-	claimMsg := relayer.OutgoingBatchClaimMsg{
+	msg := relayer.OutgoingBatchClaimMsg{
 		BaseMsg: relayer.BaseMessage{
 			Network: l.client.Name(),
 			Height:  blockHeight,
 			TxHash:  fmt.Sprintf("%x", tx.GetTxid()),
 		},
-		ChainName:      l.client.Name(),
-		BlockHeight:    blockHeight,
-		TokenContract:  tokenContract,
-		EventNonce:     eventNonce,
-		BatchNonce:     batchNonce,
-		RelayerAddress: relayerAddress,
+		Network:       l.client.Name(),
+		BlockHeight:   blockHeight,
+		TokenContract: tokenContract,
+		EventNonce:    eventNonce,
+		BatchNonce:    batchNonce,
 	}
 
-	if !claimMsg.Verify() {
+	if !msg.Verify() {
 		return relayer.OutgoingBatchClaimMsg{}, fmt.Errorf("invalid OutgoingBatchClaimMsg data")
 	}
 
 	l.logger.Info("Parsed TransactionBatchExecutedEvent", map[string]any{
-		"batchNonce":     batchNonce,
-		"tokenContract":  tokenContract,
-		"eventNonce":     eventNonce,
-		"blockHeight":    blockHeight,
-		"relayerAddress": relayerAddress,
+		"batchNonce":    batchNonce,
+		"tokenContract": tokenContract,
+		"eventNonce":    eventNonce,
+		"blockHeight":   blockHeight,
 	})
 
-	return claimMsg, nil
+	return msg, nil
 }

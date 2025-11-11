@@ -21,8 +21,9 @@ var _ chain.Client = (*Client)(nil)
 
 // BSC 客户端
 type Client struct {
+	network  string
 	chainID  *big.Int
-	rpc      string
+	rpcuri   string
 	client   *ethclient.Client
 	contract *Contract
 	timeout  time.Duration
@@ -39,6 +40,7 @@ type Client struct {
 
 // 创建新的 BSC 客户端实例
 func NewClient(
+	network string,
 	chainID *big.Int,
 	rpc string,
 	contractAddr string,
@@ -50,8 +52,9 @@ func NewClient(
 	}
 
 	return &Client{
+		network:     network,
 		chainID:     chainID,
-		rpc:         rpc,
+		rpcuri:      rpc,
 		contract:    NewContract(contractAddr, DefaultContractABI),
 		timeout:     timeout,
 		maxGasPrice: maxGasPrice,
@@ -74,7 +77,7 @@ func (c *Client) Init() error {
 	c.ctx, c.cancel = context.WithCancel(context.Background())
 
 	// 连接 BSC 节点
-	client, err := ethclient.Dial(c.rpc)
+	client, err := ethclient.Dial(c.rpcuri)
 	if err != nil {
 		return err
 	}
@@ -86,7 +89,7 @@ func (c *Client) Init() error {
 
 	c.logger.Info("Connected to BSC node", map[string]any{
 		"chainID": c.chainID.String(),
-		"rpcURI":  c.rpc,
+		"rpcURI":  c.rpcuri,
 	})
 
 	return nil
@@ -115,7 +118,7 @@ func (c *Client) updateLoop() {
 				return
 			case <-ticker.C:
 				if err := c.updateState(); err != nil {
-					c.logger.Error("Failed to update gas price", map[string]any{"error": err})
+					c.logger.Error("Failed to update gas price", map[string]any{"error": err.Error()})
 				}
 			}
 		}
@@ -130,7 +133,7 @@ func (c *Client) updateState() error {
 	// 获取最新区块高度
 	header, err := c.client.HeaderByNumber(ctx, nil)
 	if err != nil {
-		c.logger.Warn("Failed to update latest height", map[string]any{"error": err})
+		c.logger.Warn("Failed to update latest height", map[string]any{"error": err.Error()})
 		return err
 	}
 	c.currentHeight.Store(header.Number.Uint64())
@@ -138,7 +141,7 @@ func (c *Client) updateState() error {
 	// 获取最新 Gas 价格
 	gasPrice, err := c.client.SuggestGasPrice(ctx)
 	if err != nil {
-		c.logger.Warn("Failed to update gas price", map[string]any{"error": err})
+		c.logger.Warn("Failed to update gas price", map[string]any{"error": err.Error()})
 		return err
 	}
 
@@ -156,6 +159,10 @@ func (c *Client) updateState() error {
 
 // Close 关闭并退出客户端
 func (c *Client) Close() error {
+	c.logger.Debug("Closing BSC client", map[string]any{
+		"name": c.Name(),
+	})
+
 	if c.cancel != nil {
 		c.cancel()
 	}
@@ -165,7 +172,9 @@ func (c *Client) Close() error {
 	// 注意：该close方法存在并发风险
 	c.client.Close()
 
-	c.logger.Info("BSC client closed")
+	c.logger.Info("BSC client closed", map[string]any{
+		"name": c.Name(),
+	})
 	return nil
 }
 

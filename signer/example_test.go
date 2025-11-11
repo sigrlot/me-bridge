@@ -35,4 +35,8 @@ func Example() {
 	cosmosData := []byte("cosmos data")
 	cosmosSig, _ := client.SignCosmosData(ctx, cosmosData)
 	fmt.Printf("Cosmos signature length: %d\n", len(cosmosSig))
+
+	// 作为 Coseth 签名器使用
+	fmt.Printf("Coseth Address: %s\n", client.CosethAddress().String())
+	
 }

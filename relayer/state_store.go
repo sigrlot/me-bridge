@@ -6,8 +6,8 @@ import (
 	"os"
 )
 
-// StateManager 状态管理接口
-type StateManager interface {
+// StateStore 状态存储器接口
+type StateStore interface {
 	// Load 加载状态
 	Load() (*RelayStatus, error)
 
@@ -15,28 +15,28 @@ type StateManager interface {
 	Save(state *RelayStatus) error
 }
 
-// FileStateManager 基于文件的状态管理器
-type FileStateManager struct {
+// FileStateStore 基于文件的状态管理器
+type FileStateStore struct {
 	relayName string
 
 	filePath string
 }
 
-// NewFileStateManager 创建文件状态管理器
-func NewFileStateManager(relayName string) *FileStateManager {
+// NewFileStateStore 创建文件状态管理器
+func NewFileStateStore(relayName string) *FileStateStore {
 	filePath := fmt.Sprintf("%s/relay-state.json", relayName)
-	return &FileStateManager{
+	return &FileStateStore{
 		relayName: relayName,
 		filePath:  filePath,
 	}
 }
 
 // Load 从文件加载状态
-func (m *FileStateManager) Load() (*RelayStatus, error) {
-	if _, err := os.Stat(m.filePath); err != nil {
+func (s *FileStateStore) Load() (*RelayStatus, error) {
+	if _, err := os.Stat(s.filePath); err != nil {
 		return nil, err
 	}
-	data, err := os.ReadFile(m.filePath)
+	data, err := os.ReadFile(s.filePath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read state file: %w", err)
 	}
@@ -49,12 +49,12 @@ func (m *FileStateManager) Load() (*RelayStatus, error) {
 }
 
 // Save 保存状态到文件
-func (m *FileStateManager) Save(state *RelayStatus) error {
+func (s *FileStateStore) Save(state *RelayStatus) error {
 	data, err := json.MarshalIndent(state, "", "  ")
 	if err != nil {
 		return fmt.Errorf("failed to marshal state: %w", err)
 	}
-	if err := os.WriteFile(m.filePath, data, 0o644); err != nil {
+	if err := os.WriteFile(s.filePath, data, 0o644); err != nil {
 		return fmt.Errorf("failed to write state file: %w", err)
 	}
 	return nil

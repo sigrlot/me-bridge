@@ -77,11 +77,10 @@ func (m RelaySetUpdateMsg) Verify() bool {
 type RelayerSetUpdateClaimMsg struct {
 	BaseMsg BaseMessage
 
-	ChainName       string   `json:"chain_name"`
+	Network         string   `json:"network"`
 	EventNonce      uint64   `json:"event_nonce"`
 	RelayerSetNonce uint64   `json:"relayer_set_nonce"`
-	Members         []string `json:"members"`
-	RelayerAddress  string   `json:"relayer_address"`
+	Relayers        []string `json:"members"`
 }
 
 func (m RelayerSetUpdateClaimMsg) GetNonce() (NonceType, uint64) {
@@ -89,8 +88,8 @@ func (m RelayerSetUpdateClaimMsg) GetNonce() (NonceType, uint64) {
 }
 
 func (m RelayerSetUpdateClaimMsg) Verify() bool {
-	baseValid := m.ChainName != "" && m.EventNonce != 0 && m.RelayerSetNonce != 0
-	dataValid := len(m.Members) > 0 && m.RelayerAddress != ""
+	baseValid := m.Network != "" && m.EventNonce != 0 && m.RelayerSetNonce != 0
+	dataValid := len(m.Relayers) > 0
 
 	return baseValid && dataValid
 }
@@ -222,12 +221,11 @@ func (m OutgoingBatchMsg) Verify() bool {
 type OutgoingBatchClaimMsg struct {
 	BaseMsg BaseMessage
 
-	ChainName      string `json:"chain_name"`
-	BlockHeight    uint64 `json:"block_height"`
-	TokenContract  string `json:"token_contract"`
-	EventNonce     uint64 `json:"event_nonce"`
-	BatchNonce     uint64 `json:"batch_nonce"`
-	RelayerAddress string `json:"relayer_address"`
+	Network       string `json:"network"`
+	BlockHeight   uint64 `json:"block_height"`
+	TokenContract string `json:"token_contract"`
+	EventNonce    uint64 `json:"event_nonce"`
+	BatchNonce    uint64 `json:"batch_nonce"`
 }
 
 func (m OutgoingBatchClaimMsg) GetNonce() (NonceType, uint64) {
@@ -235,8 +233,8 @@ func (m OutgoingBatchClaimMsg) GetNonce() (NonceType, uint64) {
 }
 
 func (m OutgoingBatchClaimMsg) Verify() bool {
-	baseValid := m.ChainName != "" && m.BlockHeight != 0 && m.TokenContract != ""
-	dataValid := m.EventNonce != 0 && m.BatchNonce != 0 && m.RelayerAddress != ""
+	baseValid := m.Network != "" && m.BlockHeight != 0 && m.TokenContract != ""
+	dataValid := m.EventNonce != 0 && m.BatchNonce != 0
 
 	return baseValid && dataValid
 }

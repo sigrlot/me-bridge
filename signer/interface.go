@@ -71,3 +71,20 @@ type CosmosSigner interface {
 	// SignCosmosData 使用签名器对 Cosmos 数据进行签名
 	SignCosmosData(ctx context.Context, data []byte) ([]byte, error)
 }
+
+// CosethSigner 定义了在 Cosmos 网络上使用的 EVM 签名器
+type CosethSigner interface {
+	Signer
+
+	// CosethAddress 返回 EVM 签名器在 Cosmos 网络上的地址
+	CosethAddress() cosmostypes.AccAddress
+
+	// CosethPubKey 返回 EVM 签名器在 Cosmos 网络上的公钥
+	CosethPubKey() cryptotypes.PubKey
+
+	// SignCosethTx 使用 EVM 签名器对 Cosmos 交易进行签名
+	SignCosethTx(ctx context.Context, rawTx []byte) ([]byte, error)
+
+	// SignCosethData 使用 EVM 签名器对数据进行签名
+	SignCosethData(ctx context.Context, data []byte) ([]byte, error)
+}

@@ -1,4 +1,4 @@
-package relayer
+package main
 
 import (
 	"fmt"
@@ -11,7 +11,7 @@ import (
 func main() {
 	app := &cli.App{
 		Name:  "bridge",
-		Usage: "A blockchain bridge service",
+		Usage: "MetaEarth blockchain bridge service",
 		Commands: []*cli.Command{
 			{
 				Name:  "start",

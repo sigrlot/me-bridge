@@ -9,37 +9,23 @@ import (
 	"github.com/st-chain/me-bridge/log"
 )
 
-// RelayerManager 管理跨链状态
-type RelayerManager interface {
-	// GetStartPoints 获取当前链上已确认的跨链区块状态
-	GetStartPoints() (height uint64, externalHeight uint64, err error)
-}
-
 // Relayer 跨链中继器
 type Relayer struct {
-	name string
+	name       string
+	stateStore StateStore
+	errCh      chan error
+	logger     *log.Logger
 
 	// 区块链端点
-	source Endpoint
-	target Endpoint
-
-	// 消息队列
+	source      Endpoint
 	sourceQueue chan Message
+	target      Endpoint
 	targetQueue chan Message
-
-	// 状态管理
-	state    *RelayStatus
-	stateMgr StateManager
-
-	// 错误通道
-	errCh chan error
 
 	// 生命周期
 	ctx    context.Context
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
-
-	logger *log.Logger
 }
 
 // RelayStatus 中继器状态
@@ -51,13 +37,13 @@ type RelayStatus struct {
 	LastChecked string         // 最后检查时间
 }
 
-// NewRelay 创建新的中继器
-func NewRelay(name string, source, target Endpoint) *Relayer {
+// NewRelayer 创建新的中继器
+func NewRelayer(name string, source, target Endpoint) *Relayer {
 	return &Relayer{
 		name:   name,
 		source: source,
 		target: target,
-		logger: log.WithComponent("relay-" + name),
+		logger: log.WithComponent("relayer"),
 	}
 }
 
@@ -68,13 +54,15 @@ func (r *Relayer) Name() string {
 
 // Start 启动中继器
 func (r *Relayer) Start(ctx context.Context) error {
+	r.logger.Info("Starting relayer")
+
 	r.ctx, r.cancel = context.WithCancel(ctx)
 	r.sourceQueue = make(chan Message, 1024)
 	r.targetQueue = make(chan Message, 1024)
 	r.errCh = make(chan error, 128)
 
 	// 初始化状态管理器
-	r.stateMgr = NewFileStateManager(r.name)
+	r.stateStore = NewFileStateStore(r.name)
 
 	// 启动并更新源端点
 	if err := r.source.Start(); err != nil {
@@ -118,39 +106,51 @@ func (r *Relayer) Start(ctx context.Context) error {
 	go r.buildBatchLoop()
 
 	// 启动状态持久化
-	r.wg.Add(1)
-	go r.stateLoop()
+	// r.wg.Add(1)
+	// go r.stateLoop()
 
 	// 启动错误监控
 	r.wg.Add(1)
 	go r.errorLoop()
 
 	// 启动健康检查
-	r.wg.Add(1)
-	go r.stateCheck()
+	// r.wg.Add(1)
+	// go r.stateCheck()
 
 	r.logger.Info("Relay started", map[string]any{
-		"name":             r.name,
-		"sourceHeight":     r.state.Source.Listener.Height.Load(),
-		"sourceEventNonce": r.state.Source.Listener.EventNonce.Load(),
-		"targetHeight":     r.state.Target.Listener.Height.Load(),
-		"targetEventNonce": r.state.Target.Listener.EventNonce.Load(),
+		"name":         r.name,
+		"sourceHeight": sourceHeight,
+		"targetHeight": targetHeight,
 	})
 
 	return nil
 }
 
 func (r *Relayer) startPoints() (uint64, uint64, error) {
-	mrg, ok := r.target.Executor().(RelayerManager)
+	ok, mrg := r.target.GetStateManager()
 	if !ok {
 		return 0, 0, fmt.Errorf("target endpoint does not implement StartManager")
 	}
 
-	return mrg.GetStartPoints()
+	targetHeight, sourceHeight, err := mrg.GetStartPoints()
+	if err != nil {
+		return 0, 0, fmt.Errorf("failed to get start points: %w", err)
+	}
+
+	// 进行初始块高检查
+	if sourceHeight < r.source.Config().InitHeight {
+		sourceHeight = r.source.Config().InitHeight
+	}
+	if targetHeight < r.target.Config().InitHeight {
+		targetHeight = r.target.Config().InitHeight
+	}
+
+	return targetHeight, sourceHeight, nil
 }
 
 // processSourceLoop 处理源链消息（消息路由）
 func (r *Relayer) processSourceLoop() {
+	r.logger.Info("Starting source message processor")
 	defer r.wg.Done()
 
 	for {
@@ -174,8 +174,6 @@ func (r *Relayer) processSourceLoop() {
 				continue
 			}
 
-			// 更新源链状态
-			r.state.Source.Listener.EventNonce.Store(nonce)
 			r.logger.Debug("Source message processed", map[string]any{
 				"nonce": nonce,
 			})
@@ -221,6 +219,7 @@ func (r *Relayer) processSourceMsg(msg Message) error {
 
 // processTargetLoop 处理目标链消息（消息路由）
 func (r *Relayer) processTargetLoop() {
+	r.logger.Info("Starting target message processor")
 	defer r.wg.Done()
 
 	for {
@@ -243,8 +242,6 @@ func (r *Relayer) processTargetLoop() {
 				continue
 			}
 
-			// 更新目标链状态
-			r.state.Target.Listener.EventNonce.Store(nonce)
 			r.logger.Debug("Target message processed", map[string]any{
 				"nonce": nonce,
 			})
@@ -306,6 +303,7 @@ func (r *Relayer) processTargetMsg(msg Message) error {
 
 // buildBatchLoop 定期构建批次消息
 func (r *Relayer) buildBatchLoop() {
+	r.logger.Info("Starting batch build looper")
 	defer r.wg.Done()
 
 	ticker := time.NewTicker(30 * time.Second)
@@ -314,25 +312,27 @@ func (r *Relayer) buildBatchLoop() {
 		select {
 		case <-ticker.C:
 			// 构建目标链批次
-			msg := &CreateBatchMsg{
+			msg := CreateBatchMsg{
 				Network:       r.source.Name(),
 				TokenContract: "",
 			}
 
 			if err := r.target.Executor().Execute(msg); err != nil {
-				r.logger.Error("Failed to build batch in target", map[string]any{"error": err})
+				r.logger.Error("Failed to build batch in target", map[string]any{"error": err.Error()})
 				// TODO: 构建失败处理（已有待处理batch、缺少交易等）
 				r.errCh <- fmt.Errorf("build batch error: %w", err)
 			}
 
 		case <-r.ctx.Done():
-			r.logger.Info("Batch builder stopped")
+			r.logger.Info("Batch build looper stopped")
+			return
 		}
 	}
 }
 
 // persistState 定期持久化状态
 func (r *Relayer) stateLoop() {
+	r.logger.Info("Starting state store looper")
 	defer r.wg.Done()
 
 	ticker := time.NewTicker(5 * time.Second)
@@ -341,14 +341,28 @@ func (r *Relayer) stateLoop() {
 	for {
 		select {
 		case <-ticker.C:
-			if err := r.stateMgr.Save(r.state); err != nil {
-				r.logger.Error("Failed to save source state", map[string]any{"error": err})
+			state, err := r.Status()
+			if err != nil {
+				r.logger.Error("Failed to get relay status for state store", map[string]any{"error": err.Error()})
+				continue
+			}
+
+			if err := r.stateStore.Save(&state); err != nil {
+				r.logger.Error("Failed to save source state", map[string]any{"error": err.Error()})
 			}
 
 		case <-r.ctx.Done():
 			// 最后保存一次状态
-			r.stateMgr.Save(r.state)
-			r.logger.Info("State loop stopped")
+			state, err := r.Status()
+			if err != nil {
+				r.logger.Error("Failed to get relay status for state store", map[string]any{"error": err.Error()})
+			} else {
+				if err := r.stateStore.Save(&state); err != nil {
+					r.logger.Error("Failed to save source state", map[string]any{"error": err.Error()})
+				}
+			}
+
+			r.logger.Info("State store looper stopped")
 			return
 		}
 	}
@@ -356,6 +370,7 @@ func (r *Relayer) stateLoop() {
 
 // errorLoop 监控错误并处理
 func (r *Relayer) errorLoop() {
+	r.logger.Info("Starting error monitor")
 	defer r.wg.Done()
 
 	for {
@@ -366,10 +381,11 @@ func (r *Relayer) errorLoop() {
 				return
 			}
 
-			r.logger.Error("Relay error", map[string]any{"error": err})
+			r.logger.Error("Relay error", map[string]any{"error": err.Error()})
 
-			r.Stop()
-			r.Start(r.ctx)
+			// TODO: 将错误恢复处理移出relayer
+			// r.Stop()
+			// r.Start(r.ctx)
 
 		case <-r.ctx.Done():
 			r.logger.Info("Error monitor stopped")
@@ -380,6 +396,8 @@ func (r *Relayer) errorLoop() {
 
 // Stop 停止中继器
 func (r *Relayer) Stop() error {
+	r.logger.Info("Stopping relayer", map[string]any{"name": r.name})
+
 	if r.cancel != nil {
 		r.cancel()
 	}
@@ -387,12 +405,12 @@ func (r *Relayer) Stop() error {
 
 	// 停止源端点
 	if err := r.source.Stop(); err != nil {
-		r.logger.Error("Failed to stop source endpoint", map[string]any{"error": err})
+		r.logger.Error("Failed to stop source endpoint", map[string]any{"error": err.Error()})
 	}
 
 	// 停止目标端点
 	if err := r.target.Stop(); err != nil {
-		r.logger.Error("Failed to stop target endpoint", map[string]any{"error": err})
+		r.logger.Error("Failed to stop target endpoint", map[string]any{"error": err.Error()})
 	}
 
 	// 关闭错误通道
@@ -401,8 +419,13 @@ func (r *Relayer) Stop() error {
 	close(r.errCh)
 
 	// 最后保存状态
-	if r.state != nil && r.stateMgr != nil {
-		r.stateMgr.Save(r.state)
+	state, err := r.Status()
+	if err != nil {
+		r.logger.Error("Failed to get relay status for final state persistence", map[string]any{"error": err.Error()})
+	} else {
+		if err := r.stateStore.Save(&state); err != nil {
+			r.logger.Error("Failed to save final relay state", map[string]any{"error": err.Error()})
+		}
 	}
 
 	r.logger.Info("Relay stopped", map[string]any{"name": r.name})

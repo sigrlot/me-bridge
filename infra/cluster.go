@@ -32,6 +32,9 @@ type Cluster interface {
 	// SetNodes 设置节点列表
 	SetNodes(nodes []Node)
 
+	// CurrentBest 返回当前最佳节点
+	CurrentBest() Node
+
 	// RandomBest 返回随机最佳节点
 	RandomBest() Node
 
@@ -109,6 +112,8 @@ func (c *BaseCluster) Start() error {
 
 // Stop 停止后台监控
 func (c *BaseCluster) Stop() error {
+	c.logger.Info("Stopping cluster")
+
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
@@ -128,7 +133,16 @@ func (c *BaseCluster) Stop() error {
 		}
 	}
 
+	c.logger.Info("Stopping cluster")
 	return nil
+}
+
+// CurrentBest 返回当前最佳节点
+func (c *BaseCluster) CurrentBest() Node {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
+	return c.currentBest
 }
 
 // RandomBest 返回随机最佳节点
@@ -141,7 +155,8 @@ func (c *BaseCluster) RandomBest() Node {
 	}
 
 	idx := rand.Intn(len(c.bests))
-	return c.bests[idx]
+	c.currentBest = c.bests[idx]
+	return c.currentBest
 }
 
 // Nodes 返回当前节点列表的副本
@@ -202,7 +217,7 @@ func (c *BaseCluster) recomputeBest() error {
 		if height == 0 {
 			c.logger.Warn("failed to get latest height from client", map[string]any{
 				"client": client.Name(),
-				"height": height,
+				"height": fmt.Sprintf("%v", height),
 			})
 			continue
 		}

@@ -17,8 +17,8 @@ import (
 )
 
 var feeLimits = map[string]int64{
-	"updateRelayerSet": 100000,
-	"submitBatch":      200000,
+	"updateRelayerSet": 10000000,
+	"submitBatch":      20000000,
 }
 
 // TransactionExecutor 实现 relayer.Executor 接口，执行 Tron 链上的跨链交易
@@ -58,6 +58,10 @@ func NewTransactionExecutor(
 // Init 初始化执行器
 func (e *TransactionExecutor) Init(errCh chan error) error {
 	e.ctx, e.cancel = context.WithCancel(context.Background())
+	e.status = &relayer.ExecutorStatus{
+		Name:    e.client.Name() + "-executor",
+		Address: e.signer.TronAddress().String(),
+	}
 	e.errCh = errCh
 
 	// 检查账户余额

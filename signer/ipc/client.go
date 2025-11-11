@@ -108,7 +108,7 @@ func (c *Client) EthAddress() common.Address {
 	if err := c.call("GetAddress", map[string]interface{}{
 		"network": "eth",
 	}, &resp); err != nil {
-		c.logger.Error("failed to get eth address", map[string]any{"error": err})
+		c.logger.Error("failed to get eth address", map[string]any{"error": err.Error()})
 		return common.Address{}
 	}
 
@@ -126,7 +126,7 @@ func (c *Client) EthPublicKey() []byte {
 	if err := c.call("GetPublicKey", map[string]interface{}{
 		"network": "eth",
 	}, &resp); err != nil {
-		c.logger.Error("failed to get eth public key", map[string]any{"error": err})
+		c.logger.Error("failed to get eth public key", map[string]any{"error": err.Error()})
 		return nil
 	}
 
@@ -191,7 +191,7 @@ func (c *Client) TronAddress() address.Address {
 	if err := c.call("GetAddress", map[string]interface{}{
 		"network": "tron",
 	}, &resp); err != nil {
-		c.logger.Error("failed to get tron address", map[string]any{"error": err})
+		c.logger.Error("failed to get tron address", map[string]any{"error": err.Error()})
 		return address.Address{}
 	}
 
@@ -202,7 +202,7 @@ func (c *Client) TronAddress() address.Address {
 
 	addr, err := address.Base58ToAddress(resp.Address)
 	if err != nil {
-		c.logger.Error("failed to parse tron address", map[string]any{"error": err})
+		c.logger.Error("failed to parse tron address", map[string]any{"error": err.Error()})
 		return address.Address{}
 	}
 
@@ -215,7 +215,7 @@ func (c *Client) TronPublicKey() []byte {
 	if err := c.call("GetPublicKey", map[string]interface{}{
 		"network": "tron",
 	}, &resp); err != nil {
-		c.logger.Error("failed to get tron public key", map[string]any{"error": err})
+		c.logger.Error("failed to get tron public key", map[string]any{"error": err.Error()})
 		return nil
 	}
 
@@ -279,7 +279,7 @@ func (c *Client) CosmosAddress() cosmostypes.AccAddress {
 	if err := c.call("GetAddress", map[string]interface{}{
 		"network": "cosmos",
 	}, &resp); err != nil {
-		c.logger.Error("failed to get cosmos address", map[string]any{"error": err})
+		c.logger.Error("failed to get cosmos address", map[string]any{"error": err.Error()})
 		return nil
 	}
 
@@ -290,7 +290,7 @@ func (c *Client) CosmosAddress() cosmostypes.AccAddress {
 
 	addr, err := cosmostypes.AccAddressFromBech32(resp.Address)
 	if err != nil {
-		c.logger.Error("failed to parse cosmos address", map[string]any{"error": err})
+		c.logger.Error("failed to parse cosmos address", map[string]any{"error": err.Error()})
 		return nil
 	}
 
@@ -303,7 +303,7 @@ func (c *Client) CosmosPubKey() cryptotypes.PubKey {
 	if err := c.call("GetPublicKey", map[string]interface{}{
 		"network": "cosmos",
 	}, &resp); err != nil {
-		c.logger.Error("failed to get cosmos public key", map[string]any{"error": err})
+		c.logger.Error("failed to get cosmos public key", map[string]any{"error": err.Error()})
 		return nil
 	}
 

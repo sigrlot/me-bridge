@@ -19,6 +19,10 @@ func (m *MockCluster) SetNodes(nodes []Node) {
 	}
 }
 
+func (m *MockCluster) CurrentBest() Node {
+	return m.node
+}
+
 func (m *MockCluster) RandomBest() Node {
 	return m.node
 }

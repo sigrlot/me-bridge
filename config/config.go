@@ -94,6 +94,7 @@ type EndpointConfig struct {
 	Network       string               `yaml:"network" json:"network"`                   // 链名称，如 "ethereum", "bsc", "tron"  // 需要保持和链上一致
 	ChainID       string               `yaml:"chain_id" json:"chain_id"`                 // 链 ID
 	ContractAddr  string               `yaml:"contract_address" json:"contract_address"` // 合约地址
+	InitHeight    uint64               `yaml:"init_height" json:"init_height"`           // 初始高度(跨链合约和模块数据就绪的高度)
 	Parse         *ParseConfig         `yaml:"parse_config" json:"parse_config"`         // 解析配置
 	MaxHeightLag  uint64               `yaml:"max_height_lag" json:"max_height_lag"`     // 最大区块落后高度(用于节点自检报警)，默认值：20
 	MinBalance    string               `yaml:"min_balance" json:"min_balance"`           // 最小余额预留，单位为链上最小单位，默认值：0（不检查余额）
@@ -108,8 +109,12 @@ type EndpointConfig struct {
 
 // Verify 验证端点配置
 func (c *EndpointConfig) Verify() error {
-	if c.Type == "" || c.Network == "" || c.ChainID == "" || c.ContractAddr == "" {
-		return errors.New("endpoint type, network, chain_id, contract_address cannot be empty")
+	if c.Type == "" || c.Network == "" || c.ChainID == "" {
+		return errors.New("endpoint type, network, chain_id cannot be empty")
+	}
+	// meta 网络类型不需要合约地址
+	if c.Network != "meta" && c.ContractAddr == "" {
+		return errors.New("contract_address cannot be empty for non-meta networks")
 	}
 	if c.Parse == nil || c.Signer == nil {
 		return errors.New("parse and signer config cannot be nil")
@@ -303,7 +308,7 @@ func (c *TraceConfig) Verify() error {
 
 type LogConfig struct {
 	Level    string `yaml:"level" json:"level"`       // trace, debug, info, warn, error, fatal, panic
-	Format   string `yaml:"format" json:"format"`     // json, console, ethereum
+	Format   string `yaml:"format" json:"format"`     // json, console, beut
 	Output   string `yaml:"output" json:"output"`     // stdout, stderr, file
 	Filename string `yaml:"filename" json:"filename"` // log file name (when output is file)
 }
@@ -317,7 +322,7 @@ func (c *LogConfig) Verify() error {
 	if !validLevels[c.Level] {
 		return errors.New("invalid log level")
 	}
-	validFormats := map[string]bool{"json": true, "console": true, "ethereum": true}
+	validFormats := map[string]bool{"json": true, "console": true, "beut": true}
 	if !validFormats[c.Format] {
 		return errors.New("invalid log format")
 	}

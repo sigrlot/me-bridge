@@ -22,26 +22,27 @@ import (
 	gravitypes "github.com/st-chain/me-hub/x/gravity/types"
 )
 
-var DefaultDenom = "MEC"
+var DefaultDenom = "umec"
 
 var _ chain.Client = (*Client)(nil)
 
 type Client struct {
-	chainID   string
-	rpcURI    string
-	grpcURI   string
-	timeout   time.Duration
-	rpcClient *rpcclient.HTTP
-	logger    *log.Logger
+	network       string
+	chainID       string
+	rpcuri        string
+	grpcuri       string
+	currentHeight atomic.Uint64
+	timeout       time.Duration
+	logger        *log.Logger
 
-	conn    *grpc.ClientConn
+	rpcClient *rpcclient.HTTP
+	grpcConn  *grpc.ClientConn
+
 	gravity gravitypes.QueryClient
 	tm      tmservice.ServiceClient
 	auth    authtypes.QueryClient
 	tx      tx.ServiceClient
 	bank    banktypes.QueryClient
-
-	currentHeight atomic.Uint64
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -49,7 +50,13 @@ type Client struct {
 }
 
 // NewClient 创建 Meta 链客户端
-func NewClient(chainID string, grpcURI, rpcURI string, timeout time.Duration) (*Client, error) {
+func NewClient(
+	network,
+	chainID,
+	grpcURI,
+	rpcURI string,
+	timeout time.Duration,
+) (*Client, error) {
 	if timeout == 0 {
 		timeout = 30 * time.Second
 	}
@@ -66,25 +73,26 @@ func NewClient(chainID string, grpcURI, rpcURI string, timeout time.Duration) (*
 	}
 
 	// 创建gRPC客户端
-	conn, err := utils.NewGrpcClient(rpcURI, timeout)
+	conn, err := utils.NewGrpcClient(grpcURI, timeout)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create gRPC connection: %w", err)
 	}
 
 	client := &Client{
+		network:   network,
 		chainID:   chainID,
-		rpcURI:    rpcURI,
-		grpcURI:   grpcURI,
+		rpcuri:    rpcURI,
+		grpcuri:   grpcURI,
 		timeout:   timeout,
 		rpcClient: rpcClient,
 		logger:    log.WithComponent("meta-client"),
 
-		conn:    conn,
-		gravity: gravitypes.NewQueryClient(conn),
-		tm:      tmservice.NewServiceClient(conn),
-		auth:    authtypes.NewQueryClient(conn),
-		tx:      tx.NewServiceClient(conn),
-		bank:    banktypes.NewQueryClient(conn),
+		grpcConn: conn,
+		gravity:  gravitypes.NewQueryClient(conn),
+		tm:       tmservice.NewServiceClient(conn),
+		auth:     authtypes.NewQueryClient(conn),
+		tx:       tx.NewServiceClient(conn),
+		bank:     banktypes.NewQueryClient(conn),
 	}
 
 	return client, nil
@@ -139,7 +147,7 @@ func (c *Client) updateState() error {
 
 	h, err := c.tm.GetLatestBlock(ctx, &tmservice.GetLatestBlockRequest{})
 	if err != nil {
-		return err
+		return fmt.Errorf("failed to get latest block: %w", err)
 	}
 	c.currentHeight.Store(uint64(h.SdkBlock.Header.Height))
 	return nil
@@ -152,7 +160,7 @@ func (c *Client) Close() error {
 	}
 	c.wg.Wait()
 
-	c.conn.Close()
+	c.grpcConn.Close()
 	return nil
 }
 
