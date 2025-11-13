@@ -17,14 +17,14 @@ import (
 )
 
 // ClientFactor 使用网络配置和客户端配置创建客户端
-func ClientFactor(endpointConf *config.EndpointConfig, conf *config.ClientConfig) (infra.Node, error) {
+func ClientFactor(endpointConf *config.EndpointConfig, conf *config.ClientConfig, bridgeInfo *meta.BridgeInfo) (infra.Node, error) {
 	switch endpointConf.Network {
 	case "bsc":
 		return NewBSCClientWithConfig(endpointConf, conf)
 	case "tron":
 		return NewTronClientWithConfig(endpointConf, conf)
 	case "meta":
-		return NewMetaClientWithConfig(endpointConf, conf)
+		return NewMetaClientWithConfig(endpointConf, conf, bridgeInfo)
 	default:
 		return nil, fmt.Errorf("unsupported network type: %s", endpointConf.Network)
 	}
@@ -169,8 +169,9 @@ func NewTronBuilderWithConfig(client infra.Node, oracle price.Oracle, conf *conf
 }
 
 // NewMetaClientWithConfig 使用配置创建Meta客户端
-func NewMetaClientWithConfig(endpointConf *config.EndpointConfig, conf *config.ClientConfig) (*meta.Client, error) {
+func NewMetaClientWithConfig(endpointConf *config.EndpointConfig, conf *config.ClientConfig, bridgeInfo *meta.BridgeInfo) (*meta.Client, error) {
 	return meta.NewClient(
+		bridgeInfo,
 		endpointConf.Network,
 		endpointConf.ChainID,
 		conf.GRPCURL,

@@ -273,7 +273,7 @@ func (l *EventListener) parseAddBridgeTokenEvent(txLog *core.TransactionInfo_Log
 	tokenContract := common.BytesToAddress(txLog.Topics[1][12:]).Hex()
 	name := values[0].(string)
 	symbol := values[1].(string)
-	decimals := uint64(values[2].(uint8))
+	decimals := values[2].(uint8)
 	eventNonce := values[3].(*big.Int).Uint64()
 
 	msg := relayer.AddBridgeTokenMsg{

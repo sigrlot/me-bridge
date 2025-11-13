@@ -12,14 +12,24 @@ import (
 
 	rpcclient "github.com/cometbft/cometbft/rpc/client/http"
 	"github.com/cosmos/cosmos-sdk/client/grpc/tmservice"
+	codectypes "github.com/cosmos/cosmos-sdk/codec/types"
+	cryptotypes "github.com/cosmos/cosmos-sdk/crypto/types"
+
 	"github.com/cosmos/cosmos-sdk/types"
+	cosmostypes "github.com/cosmos/cosmos-sdk/types"
+
 	"github.com/cosmos/cosmos-sdk/types/tx"
+	"github.com/cosmos/cosmos-sdk/types/tx/signing"
+
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
+	gravitypes "github.com/st-chain/me-hub/x/gravity/types"
+
+	"github.com/cosmos/gogoproto/proto"
 	"github.com/st-chain/me-bridge/chain"
 	"github.com/st-chain/me-bridge/log"
+	"github.com/st-chain/me-bridge/signer"
 	"github.com/st-chain/me-bridge/utils"
-	gravitypes "github.com/st-chain/me-hub/x/gravity/types"
 )
 
 var DefaultDenom = "umec"
@@ -27,6 +37,7 @@ var DefaultDenom = "umec"
 var _ chain.Client = (*Client)(nil)
 
 type Client struct {
+	bridgeInfo    *BridgeInfo
 	network       string
 	chainID       string
 	rpcuri        string
@@ -51,6 +62,7 @@ type Client struct {
 
 // NewClient 创建 Meta 链客户端
 func NewClient(
+	bridgeInfo *BridgeInfo,
 	network,
 	chainID,
 	grpcURI,
@@ -79,13 +91,14 @@ func NewClient(
 	}
 
 	client := &Client{
-		network:   network,
-		chainID:   chainID,
-		rpcuri:    rpcURI,
-		grpcuri:   grpcURI,
-		timeout:   timeout,
-		rpcClient: rpcClient,
-		logger:    log.WithComponent("meta-client"),
+		bridgeInfo: bridgeInfo,
+		network:    network,
+		chainID:    chainID,
+		rpcuri:     rpcURI,
+		grpcuri:    grpcURI,
+		timeout:    timeout,
+		rpcClient:  rpcClient,
+		logger:     log.WithComponent("meta-client"),
 
 		grpcConn: conn,
 		gravity:  gravitypes.NewQueryClient(conn),
@@ -132,7 +145,7 @@ func (c *Client) updateLoop() {
 				if err := c.updateState(); err != nil {
 					c.logger.Warn("failed to update client state", map[string]any{
 						"client": c.Name(),
-						"error":  err,
+						"error":  err.Error(),
 					})
 				}
 			}
@@ -185,34 +198,6 @@ func (c *Client) GetBalance(address string) (*big.Int, error) {
 	return resp.Balance.Amount.BigInt(), nil
 }
 
-// SimulateTransaction 模拟交易执行，检查交易是否会成功
-func (c *Client) SimulateTransaction(txBytes []byte) (gasUsed uint64, result *tx.SimulateResponse, err error) {
-	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
-	defer cancel()
-
-	req := &tx.SimulateRequest{
-		TxBytes: txBytes,
-	}
-
-	resp, err := c.tx.Simulate(ctx, req)
-	if err != nil {
-		return 0, nil, fmt.Errorf("failed to simulate transaction: %w", err)
-	}
-
-	if resp.GasInfo == nil {
-		return 0, resp, fmt.Errorf("simulation returned nil GasInfo")
-	}
-
-	gasUsed = resp.GasInfo.GasUsed
-
-	c.logger.Debug("Transaction simulation successful", map[string]any{
-		"gasUsed":   gasUsed,
-		"gasWanted": resp.GasInfo.GasWanted,
-	})
-
-	return gasUsed, resp, nil
-}
-
 func (c *Client) GetAccountInfo(address string) (authtypes.AccountI, error) {
 	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
 	defer cancel()
@@ -226,6 +211,142 @@ func (c *Client) GetAccountInfo(address string) (authtypes.AccountI, error) {
 	}
 
 	return resp.Info, nil
+}
+
+// SimulateTx 模拟交易执行
+func (c *Client) SimulateTx(txBodyBytes, authInfoBytes []byte) error {
+	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
+	defer cancel()
+
+	txRaw := &tx.TxRaw{
+		BodyBytes:     txBodyBytes,
+		AuthInfoBytes: authInfoBytes,
+	}
+
+	txBytes, err := txRaw.Marshal()
+	if err != nil {
+		return fmt.Errorf("failed to marshal tx: %w", err)
+	}
+
+	req := &tx.SimulateRequest{
+		TxBytes: txBytes,
+	}
+
+	_, err = c.tx.Simulate(ctx, req)
+	if err != nil {
+		return fmt.Errorf("simulation failed: %w", err)
+	}
+
+	return nil
+}
+
+// BuildTx 构建交易
+func (c *Client) BuildTx(
+	pubkey cryptotypes.PubKey,
+	accNumber, sequence uint64,
+	msgs []cosmostypes.Msg,
+) (*tx.SignDoc, error) {
+	// 构建消息
+	msgAnys := make([]*codectypes.Any, 0)
+	for i := 0; i < len(msgs); i++ {
+		msgAny, err := codectypes.NewAnyWithValue(msgs[i])
+		if err != nil {
+			return nil, fmt.Errorf("failed to encode message: %w", err)
+		}
+		msgAnys = append(msgAnys, msgAny)
+	}
+
+	// 构建 TxBody
+	txBody := &tx.TxBody{
+		Messages: msgAnys,
+	}
+	bodyBytes, err := proto.Marshal(txBody)
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal TxBody: %w", err)
+	}
+
+	// 构建 AuthInfo
+	pubAny, err := codectypes.NewAnyWithValue(pubkey)
+	if err != nil {
+		return nil, fmt.Errorf("failed to encode pubkey: %w", err)
+	}
+
+	authInfo := &tx.AuthInfo{
+		SignerInfos: []*tx.SignerInfo{
+			{
+				PublicKey: pubAny,
+				ModeInfo: &tx.ModeInfo{
+					Sum: &tx.ModeInfo_Single_{
+						Single: &tx.ModeInfo_Single{Mode: signing.SignMode_SIGN_MODE_DIRECT},
+					},
+				},
+				Sequence: sequence,
+			},
+		},
+		Fee: &tx.Fee{
+			Amount:   cosmostypes.NewCoins(cosmostypes.NewInt64Coin("umec", 50000)),
+			GasLimit: 500000,
+		},
+	}
+
+	authInfoBytes, err := proto.Marshal(authInfo)
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal AuthInfo: %w", err)
+	}
+
+	// 模拟交易
+	if err := c.SimulateTx(bodyBytes, authInfoBytes); err != nil {
+		return nil, fmt.Errorf("simulation failed: %w", err)
+	}
+
+	return &tx.SignDoc{
+		BodyBytes:     bodyBytes,
+		AuthInfoBytes: authInfoBytes,
+		ChainId:       c.chainID,
+		AccountNumber: accNumber,
+	}, nil
+}
+
+// SendTx 发送交易
+func (c *Client) SendTx(signDoc *tx.SignDoc, sign signer.CosethSigner) (string, error) {
+	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
+	defer cancel()
+
+	signature, err := sign.SignCosethTx(ctx, signDoc)
+	if err != nil {
+		return "", fmt.Errorf("failed to sign transaction: %w", err)
+	}
+
+	txRaw := &tx.TxRaw{
+		BodyBytes:     signDoc.BodyBytes,
+		AuthInfoBytes: signDoc.AuthInfoBytes,
+		Signatures:    [][]byte{signature},
+	}
+
+	txBytes, err := txRaw.Marshal()
+	if err != nil {
+		return "", fmt.Errorf("failed to marshal signed transaction: %w", err)
+	}
+
+	broadcastResp, err := c.tx.BroadcastTx(ctx, &tx.BroadcastTxRequest{
+		TxBytes: txBytes,
+		Mode:    tx.BroadcastMode_BROADCAST_MODE_SYNC,
+	})
+	if err != nil {
+		return "", fmt.Errorf("failed to broadcast transaction: %w", err)
+	}
+
+	if broadcastResp.TxResponse.Code != 0 {
+		return "", fmt.Errorf("transaction failed with code %d: %s",
+			broadcastResp.TxResponse.Code,
+			broadcastResp.TxResponse.RawLog)
+	}
+
+	c.logger.Info("Transaction sent", map[string]any{
+		"txHash": broadcastResp.TxResponse.TxHash,
+	})
+
+	return broadcastResp.TxResponse.TxHash, nil
 }
 
 // WaitTransactionResponse 等待交易上链并返回回执

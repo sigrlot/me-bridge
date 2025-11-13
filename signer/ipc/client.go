@@ -10,6 +10,7 @@ import (
 
 	cryptotypes "github.com/cosmos/cosmos-sdk/crypto/types"
 	cosmostypes "github.com/cosmos/cosmos-sdk/types"
+	cosmostx "github.com/cosmos/cosmos-sdk/types/tx"
 	"github.com/ethereum/go-ethereum/common"
 	ethtypes "github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/rlp"
@@ -25,6 +26,7 @@ var (
 	_ signer.ETHSigner    = (*Client)(nil)
 	_ signer.TronSigner   = (*Client)(nil)
 	_ signer.CosmosSigner = (*Client)(nil)
+	_ signer.CosethSigner = (*Client)(nil)
 )
 
 // Client IPC 签名客户端
@@ -318,7 +320,29 @@ func (c *Client) CosmosPubKey() cryptotypes.PubKey {
 }
 
 // SignCosmosTx 使用远程签名器对 Cosmos 交易进行签名
-func (c *Client) SignCosmosTx(ctx context.Context, data []byte) ([]byte, error) {
+func (c *Client) SignCosmosTx(ctx context.Context, signDoc *cosmostx.SignDoc) ([]byte, error) {
+	// 将 SignDoc 编码为 JSON
+	signDocBytes, err := json.Marshal(signDoc)
+	if err != nil {
+		return nil, fmt.Errorf("failed to encode sign doc: %w", err)
+	}
+
+	var resp SignCosmosTxResponse
+	if err := c.call("SignCosmosTx", map[string]interface{}{
+		"sign_doc": signDocBytes,
+	}, &resp); err != nil {
+		return nil, err
+	}
+
+	if resp.Error != "" {
+		return nil, fmt.Errorf("remote error: %s", resp.Error)
+	}
+
+	return resp.Signature, nil
+}
+
+// SignCosmosData 使用远程签名器对 Cosmos 数据进行签名
+func (c *Client) SignCosmosData(ctx context.Context, data []byte) ([]byte, error) {
 	var resp SignCosmosDataResponse
 	if err := c.call("SignCosmosData", map[string]interface{}{
 		"data": data,
@@ -333,7 +357,86 @@ func (c *Client) SignCosmosTx(ctx context.Context, data []byte) ([]byte, error) 
 	return resp.Signature, nil
 }
 
-// SignCosmosData 使用远程签名器对 Cosmos 数据进行签名
-func (c *Client) SignCosmosData(ctx context.Context, data []byte) ([]byte, error) {
-	return c.SignCosmosTx(ctx, data)
+/* 实现 CosethSigner 接口 */
+
+// CosethAddress 获取 Coseth 地址
+func (c *Client) CosethAddress() cosmostypes.AccAddress {
+	var resp GetAddressResponse
+	if err := c.call("GetAddress", map[string]interface{}{
+		"network": "coseth",
+	}, &resp); err != nil {
+		c.logger.Error("failed to get coseth address", map[string]any{"error": err.Error()})
+		return nil
+	}
+
+	if resp.Error != "" {
+		c.logger.Error("remote error getting coseth address", map[string]any{"error": resp.Error})
+		return nil
+	}
+
+	addr, err := cosmostypes.AccAddressFromBech32(resp.Address)
+	if err != nil {
+		c.logger.Error("failed to parse coseth address", map[string]any{"error": err.Error()})
+		return nil
+	}
+
+	return addr
+}
+
+// CosethPubKey 获取 Coseth 公钥
+func (c *Client) CosethPubKey() cryptotypes.PubKey {
+	var resp GetPublicKeyResponse
+	if err := c.call("GetPublicKey", map[string]interface{}{
+		"network": "coseth",
+	}, &resp); err != nil {
+		c.logger.Error("failed to get coseth public key", map[string]any{"error": err.Error()})
+		return nil
+	}
+
+	if resp.Error != "" {
+		c.logger.Error("remote error getting coseth public key", map[string]any{"error": resp.Error})
+		return nil
+	}
+
+	// 返回 ethsecp256k1 公钥 - 需要导入正确的包
+	// TODO: 实现具体的公钥类型转换
+	return nil
+}
+
+// SignCosethTx 使用远程签名器对 Coseth 交易进行签名
+func (c *Client) SignCosethTx(ctx context.Context, signDoc *cosmostx.SignDoc) ([]byte, error) {
+	// 将 SignDoc 编码为 JSON
+	signDocBytes, err := json.Marshal(signDoc)
+	if err != nil {
+		return nil, fmt.Errorf("failed to encode sign doc: %w", err)
+	}
+
+	var resp SignCosethTxResponse
+	if err := c.call("SignCosethTx", map[string]interface{}{
+		"sign_doc": signDocBytes,
+	}, &resp); err != nil {
+		return nil, err
+	}
+
+	if resp.Error != "" {
+		return nil, fmt.Errorf("remote error: %s", resp.Error)
+	}
+
+	return resp.Signature, nil
+}
+
+// SignCosethData 使用远程签名器对 Coseth 数据进行签名
+func (c *Client) SignCosethData(ctx context.Context, data []byte) ([]byte, error) {
+	var resp SignCosethDataResponse
+	if err := c.call("SignCosethData", map[string]interface{}{
+		"data": data,
+	}, &resp); err != nil {
+		return nil, err
+	}
+
+	if resp.Error != "" {
+		return nil, fmt.Errorf("remote error: %s", resp.Error)
+	}
+
+	return resp.Signature, nil
 }

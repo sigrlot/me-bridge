@@ -2,13 +2,10 @@ package tron
 
 import (
 	"context"
-	"encoding/hex"
 	"fmt"
 	"math/big"
 
 	"github.com/ethereum/go-ethereum/common"
-	"github.com/fbsobreira/gotron-sdk/pkg/address"
-	"github.com/fbsobreira/gotron-sdk/pkg/proto/api"
 
 	"github.com/st-chain/me-bridge/chain"
 	"github.com/st-chain/me-bridge/log"
@@ -122,76 +119,6 @@ func (e *TransactionExecutor) Execute(msg relayer.Message) error {
 	}
 }
 
-// buildTx 构建未签名的交易（使用 ABI 编码）
-func (e *TransactionExecutor) buildTx(ctx context.Context, methodName string, data []byte) (*api.TransactionExtention, error) {
-	// 解析合约地址
-	contractAddr, err := address.Base58ToAddress(e.client.contract.Address)
-	if err != nil {
-		return nil, fmt.Errorf("failed to decode contract address: %w", err)
-	}
-
-	// 预执行交易
-	constantResult, err := e.client.TriggerConstantContract(e.signer.TronAddress(), contractAddr, data)
-	if err != nil {
-		return nil, fmt.Errorf("constant contract call failed: %w", err)
-	}
-	if constantResult.Result == nil || !constantResult.Result.Result {
-		msg := "unknown error"
-		if constantResult.Result != nil {
-			msg = string(constantResult.Result.GetMessage())
-		}
-		return nil, fmt.Errorf("constant contract validation failed: %s", msg)
-	}
-
-	// 创建交易体
-	txExt, err := e.client.TriggerContract(e.signer.TronAddress(), contractAddr, data)
-	if err != nil {
-		return nil, fmt.Errorf("failed to trigger contract: %w", err)
-	}
-
-	if txExt.Result == nil || !txExt.Result.Result {
-		msg := "unknown error"
-		if txExt.Result != nil {
-			msg = string(txExt.Result.GetMessage())
-		}
-		return nil, fmt.Errorf("trigger contract failed: %s", msg)
-	}
-
-	// 设置 fee limit
-	if txExt.Transaction != nil && txExt.Transaction.RawData != nil {
-		txExt.Transaction.RawData.FeeLimit = feeLimits["submitBatch"]
-	}
-
-	return txExt, nil
-}
-
-// sendTx 签名并发送交易
-func (e *TransactionExecutor) sendTx(ctx context.Context, txExt *api.TransactionExtention) (string, error) {
-	// 签名交易
-	signedTx, err := e.signer.SignTronTx(ctx, txExt.Transaction)
-	if err != nil {
-		return "", fmt.Errorf("failed to sign transaction: %w", err)
-	}
-
-	// 广播交易
-	result, err := e.client.client.BroadcastTransaction(ctx, signedTx)
-	if err != nil {
-		return "", fmt.Errorf("failed to broadcast transaction: %w", err)
-	}
-
-	if !result.Result {
-		return "", fmt.Errorf("broadcast failed: %s", string(result.Message))
-	}
-
-	// 计算交易 ID
-	txID := hex.EncodeToString(txExt.Txid)
-
-	// 跟踪交易
-	e.txTracker.Track(txID, e.signer.TronAddress().String(), 0)
-
-	return txID, nil
-}
-
 // executeRelaySetUpdateMsg 执行中继器集合更新消息
 func (e *TransactionExecutor) executeRelaySetUpdateMsg(ctx context.Context, msg relayer.RelaySetUpdateMsg) error {
 	e.logger.Debug("Executing relay set update message", map[string]any{
@@ -218,13 +145,24 @@ func (e *TransactionExecutor) executeRelaySetUpdateMsg(ctx context.Context, msg 
 		currentRelayers[i] = common.HexToAddress(addr)
 	}
 
+	// 转换 uint64 切片为 *big.Int 切片
+	newPowers := make([]*big.Int, len(msg.NewPowers))
+	for i, p := range msg.NewPowers {
+		newPowers[i] = new(big.Int).SetUint64(p)
+	}
+
+	currentPowers := make([]*big.Int, len(msg.CurrentPowers))
+	for i, p := range msg.CurrentPowers {
+		currentPowers[i] = new(big.Int).SetUint64(p)
+	}
+
 	// 编码参数
 	data, err := method.Inputs.Pack(
 		newRelayers,
-		msg.NewPowers,
+		newPowers,
 		msg.NewRelayerNonce,
 		currentRelayers,
-		msg.CurrentPowers,
+		currentPowers,
 		msg.CurrentRelayerNonce,
 		msg.Vs,
 		msg.Rs,
@@ -239,16 +177,19 @@ func (e *TransactionExecutor) executeRelaySetUpdateMsg(ctx context.Context, msg 
 	})
 
 	// 构建交易
-	txExt, err := e.buildTx(ctx, "updateRelayerSet", append(method.ID, data...))
+	txExt, err := e.client.BuildTx(e.signer.TronAddress(), append(method.ID, data...))
 	if err != nil {
 		return fmt.Errorf("failed to build transaction: %w", err)
 	}
 
 	// 发送交易
-	_, err = e.sendTx(ctx, txExt)
+	txId, err := e.client.SendTx(txExt, e.signer)
 	if err != nil {
 		return fmt.Errorf("failed to send transaction: %w", err)
 	}
+
+	// 跟踪交易
+	e.txTracker.Track(txId, e.signer.TronAddress().String(), 0)
 
 	return nil
 }
@@ -281,19 +222,41 @@ func (e *TransactionExecutor) executeOutgoingBatchMsg(ctx context.Context, msg r
 		receivers[i] = common.HexToAddress(addr)
 	}
 
+	// 转换 uint64 切片为 *big.Int 切片
+	powers := make([]*big.Int, len(msg.Powers))
+	for i, p := range msg.Powers {
+		powers[i] = new(big.Int).SetUint64(p)
+	}
+
+	amounts := make([]*big.Int, len(msg.Amounts))
+	for i, a := range msg.Amounts {
+		amounts[i] = new(big.Int).SetUint64(a)
+	}
+
+	fees := make([]*big.Int, len(msg.Fees))
+	for i, f := range msg.Fees {
+		fees[i] = new(big.Int).SetUint64(f)
+	}
+
+	// 转换 composite nonce 为 *big.Int 切片
+	compositeNonce := [2]*big.Int{
+		new(big.Int).SetUint64(msg.CompositeNonce[0]),
+		new(big.Int).SetUint64(msg.CompositeNonce[1]),
+	}
+
 	// 编码参数
 	data, err := method.Inputs.Pack(
 		relayers,
-		msg.Powers,
+		powers,
 		msg.Vs,
 		msg.Rs,
 		msg.Ss,
-		msg.Amounts,
+		amounts,
 		receivers,
-		msg.Fees,
-		msg.CompositeNonce,
+		fees,
+		compositeNonce,
 		common.HexToAddress(msg.RawEvent.TokenContract),
-		msg.BatchTimeout,
+		new(big.Int).SetUint64(msg.BatchTimeout),
 		e.signer.TronAddress(), // feeReceiver
 	)
 	if err != nil {
@@ -305,13 +268,13 @@ func (e *TransactionExecutor) executeOutgoingBatchMsg(ctx context.Context, msg r
 	})
 
 	// 构建交易
-	txExt, err := e.buildTx(ctx, "submitBatch", append(method.ID, data...))
+	txExt, err := e.client.BuildTx(e.signer.TronAddress(), append(method.ID, data...))
 	if err != nil {
 		return fmt.Errorf("failed to build transaction: %w", err)
 	}
 
 	// 发送交易
-	_, err = e.sendTx(ctx, txExt)
+	_, err = e.client.SendTx(txExt, e.signer)
 	if err != nil {
 		return fmt.Errorf("failed to send transaction: %w", err)
 	}

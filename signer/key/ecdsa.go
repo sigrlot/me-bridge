@@ -11,6 +11,9 @@ import (
 	"github.com/cosmos/cosmos-sdk/crypto/keys/secp256k1"
 	cryptotypes "github.com/cosmos/cosmos-sdk/crypto/types"
 	cosmostypes "github.com/cosmos/cosmos-sdk/types"
+	"github.com/cosmos/cosmos-sdk/types/tx"
+	"github.com/cosmos/gogoproto/proto"
+	"github.com/ethereum/go-ethereum/accounts"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/crypto"
@@ -32,6 +35,8 @@ var (
 
 // ECDSASigner 使用本地 ECDSA 私钥实现 signer.Signer 接口
 type ECDSASigner struct {
+	keyStr string
+
 	priKey *ecdsa.PrivateKey
 	pubKey *ecdsa.PublicKey
 
@@ -97,13 +102,18 @@ func (s *ECDSASigner) SignEthTx(ctx context.Context, tx *types.Transaction, chai
 	return signedTx, nil
 }
 
+// SignEthData 使用以太坊的签名方式对数据进行签名
 func (s *ECDSASigner) SignEthData(ctx context.Context, data []byte) ([]byte, error) {
-	hash := crypto.Keccak256(data)
-	sig, err := crypto.Sign(hash, s.priKey)
+	// 不添加任何前缀
+	// hash := crypto.Keccak256(data)
+
+	// 添加 EIP191 前缀
+	hash := accounts.TextHash(data)
+	signature, err := crypto.Sign(hash, s.priKey)
 	if err != nil {
 		return nil, err
 	}
-	return sig, nil
+	return signature, nil
 }
 
 /* 实现 TronSigner 接口 */
@@ -139,12 +149,18 @@ func (s *ECDSASigner) CosmosAddress() cosmostypes.AccAddress {
 
 func (s *ECDSASigner) CosmosPubKey() cryptotypes.PubKey {
 	// 将 ecdsa.PublicKey 转换为 secp256k1 格式
-	pubBytes := crypto.CompressPubkey(s.pubKey)
-	return &secp256k1.PubKey{Key: pubBytes}
+	return &secp256k1.PubKey{
+		Key: crypto.CompressPubkey(s.pubKey),
+	}
 }
 
-func (s *ECDSASigner) SignCosmosTx(ctx context.Context, data []byte) ([]byte, error) {
-	return s.SignCosmosData(ctx, data)
+func (s *ECDSASigner) SignCosmosTx(ctx context.Context, signDoc *tx.SignDoc) ([]byte, error) {
+	docBytes, err := proto.Marshal(signDoc)
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal SignDoc: %w", err)
+	}
+
+	return s.SignCosmosData(ctx, docBytes)
 }
 
 func (s *ECDSASigner) SignCosmosData(ctx context.Context, data []byte) ([]byte, error) {
@@ -169,23 +185,40 @@ func (s *ECDSASigner) SignCosmosData(ctx context.Context, data []byte) ([]byte, 
 
 // CosethAddress 返回 Coseth 地址
 func (s *ECDSASigner) CosethAddress() cosmostypes.AccAddress {
-	// 包装以太坊地址
+	// 返回ETH地址
 	return cosmostypes.AccAddress(s.EthAddress().Bytes())
+
+	// 返回ethsecp256k1地址
+	// return cosmostypes.AccAddress(s.CosethPubKey().Address())
 }
 
 // CosethPubKey 返回 Coseth 公钥
 func (s *ECDSASigner) CosethPubKey() cryptotypes.PubKey {
-	// 包装以太坊公钥
+	// 返回ETH公钥
+	// return s.EthPublicKey()
+
+	// 返回ethsecp256k1公钥
 	return &ethsecp256k1.PubKey{
-		Key: s.EthPublicKey(),
+		Key: crypto.CompressPubkey(s.pubKey),
 	}
 }
 
-func (s *ECDSASigner) SignCosethTx(ctx context.Context, data []byte) ([]byte, error) {
-	return s.SignCosethData(ctx, data)
+func (s *ECDSASigner) SignCosethTx(ctx context.Context, signDoc *tx.SignDoc) ([]byte, error) {
+	docBytes, err := proto.Marshal(signDoc)
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal SignDoc: %w", err)
+	}
+
+	return s.SignCosethData(ctx, docBytes)
 }
 
 func (s *ECDSASigner) SignCosethData(ctx context.Context, data []byte) ([]byte, error) {
-	// 使用以太坊的方式进行签名
-	return s.SignEthData(ctx, data)
+	// 使用ETH方式签名
+	// return s.SignEthData(ctx, data)
+
+	// 使用ethsecp256k1方式签名
+	pk := ethsecp256k1.PrivKey{
+		Key: crypto.FromECDSA(s.priKey),
+	}
+	return pk.Sign(data)
 }

@@ -7,8 +7,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/st-chain/me-bridge/errors"
 	"github.com/st-chain/me-bridge/log"
-	"github.com/st-chain/me-bridge/types"
 )
 
 type Node interface {
@@ -275,7 +275,7 @@ func (c *BaseCluster) checkHeightLag(bestHeight uint64) error {
 		// TODO: 自动替换请求路由的节点，无需发送错误信号
 		select {
 		case c.errCh <- fmt.Errorf("%w: node=%s, currentHeight=%d, bestHeight=%d, lag=%d",
-			types.ErrNodeLagging, c.currentBest.Name(), c.currentBest.LatestHeight(), bestHeight, bestHeight-c.currentBest.LatestHeight()):
+			errors.ErrNodeLagging, c.currentBest.Name(), c.currentBest.LatestHeight(), bestHeight, bestHeight-c.currentBest.LatestHeight()):
 		default:
 			c.logger.Error("error channel is full, skipping lag notification", map[string]any{
 				"node":          c.currentBest.Name(),

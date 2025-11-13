@@ -5,13 +5,10 @@ import (
 	"fmt"
 	"time"
 
-	cryptotypes "github.com/cosmos/cosmos-sdk/crypto/types"
 	cosmostypes "github.com/cosmos/cosmos-sdk/types"
 	txtypes "github.com/cosmos/cosmos-sdk/types/tx"
-	"github.com/cosmos/cosmos-sdk/types/tx/signing"
-	authsigning "github.com/cosmos/cosmos-sdk/x/auth/signing"
-	authtx "github.com/cosmos/cosmos-sdk/x/auth/tx"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
+	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/evmos/ethermint/crypto/ethsecp256k1"
 	"github.com/st-chain/me-bridge/utils"
@@ -23,7 +20,7 @@ import (
 func MeToBscTransactionExample() error {
 	// ME 链配置
 	rpcURL := "118.175.0.230:9090"
-	chainID := "mechain_100-1"
+	chainID := "me-chain"
 
 	privateKeyHex := "dbcbc6b4ebfe5c6020628b4bc8f166fb5bd010e9b9998522216e27c4d42a52f8"
 	privateKey, err := crypto.HexToECDSA(privateKeyHex)
@@ -50,8 +47,8 @@ func MeToBscTransactionExample() error {
 
 	// 转账金额和手续费
 	// 代币格式：gravity + ERC20合约地址
-	amount := cosmostypes.NewCoin("gravity0xB9cdEc4F2938Bd0447ffE65fDba30f987D77D85e", cosmostypes.NewInt(1000000))   // 1 USDT (6 decimals)
-	bridgeFee := cosmostypes.NewCoin("gravity0xB9cdEc4F2938Bd0447ffE65fDba30f987D77D85e", cosmostypes.NewInt(100000)) // 0.1 USDT 作为桥接费
+	amount := cosmostypes.NewCoin("usdt", cosmostypes.NewInt(5000))   // 1 USDT (6 decimals)
+	bridgeFee := cosmostypes.NewCoin("usdt", cosmostypes.NewInt(200)) // 0.1 USDT 作为桥接费
 	chainName := "bsc"
 
 	fmt.Printf("=== ME to BSC Transaction Example ===\n\n")
@@ -96,6 +93,22 @@ func MeToBscTransactionExample() error {
 	fmt.Printf("  Account Number: %d\n", accountNumber)
 	fmt.Printf("  Sequence:       %d\n\n", sequence)
 
+	// 先发送一笔普通转账（激活账户/测试连接）
+	// fmt.Printf("Sending test bank transfer...\n")
+	// err = sendBankTransfer(
+	// 	txClient,
+	// 	cosmosPrivKey,
+	// 	senderAddr,
+	// 	chainID,
+	// 	accountNumber,
+	// 	sequence,
+	// )
+	// if err != nil {
+	// 	return fmt.Errorf("failed to send test bank transfer: %w", err)
+	// }
+	// sequence++
+	// fmt.Printf("✓ Test bank transfer completed!\n\n")
+
 	// 构建 MsgSendToExternal 消息
 	msg := &gravitypes.MsgSendToExternal{
 		Sender:    senderAddr.String(),
@@ -105,17 +118,24 @@ func MeToBscTransactionExample() error {
 		ChainName: chainName,
 	}
 
-	// 构建交易
-	txBytes, err := buildAndSignTx(
-		cosmosPrivKey,
-		cosmosPubKey,
-		msg,
+	// 使用 BuildTxEth 构建交易
+	txRaw, err := BuildTxEth(
 		chainID,
-		accountNumber,
 		sequence,
+		accountNumber,
+		cosmosPrivKey,
+		"",     // gasPrice 不需要
+		200000, // gasLimit
+		[]cosmostypes.Msg{msg},
 	)
 	if err != nil {
-		return fmt.Errorf("failed to build and sign transaction: %w", err)
+		return fmt.Errorf("failed to build transaction: %w", err)
+	}
+
+	// 编码交易
+	txBytes, err := txRaw.Marshal()
+	if err != nil {
+		return fmt.Errorf("failed to marshal transaction: %w", err)
 	}
 
 	fmt.Printf("Transaction built successfully\n")
@@ -174,87 +194,69 @@ func MeToBscTransactionExample() error {
 	return nil
 }
 
-// buildAndSignTx 构建并签名交易
-func buildAndSignTx(
+// sendBankTransfer 发送普通银行转账（给自己转账用于激活账户）
+func sendBankTransfer(
+	txClient txtypes.ServiceClient,
 	privKey *ethsecp256k1.PrivKey,
-	pubKey cryptotypes.PubKey,
-	msg cosmostypes.Msg,
+	senderAddr cosmostypes.AccAddress,
 	chainID string,
 	accountNumber uint64,
 	sequence uint64,
-) ([]byte, error) {
-	// 创建 TxConfig 和 TxBuilder
-	txConfig := authtx.NewTxConfig(nil, authtx.DefaultSignModes)
-	txBuilder := txConfig.NewTxBuilder()
+) error {
+	// 构建转账消息（给自己转 1 umec）
+	msg := &banktypes.MsgSend{
+		FromAddress: senderAddr.String(),
+		ToAddress:   senderAddr.String(),
+		Amount:      cosmostypes.NewCoins(cosmostypes.NewCoin("umec", cosmostypes.NewInt(1))),
+	}
 
-	// 设置消息
-	err := txBuilder.SetMsgs(msg)
+	// 使用 BuildTxEth 构建交易
+	txRaw, err := BuildTxEth(
+		chainID,
+		sequence,
+		accountNumber,
+		privKey,
+		"",     // gasPrice 不需要
+		200000, // gasLimit
+		[]cosmostypes.Msg{msg},
+	)
 	if err != nil {
-		return nil, fmt.Errorf("failed to set messages: %w", err)
-	}
-
-	// 设置手续费和 gas limit
-	feeAmount := cosmostypes.NewCoins(cosmostypes.NewCoin("ume", cosmostypes.NewInt(5000)))
-	txBuilder.SetFeeAmount(feeAmount)
-	txBuilder.SetGasLimit(200000)
-
-	// 设置签名模式（第一次设置空签名）
-	sigV2 := signing.SignatureV2{
-		PubKey: pubKey,
-		Data: &signing.SingleSignatureData{
-			SignMode:  signing.SignMode_SIGN_MODE_DIRECT,
-			Signature: nil,
-		},
-		Sequence: sequence,
-	}
-
-	err = txBuilder.SetSignatures(sigV2)
-	if err != nil {
-		return nil, fmt.Errorf("failed to set signatures: %w", err)
-	}
-
-	// 构建签名数据
-	signerData := authsigning.SignerData{
-		ChainID:       chainID,
-		AccountNumber: accountNumber,
-		Sequence:      sequence,
-	}
-
-	// 获取要签名的字节
-	signMode := signing.SignMode_SIGN_MODE_DIRECT
-	bytesToSign, err := txConfig.SignModeHandler().GetSignBytes(signMode, signerData, txBuilder.GetTx())
-	if err != nil {
-		return nil, fmt.Errorf("failed to get sign bytes: %w", err)
-	}
-
-	// 签名
-	signature, err := privKey.Sign(bytesToSign)
-	if err != nil {
-		return nil, fmt.Errorf("failed to sign: %w", err)
-	}
-
-	// 设置最终签名
-	sigV2 = signing.SignatureV2{
-		PubKey: pubKey,
-		Data: &signing.SingleSignatureData{
-			SignMode:  signing.SignMode_SIGN_MODE_DIRECT,
-			Signature: signature,
-		},
-		Sequence: sequence,
-	}
-
-	err = txBuilder.SetSignatures(sigV2)
-	if err != nil {
-		return nil, fmt.Errorf("failed to set final signatures: %w", err)
+		return fmt.Errorf("failed to build bank transfer tx: %w", err)
 	}
 
 	// 编码交易
-	txBytes, err := txConfig.TxEncoder()(txBuilder.GetTx())
+	txBytes, err := txRaw.Marshal()
 	if err != nil {
-		return nil, fmt.Errorf("failed to encode transaction: %w", err)
+		return fmt.Errorf("failed to marshal bank transfer tx: %w", err)
 	}
 
-	return txBytes, nil
+	// 广播交易
+	ctx := context.Background()
+	broadcastResp, err := txClient.BroadcastTx(ctx, &txtypes.BroadcastTxRequest{
+		TxBytes: txBytes,
+		Mode:    txtypes.BroadcastMode_BROADCAST_MODE_SYNC,
+	})
+	if err != nil {
+		return fmt.Errorf("failed to broadcast bank transfer: %w", err)
+	}
+
+	if broadcastResp.TxResponse.Code != 0 {
+		return fmt.Errorf("bank transfer failed with code %d: %s",
+			broadcastResp.TxResponse.Code,
+			broadcastResp.TxResponse.RawLog)
+	}
+
+	txHash := broadcastResp.TxResponse.TxHash
+	fmt.Printf("  Bank transfer TX Hash: %s\n", txHash)
+
+	// 等待交易确认
+	err = waitForTxConfirmation(txClient, txHash, 1*time.Minute)
+	if err != nil {
+		return fmt.Errorf("failed to confirm bank transfer: %w", err)
+	}
+
+	fmt.Printf("  Bank transfer confirmed\n")
+	return nil
 }
 
 // waitForTxConfirmation 等待交易确认

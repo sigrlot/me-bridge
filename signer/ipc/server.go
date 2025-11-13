@@ -5,13 +5,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math/big"
 	"net"
 	"os"
 	"sync"
 
-	"github.com/ethereum/go-ethereum/core/types"
+	cosmostx "github.com/cosmos/cosmos-sdk/types/tx"
+	ethtypes "github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/rlp"
-	"github.com/fbsobreira/gotron-sdk/pkg/proto/core"
+	troncore "github.com/fbsobreira/gotron-sdk/pkg/proto/core"
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/signer"
 	"google.golang.org/protobuf/proto"
@@ -19,7 +21,7 @@ import (
 
 // Server IPC 签名服务器
 type Server struct {
-	signer   interface{} // 签名器实例，支持 ETHSigner, TronSigner, CosmosSigner
+	signer   interface{} // 签名器实例，支持 ETHSigner, TronSigner, CosmosSigner, CosethSigner
 	listener net.Listener
 	logger   log.Logger
 	wg       sync.WaitGroup
@@ -145,6 +147,10 @@ func (s *Server) handleMethod(method string, params map[string]interface{}) inte
 		return s.handleSignCosmosTx(ctx, params)
 	case "SignCosmosData":
 		return s.handleSignCosmosData(ctx, params)
+	case "SignCosethTx":
+		return s.handleSignCosethTx(ctx, params)
+	case "SignCosethData":
+		return s.handleSignCosethData(ctx, params)
 	default:
 		return map[string]string{"error": fmt.Sprintf("unknown method: %s", method)}
 	}
@@ -197,6 +203,12 @@ func (s *Server) handleGetAddress(params map[string]interface{}) *GetAddressResp
 			return &GetAddressResponse{Error: "signer does not implement CosmosSigner interface"}
 		}
 		address = cosmosSigner.CosmosAddress().String()
+	case "coseth":
+		cosethSigner, ok := s.signer.(signer.CosethSigner)
+		if !ok {
+			return &GetAddressResponse{Error: "signer does not implement CosethSigner interface"}
+		}
+		address = cosethSigner.CosethAddress().String()
 	default:
 		return &GetAddressResponse{Error: fmt.Sprintf("unsupported network: %s", network)}
 	}
@@ -231,6 +243,12 @@ func (s *Server) handleGetPublicKey(params map[string]interface{}) *GetPublicKey
 			return &GetPublicKeyResponse{Error: "signer does not implement CosmosSigner interface"}
 		}
 		pubKey = cosmosSigner.CosmosPubKey().Bytes()
+	case "coseth":
+		cosethSigner, ok := s.signer.(signer.CosethSigner)
+		if !ok {
+			return &GetPublicKeyResponse{Error: "signer does not implement CosethSigner interface"}
+		}
+		pubKey = cosethSigner.CosethPubKey().Bytes()
 	default:
 		return &GetPublicKeyResponse{Error: fmt.Sprintf("unsupported network: %s", network)}
 	}
@@ -240,7 +258,7 @@ func (s *Server) handleGetPublicKey(params map[string]interface{}) *GetPublicKey
 
 // handleSignEthTx 处理签名以太坊交易请求
 func (s *Server) handleSignEthTx(ctx context.Context, params map[string]interface{}) *SignEthTxResponse {
-	txData, err := s.extractBytes(params, "tx_data")
+	rawTx, err := s.extractBytes(params, "raw_tx")
 	if err != nil {
 		return &SignEthTxResponse{Error: err.Error()}
 	}
@@ -250,7 +268,7 @@ func (s *Server) handleSignEthTx(ctx context.Context, params map[string]interfac
 		return &SignEthTxResponse{Error: "invalid chain_id parameter"}
 	}
 
-	chainID, ok := StringToBigInt(chainIDStr)
+	chainID, ok := new(big.Int).SetString(chainIDStr, 10)
 	if !ok {
 		return &SignEthTxResponse{Error: "failed to parse chain_id"}
 	}
@@ -260,19 +278,19 @@ func (s *Server) handleSignEthTx(ctx context.Context, params map[string]interfac
 		return &SignEthTxResponse{Error: "signer does not implement ETHSigner interface"}
 	}
 
-	// 解码 RLP 编码的交易
-	var tx types.Transaction
-	if err := rlp.DecodeBytes(txData, &tx); err != nil {
+	// 解码交易
+	var ethTx ethtypes.Transaction
+	if err := rlp.DecodeBytes(rawTx, &ethTx); err != nil {
 		return &SignEthTxResponse{Error: fmt.Sprintf("failed to decode transaction: %v", err)}
 	}
 
 	// 签名交易
-	signedTx, err := ethSigner.SignEthTx(ctx, &tx, chainID)
+	signedTx, err := ethSigner.SignEthTx(ctx, &ethTx, chainID)
 	if err != nil {
 		return &SignEthTxResponse{Error: err.Error()}
 	}
 
-	// 编码已签名的交易
+	// 编码签名后的交易
 	signedTxData, err := rlp.EncodeToBytes(signedTx)
 	if err != nil {
 		return &SignEthTxResponse{Error: fmt.Sprintf("failed to encode signed transaction: %v", err)}
@@ -303,7 +321,7 @@ func (s *Server) handleSignEthData(ctx context.Context, params map[string]interf
 
 // handleSignTronTx 处理签名 Tron 交易请求
 func (s *Server) handleSignTronTx(ctx context.Context, params map[string]interface{}) *SignTronTxResponse {
-	txData, err := s.extractBytes(params, "tx_data")
+	rawTx, err := s.extractBytes(params, "raw_tx")
 	if err != nil {
 		return &SignTronTxResponse{Error: err.Error()}
 	}
@@ -313,19 +331,19 @@ func (s *Server) handleSignTronTx(ctx context.Context, params map[string]interfa
 		return &SignTronTxResponse{Error: "signer does not implement TronSigner interface"}
 	}
 
-	// 解码 Protobuf 编码的交易
-	var tx core.Transaction
-	if err := proto.Unmarshal(txData, &tx); err != nil {
+	// 解码交易
+	var tronTx troncore.Transaction
+	if err := proto.Unmarshal(rawTx, &tronTx); err != nil {
 		return &SignTronTxResponse{Error: fmt.Sprintf("failed to decode transaction: %v", err)}
 	}
 
 	// 签名交易
-	signedTx, err := tronSigner.SignTronTx(ctx, &tx)
+	signedTx, err := tronSigner.SignTronTx(ctx, &tronTx)
 	if err != nil {
 		return &SignTronTxResponse{Error: err.Error()}
 	}
 
-	// 编码已签名的交易
+	// 编码签名后的交易
 	signedTxData, err := proto.Marshal(signedTx)
 	if err != nil {
 		return &SignTronTxResponse{Error: fmt.Sprintf("failed to encode signed transaction: %v", err)}
@@ -356,7 +374,7 @@ func (s *Server) handleSignTronData(ctx context.Context, params map[string]inter
 
 // handleSignCosmosTx 处理签名 Cosmos 交易请求
 func (s *Server) handleSignCosmosTx(ctx context.Context, params map[string]interface{}) *SignCosmosTxResponse {
-	data, err := s.extractBytes(params, "data")
+	signDocBytes, err := s.extractBytes(params, "sign_doc")
 	if err != nil {
 		return &SignCosmosTxResponse{Error: err.Error()}
 	}
@@ -366,7 +384,14 @@ func (s *Server) handleSignCosmosTx(ctx context.Context, params map[string]inter
 		return &SignCosmosTxResponse{Error: "signer does not implement CosmosSigner interface"}
 	}
 
-	signature, err := cosmosSigner.SignCosmosTx(ctx, data)
+	// 解码 SignDoc (JSON 格式)
+	var signDoc cosmostx.SignDoc
+	if err := json.Unmarshal(signDocBytes, &signDoc); err != nil {
+		return &SignCosmosTxResponse{Error: fmt.Sprintf("failed to decode sign doc: %v", err)}
+	}
+
+	// 签名
+	signature, err := cosmosSigner.SignCosmosTx(ctx, &signDoc)
 	if err != nil {
 		return &SignCosmosTxResponse{Error: err.Error()}
 	}
@@ -386,12 +411,59 @@ func (s *Server) handleSignCosmosData(ctx context.Context, params map[string]int
 		return &SignCosmosDataResponse{Error: "signer does not implement CosmosSigner interface"}
 	}
 
-	signature, err := cosmosSigner.SignCosmosTx(ctx, data)
+	signature, err := cosmosSigner.SignCosmosData(ctx, data)
 	if err != nil {
 		return &SignCosmosDataResponse{Error: err.Error()}
 	}
 
 	return &SignCosmosDataResponse{Signature: signature}
+}
+
+// handleSignCosethTx 处理签名 Coseth 交易请求
+func (s *Server) handleSignCosethTx(ctx context.Context, params map[string]interface{}) *SignCosethTxResponse {
+	signDocBytes, err := s.extractBytes(params, "sign_doc")
+	if err != nil {
+		return &SignCosethTxResponse{Error: err.Error()}
+	}
+
+	cosethSigner, ok := s.signer.(signer.CosethSigner)
+	if !ok {
+		return &SignCosethTxResponse{Error: "signer does not implement CosethSigner interface"}
+	}
+
+	// 解码 SignDoc (JSON 格式)
+	var signDoc cosmostx.SignDoc
+	if err := json.Unmarshal(signDocBytes, &signDoc); err != nil {
+		return &SignCosethTxResponse{Error: fmt.Sprintf("failed to decode sign doc: %v", err)}
+	}
+
+	// 签名
+	signature, err := cosethSigner.SignCosethTx(ctx, &signDoc)
+	if err != nil {
+		return &SignCosethTxResponse{Error: err.Error()}
+	}
+
+	return &SignCosethTxResponse{Signature: signature}
+}
+
+// handleSignCosethData 处理签名 Coseth 数据请求
+func (s *Server) handleSignCosethData(ctx context.Context, params map[string]interface{}) *SignCosethDataResponse {
+	data, err := s.extractBytes(params, "data")
+	if err != nil {
+		return &SignCosethDataResponse{Error: err.Error()}
+	}
+
+	cosethSigner, ok := s.signer.(signer.CosethSigner)
+	if !ok {
+		return &SignCosethDataResponse{Error: "signer does not implement CosethSigner interface"}
+	}
+
+	signature, err := cosethSigner.SignCosethData(ctx, data)
+	if err != nil {
+		return &SignCosethDataResponse{Error: err.Error()}
+	}
+
+	return &SignCosethDataResponse{Signature: signature}
 }
 
 // extractBytes 从参数中提取字节数组

@@ -17,7 +17,7 @@ type SignDataResponse struct {
 
 // GetAddressRequest 获取地址请求
 type GetAddressRequest struct {
-	Network string `json:"network"` // "eth", "tron", "cosmos"
+	Network string `json:"network"` // "eth", "tron", "cosmos", "coseth"
 }
 
 // GetAddressResponse 获取地址响应
@@ -28,7 +28,7 @@ type GetAddressResponse struct {
 
 // GetPublicKeyRequest 获取公钥请求
 type GetPublicKeyRequest struct {
-	Network string `json:"network"` // "eth", "tron", "cosmos"
+	Network string `json:"network"` // "eth", "tron", "cosmos", "coseth"
 }
 
 // GetPublicKeyResponse 获取公钥响应
@@ -100,6 +100,28 @@ type SignCosmosDataRequest struct {
 
 // SignCosmosDataResponse 签名 Cosmos 数据响应
 type SignCosmosDataResponse struct {
+	Signature []byte `json:"signature"`
+	Error     string `json:"error,omitempty"`
+}
+
+// SignCosethTxRequest 签名 Coseth 交易请求
+type SignCosethTxRequest struct {
+	Data []byte `json:"data"` // SignDoc 的 protobuf 编码
+}
+
+// SignCosethTxResponse 签名 Coseth 交易响应
+type SignCosethTxResponse struct {
+	Signature []byte `json:"signature"`
+	Error     string `json:"error,omitempty"`
+}
+
+// SignCosethDataRequest 签名 Coseth 数据请求
+type SignCosethDataRequest struct {
+	Data []byte `json:"data"`
+}
+
+// SignCosethDataResponse 签名 Coseth 数据响应
+type SignCosethDataResponse struct {
 	Signature []byte `json:"signature"`
 	Error     string `json:"error,omitempty"`
 }

@@ -6,6 +6,7 @@ import (
 
 	cryptotypes "github.com/cosmos/cosmos-sdk/crypto/types"
 	cosmostypes "github.com/cosmos/cosmos-sdk/types"
+	"github.com/cosmos/cosmos-sdk/types/tx"
 	"github.com/ethereum/go-ethereum/common"
 	ethtypes "github.com/ethereum/go-ethereum/core/types"
 	"github.com/fbsobreira/gotron-sdk/pkg/address"
@@ -66,7 +67,7 @@ type CosmosSigner interface {
 	CosmosPubKey() cryptotypes.PubKey
 
 	// SignCosmosTx 使用签名器对 Cosmos 交易进行签名
-	SignCosmosTx(ctx context.Context, rawTx []byte) ([]byte, error)
+	SignCosmosTx(ctx context.Context, signDoc *tx.SignDoc) ([]byte, error)
 
 	// SignCosmosData 使用签名器对 Cosmos 数据进行签名
 	SignCosmosData(ctx context.Context, data []byte) ([]byte, error)
@@ -83,7 +84,7 @@ type CosethSigner interface {
 	CosethPubKey() cryptotypes.PubKey
 
 	// SignCosethTx 使用 EVM 签名器对 Cosmos 交易进行签名
-	SignCosethTx(ctx context.Context, rawTx []byte) ([]byte, error)
+	SignCosethTx(ctx context.Context, signDoc *tx.SignDoc) ([]byte, error)
 
 	// SignCosethData 使用 EVM 签名器对数据进行签名
 	SignCosethData(ctx context.Context, data []byte) ([]byte, error)

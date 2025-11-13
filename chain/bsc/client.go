@@ -11,10 +11,12 @@ import (
 	"github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
+	ethtypes "github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/ethclient"
 
 	"github.com/st-chain/me-bridge/chain"
 	"github.com/st-chain/me-bridge/log"
+	"github.com/st-chain/me-bridge/signer"
 )
 
 var _ chain.Client = (*Client)(nil)
@@ -55,7 +57,7 @@ func NewClient(
 		network:     network,
 		chainID:     chainID,
 		rpcuri:      rpc,
-		contract:    NewContract(contractAddr, DefaultContractABI),
+		contract:    NewContract(contractAddr, BridgeABI),
 		timeout:     timeout,
 		maxGasPrice: maxGasPrice,
 		logger:      log.WithComponent("bsc-client"),
@@ -205,16 +207,57 @@ func (c *Client) GetNonce(address string) (uint64, error) {
 }
 
 // EstimateGas 预估交易gas
-func (c *Client) EstimateGas(to common.Address, data []byte) (uint64, error) {
+func (c *Client) EstimateGas(from, to common.Address, data []byte) (uint64, error) {
 	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
 	defer cancel()
 
 	msg := ethereum.CallMsg{
+		From: from,
 		To:   &to,
 		Data: data,
 	}
 
 	return c.client.EstimateGas(ctx, msg)
+}
+
+// BuildTx 构建交易
+func (c *Client) BuildTx(from, to common.Address, nonce uint64, data []byte) (*ethtypes.Transaction, error) {
+	gas, err := c.EstimateGas(from, to, data)
+	if err != nil {
+		return nil, fmt.Errorf("failed to estimate gas: %w", err)
+	}
+
+	return ethtypes.NewTx(&ethtypes.LegacyTx{
+		Nonce:    nonce,
+		GasPrice: new(big.Int).SetUint64(c.GasPrice()),
+		Gas:      uint64(float64(gas) * 1.5), // 1.5倍gas
+		To:       &to,
+		Data:     data,
+	}), nil
+}
+
+// SendTx 发送交易
+func (c *Client) SendTx(tx *ethtypes.Transaction, sign signer.ETHSigner) error {
+	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
+	defer cancel()
+
+	signedTx, err := sign.SignEthTx(ctx, tx, c.chainID)
+	if err != nil {
+		return fmt.Errorf("failed to sign transaction: %w", err)
+	}
+
+	err = c.client.SendTransaction(ctx, signedTx)
+	if err != nil {
+		return fmt.Errorf("failed to send transaction: %w", err)
+	}
+
+	c.logger.Debug("Transaction sent", map[string]any{
+		"txHash":  signedTx.Hash().Hex(),
+		"address": sign.EthAddress().Hex(),
+		"nonce":   tx.Nonce(),
+	})
+
+	return nil
 }
 
 // WaitTransactionReceipt 等待交易上链并返回回执

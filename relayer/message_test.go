@@ -418,32 +418,32 @@ func TestCreateBatchMsg_Verify(t *testing.T) {
 		{
 			name: "valid message",
 			msg: CreateBatchMsg{
-				Network:       "ethereum",
-				TokenContract: "0xToken",
+				Network: "ethereum",
+				Token:   "0xToken",
 			},
 			want: true,
 		},
 		{
 			name: "empty network",
 			msg: CreateBatchMsg{
-				Network:       "",
-				TokenContract: "0xToken",
+				Network: "",
+				Token:   "0xToken",
 			},
 			want: false,
 		},
 		{
 			name: "empty token contract",
 			msg: CreateBatchMsg{
-				Network:       "ethereum",
-				TokenContract: "",
+				Network: "ethereum",
+				Token:   "",
 			},
 			want: false,
 		},
 		{
 			name: "both empty",
 			msg: CreateBatchMsg{
-				Network:       "",
-				TokenContract: "",
+				Network: "",
+				Token:   "",
 			},
 			want: false,
 		},

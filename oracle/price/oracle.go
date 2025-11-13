@@ -269,7 +269,7 @@ func (o *PriceOracle) fetchPricesFromExchanges(ctx context.Context, token types.
 				o.logger.Error("failed to get exchange price", map[string]any{
 					"exchange": ex.Name(),
 					"token":    token,
-					"error":    err,
+					"error":    err.Error(),
 				})
 				return
 			}

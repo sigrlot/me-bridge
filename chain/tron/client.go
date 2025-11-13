@@ -10,12 +10,14 @@ import (
 	"time"
 
 	"github.com/fbsobreira/gotron-sdk/pkg/address"
+	tronaddr "github.com/fbsobreira/gotron-sdk/pkg/address"
 	"github.com/fbsobreira/gotron-sdk/pkg/proto/api"
 	"github.com/fbsobreira/gotron-sdk/pkg/proto/core"
 	"google.golang.org/grpc"
 
 	"github.com/st-chain/me-bridge/chain"
 	"github.com/st-chain/me-bridge/log"
+	"github.com/st-chain/me-bridge/signer"
 	"github.com/st-chain/me-bridge/utils"
 )
 
@@ -174,7 +176,7 @@ func (c *Client) GetAccountResource(addr address.Address) (*api.AccountResourceM
 	return c.client.GetAccountResource(ctx, &core.Account{Address: addr.Bytes()})
 }
 
-// TriggerConstantContract 触发常量合约（使用 ABI 编码的数据）
+// TriggerConstantContract 触发常量合约
 func (c *Client) TriggerConstantContract(
 	from address.Address,
 	contract address.Address,
@@ -191,7 +193,7 @@ func (c *Client) TriggerConstantContract(
 	return c.client.TriggerConstantContract(ctx, tx)
 }
 
-// TriggerContract 触发合约（使用 ABI 编码的数据）
+// TriggerContract 触发合约
 func (c *Client) TriggerContract(
 	from address.Address,
 	contract address.Address,
@@ -206,6 +208,73 @@ func (c *Client) TriggerContract(
 		Data:            data,
 	}
 	return c.client.TriggerContract(ctx, tx)
+}
+
+// BuildTx 构建未签名的交易（使用 ABI 编码）
+func (c *Client) BuildTx(from tronaddr.Address, data []byte) (*api.TransactionExtention, error) {
+	// 解析合约地址
+	contractAddr, err := address.Base58ToAddress(c.contract.Address)
+	if err != nil {
+		return nil, fmt.Errorf("failed to decode contract address: %w", err)
+	}
+
+	// 预执行交易
+	constantResult, err := c.TriggerConstantContract(from, contractAddr, data)
+	if err != nil {
+		return nil, fmt.Errorf("constant contract call failed: %w", err)
+	}
+	if constantResult.Result == nil || !constantResult.Result.Result {
+		msg := "unknown error"
+		if constantResult.Result != nil {
+			msg = string(constantResult.Result.GetMessage())
+		}
+		return nil, fmt.Errorf("constant contract validation failed: %s", msg)
+	}
+
+	// 创建交易体
+	txExt, err := c.TriggerContract(from, contractAddr, data)
+	if err != nil {
+		return nil, fmt.Errorf("failed to trigger contract: %w", err)
+	}
+
+	if txExt.Result == nil || !txExt.Result.Result {
+		msg := "unknown error"
+		if txExt.Result != nil {
+			msg = string(txExt.Result.GetMessage())
+		}
+		return nil, fmt.Errorf("trigger contract failed: %s", msg)
+	}
+
+	// 设置 fee limit
+	if txExt.Transaction != nil && txExt.Transaction.RawData != nil {
+		txExt.Transaction.RawData.FeeLimit = feeLimits["submitBatch"]
+	}
+
+	return txExt, nil
+}
+
+// SendTx 签名并发送交易
+func (c *Client) SendTx(txExt *api.TransactionExtention, sign signer.TronSigner) (string, error) {
+	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
+	defer cancel()
+
+	// 签名交易
+	signedTx, err := sign.SignTronTx(ctx, txExt.Transaction)
+	if err != nil {
+		return "", fmt.Errorf("failed to sign transaction: %w", err)
+	}
+
+	// 广播交易
+	result, err := c.client.BroadcastTransaction(ctx, signedTx)
+	if err != nil {
+		return "", fmt.Errorf("failed to broadcast transaction: %w", err)
+	}
+
+	if !result.Result {
+		return "", fmt.Errorf("broadcast failed: %s", string(result.Message))
+	}
+
+	return hex.EncodeToString(txExt.Txid), nil
 }
 
 // WaitTransactionInfo 等待交易上链并返回回执

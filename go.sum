@@ -1033,8 +1033,8 @@ github.com/st-chain/ethermint v0.0.0-20250220093514-1c7546e01918 h1:SC+vRnl5GIcO
 github.com/st-chain/ethermint v0.0.0-20250220093514-1c7546e01918/go.mod h1:2G1Xmc/tJP6A4jc00TgPl7NlA0ts2u0Qo1zW27vBTx4=
 github.com/st-chain/me-bridge-contract/abigen v0.0.0-20251112013248-50af9f3275e6 h1:pNMjzUgH7bqTZ0RmTDC/vO9sBgaAzxhfC6Itre7PzCg=
 github.com/st-chain/me-bridge-contract/abigen v0.0.0-20251112013248-50af9f3275e6/go.mod h1:ntreYXQRzz9C9EZdK/x4c0KZ7U0QoJKUZF4EGuxqFmg=
-github.com/st-chain/me-hub v0.0.0-20251027073913-a42ae573cc2e h1:oq6WZtxzQZo6tp9bj2vU6m6F02RagbFkmaIvlaWK7d8=
-github.com/st-chain/me-hub v0.0.0-20251027073913-a42ae573cc2e/go.mod h1:U/d871AUazaom0HDq1G6KIA5j/Cvgu7dkJrPFbkEXKo=
+github.com/st-chain/me-hub v0.0.0-20251114082754-6aff6627b0ca h1:sX5c2DiCMXW+VlXz+w+dSCfStRC3illVVE9xqihuWw0=
+github.com/st-chain/me-hub v0.0.0-20251114082754-6aff6627b0ca/go.mod h1:k1XA01UHMEY1NCrTHG8EQL1bLqd1A60Nz3mRI8uTp6w=
 github.com/st-chain/osmosis/v15 v15.2.1-0.20250310064437-06f94a73ca2a h1:6Ht2iHffLnLMfXpeU3xAOHThxaZGW01GLV43yVFMEYs=
 github.com/st-chain/osmosis/v15 v15.2.1-0.20250310064437-06f94a73ca2a/go.mod h1:2rsnXAdjYfXtyEw0mNwAdOiAccALYjAPvINGUf9Qg7Y=
 github.com/status-im/keycard-go v0.0.0-20190316090335-8537d3370df4/go.mod h1:RZLeN1LMWmRsyYjvAu+I6Dm9QmlDaIIt+Y+4Kd7Tp+Q=

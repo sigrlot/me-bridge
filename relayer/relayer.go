@@ -3,9 +3,11 @@ package relayer
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/st-chain/me-bridge/errors"
 	"github.com/st-chain/me-bridge/log"
 )
 
@@ -87,18 +89,18 @@ func (r *Relayer) Start(ctx context.Context) error {
 	}
 
 	// 创建源端点订阅
-	if err := r.source.Listener().Subscribe(sourceHeight, r.sourceQueue); err != nil {
-		return fmt.Errorf("failed to subscribe source listener: %w", err)
-	}
+	// if err := r.source.Listener().Subscribe(sourceHeight, r.sourceQueue); err != nil {
+	// 	return fmt.Errorf("failed to subscribe source listener: %w", err)
+	// }
 
-	// 初始化目标端点
-	if err := r.target.Listener().Subscribe(targetHeight, r.targetQueue); err != nil {
-		return fmt.Errorf("failed to subscribe target listener: %w", err)
-	}
+	// 创建目标端点订阅
+	// if err := r.target.Listener().Subscribe(targetHeight, r.targetQueue); err != nil {
+	// 	return fmt.Errorf("failed to subscribe target listener: %w", err)
+	// }
 
 	// 启动监听和处理
-	r.wg.Add(2)
-	go r.processSourceLoop()
+	r.wg.Add(1)
+	// go r.processSourceLoop()
 	go r.processTargetLoop()
 
 	// 启动定期批次构建
@@ -126,272 +128,12 @@ func (r *Relayer) Start(ctx context.Context) error {
 	return nil
 }
 
-func (r *Relayer) startPoints() (uint64, uint64, error) {
-	ok, mrg := r.target.GetStateManager()
-	if !ok {
-		return 0, 0, fmt.Errorf("target endpoint does not implement StartManager")
+// Restart 重启中继器
+func (r *Relayer) Restart(ctx context.Context) error {
+	if err := r.Stop(); err != nil {
+		return fmt.Errorf("failed to stop relayer: %w", err)
 	}
-
-	targetHeight, sourceHeight, err := mrg.GetStartPoints()
-	if err != nil {
-		return 0, 0, fmt.Errorf("failed to get start points: %w", err)
-	}
-
-	// 进行初始块高检查
-	if sourceHeight < r.source.Config().InitHeight {
-		sourceHeight = r.source.Config().InitHeight
-	}
-	if targetHeight < r.target.Config().InitHeight {
-		targetHeight = r.target.Config().InitHeight
-	}
-
-	return targetHeight, sourceHeight, nil
-}
-
-// processSourceLoop 处理源链消息（消息路由）
-func (r *Relayer) processSourceLoop() {
-	r.logger.Info("Starting source message processor")
-	defer r.wg.Done()
-
-	for {
-		select {
-		case msg, ok := <-r.sourceQueue:
-			if !ok {
-				r.logger.Info("Source queue closed")
-				return
-			}
-			nonceType, nonce := msg.GetNonce()
-
-			// 根据消息类型路由到不同的执行器
-			if err := r.processSourceMsg(msg); err != nil {
-
-				r.logger.Error("Failed to route source message", map[string]any{
-					"nonceType": nonceType,
-					"nonce":     nonce,
-					"error":     err,
-				})
-				r.errCh <- fmt.Errorf("source message routing error: %w", err)
-				continue
-			}
-
-			r.logger.Debug("Source message processed", map[string]any{
-				"nonce": nonce,
-			})
-
-		case <-r.ctx.Done():
-			r.logger.Info("Source message processor stopped")
-			return
-		}
-	}
-}
-
-// processSourceMsg 源链消息到对应的执行器
-func (r *Relayer) processSourceMsg(msg Message) error {
-	switch m := msg.(type) {
-	case AddBridgeTokenMsg:
-		// 添加跨链代币消息：源链 → 目标链
-		r.logger.Info("Routing AddBridgeTokenMsg to target executor", map[string]any{
-			"eventNonce": m.EventNonce,
-			"token":      m.TokenContract,
-			"name":       m.Name,
-			"symbol":     m.Symbol,
-			"decimals":   m.Decimals,
-		})
-		executor := r.target.Executor()
-		return executor.Execute(msg)
-
-	case SendToMeMsg:
-		// 跨入消息：源链 → 目标链
-		r.logger.Info("Routing SendIn message to target executor", map[string]any{
-			"token":    m.TokenContract,
-			"sender":   m.Sender,
-			"receiver": m.Receiver,
-			"amount":   m.Amount,
-			"nonce":    m.EventNonce,
-		})
-		executor := r.target.Executor()
-		return executor.Execute(msg)
-
-	default:
-		return fmt.Errorf("unknown message type from source chain: %T", msg)
-	}
-}
-
-// processTargetLoop 处理目标链消息（消息路由）
-func (r *Relayer) processTargetLoop() {
-	r.logger.Info("Starting target message processor")
-	defer r.wg.Done()
-
-	for {
-		select {
-		case msg, ok := <-r.targetQueue:
-			if !ok {
-				r.logger.Info("Target queue closed")
-				return
-			}
-			nonceType, nonce := msg.GetNonce()
-
-			// 根据消息类型路由到不同的执行器
-			if err := r.processTargetMsg(msg); err != nil {
-				r.logger.Error("Failed to route target message", map[string]any{
-					"nonceType": nonceType,
-					"nonce":     nonce,
-					"error":     err,
-				})
-				r.errCh <- fmt.Errorf("target message routing error: %w", err)
-				continue
-			}
-
-			r.logger.Debug("Target message processed", map[string]any{
-				"nonce": nonce,
-			})
-
-		case <-r.ctx.Done():
-			r.logger.Info("Target message processor stopped")
-			return
-		}
-	}
-}
-
-// processTargetMsg 路由目标链消息到对应的执行器
-func (r *Relayer) processTargetMsg(msg Message) error {
-	switch m := msg.(type) {
-	case RelaySetConfirmMsg:
-		// RelaySet 确认消息：目标链 → 目标链
-		r.logger.Info("Routing RelaySetConfirmMsg to target executor", map[string]any{
-			"network":      m.Network,
-			"relayerNonce": m.RelayerNonce,
-		})
-		executor := r.target.Executor()
-		return executor.Execute(msg)
-
-	case RelaySetUpdateMsg:
-		// RelaySet 更新消息：目标链 → 源链
-		r.logger.Info("Routing RelaySetUpdateMsg to source executor", map[string]any{
-			"network": m.RawEvent.Network,
-			// "relayerNonce": m.RawEvent.RelayerNonce,
-		})
-		executor := r.source.Executor()
-		return executor.Execute(msg)
-
-	case BatchConfirmMsg:
-		// 批量跨出确认消息：目标链 → 目标链
-		r.logger.Info("Routing batch confirm message to target executor", map[string]any{
-			"token":        m.TokenContract,
-			"batchNonce":   m.BatchNonce,
-			"relayerNonce": m.RelayNonce,
-			"batchTimeout": m.BatchTimeout,
-		})
-		executor := r.target.Executor()
-		return executor.Execute(msg)
-
-	case OutgoingBatchMsg:
-		// 批量跨出消息：目标链 → 源链
-		r.logger.Info("Routing batch message to source executor", map[string]any{
-			"token":        m.RawEvent.TokenContract,
-			"batchNonce":   m.RawEvent.BatchNonce,
-			"relayerNonce": m.CompositeNonce[0],
-			"batchTimeout": m.BatchTimeout,
-		})
-		executor := r.source.Executor()
-		return executor.Execute(msg)
-
-	default:
-		return fmt.Errorf("unknown message type from target chain: %T", msg)
-	}
-}
-
-// buildBatchLoop 定期构建批次消息
-func (r *Relayer) buildBatchLoop() {
-	r.logger.Info("Starting batch build looper")
-	defer r.wg.Done()
-
-	ticker := time.NewTicker(30 * time.Second)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ticker.C:
-			// 构建目标链批次
-			msg := CreateBatchMsg{
-				Network:       r.source.Name(),
-				TokenContract: "",
-			}
-
-			if err := r.target.Executor().Execute(msg); err != nil {
-				r.logger.Error("Failed to build batch in target", map[string]any{"error": err.Error()})
-				// TODO: 构建失败处理（已有待处理batch、缺少交易等）
-				r.errCh <- fmt.Errorf("build batch error: %w", err)
-			}
-
-		case <-r.ctx.Done():
-			r.logger.Info("Batch build looper stopped")
-			return
-		}
-	}
-}
-
-// persistState 定期持久化状态
-func (r *Relayer) stateLoop() {
-	r.logger.Info("Starting state store looper")
-	defer r.wg.Done()
-
-	ticker := time.NewTicker(5 * time.Second)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-ticker.C:
-			state, err := r.Status()
-			if err != nil {
-				r.logger.Error("Failed to get relay status for state store", map[string]any{"error": err.Error()})
-				continue
-			}
-
-			if err := r.stateStore.Save(&state); err != nil {
-				r.logger.Error("Failed to save source state", map[string]any{"error": err.Error()})
-			}
-
-		case <-r.ctx.Done():
-			// 最后保存一次状态
-			state, err := r.Status()
-			if err != nil {
-				r.logger.Error("Failed to get relay status for state store", map[string]any{"error": err.Error()})
-			} else {
-				if err := r.stateStore.Save(&state); err != nil {
-					r.logger.Error("Failed to save source state", map[string]any{"error": err.Error()})
-				}
-			}
-
-			r.logger.Info("State store looper stopped")
-			return
-		}
-	}
-}
-
-// errorLoop 监控错误并处理
-func (r *Relayer) errorLoop() {
-	r.logger.Info("Starting error monitor")
-	defer r.wg.Done()
-
-	for {
-		select {
-		case err, ok := <-r.errCh:
-			if !ok {
-				r.logger.Info("Error channel closed")
-				return
-			}
-
-			r.logger.Error("Relay error", map[string]any{"error": err.Error()})
-
-			// TODO: 将错误恢复处理移出relayer
-			// r.Stop()
-			// r.Start(r.ctx)
-
-		case <-r.ctx.Done():
-			r.logger.Info("Error monitor stopped")
-			return
-		}
-	}
+	return r.Start(ctx)
 }
 
 // Stop 停止中继器
@@ -449,6 +191,212 @@ func (r *Relayer) Status() (RelayStatus, error) {
 	}, nil
 }
 
+func (r *Relayer) startPoints() (uint64, uint64, error) {
+	ok, mrg := r.target.GetStateManager()
+	if !ok {
+		return 0, 0, fmt.Errorf("target endpoint does not implement StartManager")
+	}
+
+	targetHeight, sourceHeight, err := mrg.GetStartPoints()
+	if err != nil {
+		return 0, 0, fmt.Errorf("failed to get start points: %w", err)
+	}
+
+	sourceHeight = max(sourceHeight, r.source.Config().InitHeight)
+	targetHeight = max(targetHeight, r.target.Config().InitHeight)
+
+	return targetHeight, sourceHeight, nil
+}
+
+// processSourceLoop 处理源链消息（消息路由）
+func (r *Relayer) processSourceLoop() {
+	r.logger.Info("Starting source message processor")
+	defer r.wg.Done()
+
+	for {
+		select {
+		case msg, ok := <-r.sourceQueue:
+			if !ok {
+				r.logger.Info("Source queue closed")
+				return
+			}
+			nonceType, nonce := msg.GetNonce()
+
+			// 根据消息类型路由到不同的执行器
+			if err := r.processSourceMsg(msg); err != nil {
+
+				r.logger.Error("Failed to route source message", map[string]any{
+					"msgType":   fmt.Sprintf("%T", msg),
+					"nonceType": nonceType,
+					"nonce":     nonce,
+					"error":     err.Error(),
+				})
+				r.errCh <- fmt.Errorf("source message routing error: %w", err)
+				continue
+			}
+
+			r.logger.Debug("Source message processed", map[string]any{
+				"nonce": nonce,
+			})
+
+		case <-r.ctx.Done():
+			r.logger.Info("Source message processor stopped")
+			return
+		}
+	}
+}
+
+// processSourceMsg 源链消息到对应的执行器
+func (r *Relayer) processSourceMsg(msg Message) error {
+	msgType := fmt.Sprintf("%T", msg)
+	nonceType, nonce := msg.GetNonce()
+
+	switch msg.(type) {
+	// 特殊消息消息类型路由规则
+	default:
+		// 默认路由到目标端点
+		r.logger.Info("Routing message to target executor", map[string]any{
+			"msgType":   msgType,
+			"nonceType": nonceType,
+			"nonce":     nonce,
+		})
+		executor := r.target.Executor()
+		return executor.Execute(msg)
+	}
+}
+
+// processTargetLoop 处理目标链消息（消息路由）
+func (r *Relayer) processTargetLoop() {
+	r.logger.Info("Starting target message processor")
+	defer r.wg.Done()
+
+	for {
+		select {
+		case msg, ok := <-r.targetQueue:
+			if !ok {
+				r.logger.Info("Target queue closed")
+				return
+			}
+			nonceType, nonce := msg.GetNonce()
+
+			// 根据消息类型路由到不同的执行器
+			if err := r.processTargetMsg(msg); err != nil {
+				r.logger.Error("Failed to route target message", map[string]any{
+					"msgType":   fmt.Sprintf("%T", msg),
+					"nonceType": nonceType,
+					"nonce":     nonce,
+					"error":     err.Error(),
+				})
+				r.errCh <- fmt.Errorf("target message routing error: %w", err)
+				continue
+			}
+
+			r.logger.Debug("Target message processed", map[string]any{
+				"nonce": nonce,
+			})
+
+		case <-r.ctx.Done():
+			r.logger.Info("Target message processor stopped")
+			return
+		}
+	}
+}
+
+// processTargetMsg 路由目标链消息到对应的执行器
+func (r *Relayer) processTargetMsg(msg Message) error {
+	msgType := fmt.Sprintf("%T", msg)
+	nonceType, nonce := msg.GetNonce()
+
+	switch msg.(type) {
+	case *RelaySetConfirmMsg, *BatchConfirmMsg:
+		// RelaySet 确认消息：目标链 → 目标链
+		r.logger.Info("Routing message to target executor", map[string]any{
+			"msgType":   msgType,
+			"nonceType": nonceType,
+			"nonce":     nonce,
+		})
+		executor := r.target.Executor()
+		return executor.Execute(msg)
+
+	default:
+		// 批量跨出消息：目标链 → 源链
+		r.logger.Info("Routing message to source executor", map[string]any{
+			"msgType":   msgType,
+			"nonceType": nonceType,
+			"nonce":     nonce,
+		})
+		executor := r.source.Executor()
+		return executor.Execute(msg)
+	}
+}
+
+// buildBatchLoop 定期构建批次消息
+func (r *Relayer) buildBatchLoop() {
+	r.logger.Info("Starting batch build looper")
+	defer r.wg.Done()
+
+	ticker := time.NewTicker(30 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ticker.C:
+			// 构建目标链批次
+			// TODO: 打包不同的Token
+			msg := &CreateBatchMsg{
+				Network: r.source.Config().Network,
+				Token:   "usdt",
+			}
+
+			if err := r.target.Executor().Execute(msg); err != nil {
+				r.logger.Error("Failed to build batch in target", map[string]any{"error": err.Error()})
+				r.errCh <- fmt.Errorf("build batch error: %w", err)
+			}
+
+		case <-r.ctx.Done():
+			r.logger.Info("Batch build looper stopped")
+			return
+		}
+	}
+}
+
+// persistState 定期持久化状态
+func (r *Relayer) stateLoop() {
+	r.logger.Info("Starting state store looper")
+	defer r.wg.Done()
+
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ticker.C:
+			state, err := r.Status()
+			if err != nil {
+				r.logger.Error("Failed to get relay status for state store", map[string]any{"error": err.Error()})
+				continue
+			}
+
+			if err := r.stateStore.Save(&state); err != nil {
+				r.logger.Error("Failed to save source state", map[string]any{"error": err.Error()})
+			}
+
+		case <-r.ctx.Done():
+			// 最后保存一次状态
+			state, err := r.Status()
+			if err != nil {
+				r.logger.Error("Failed to get relay status for state store", map[string]any{"error": err.Error()})
+			} else {
+				if err := r.stateStore.Save(&state); err != nil {
+					r.logger.Error("Failed to save source state", map[string]any{"error": err.Error()})
+				}
+			}
+
+			r.logger.Info("State store looper stopped")
+			return
+		}
+	}
+}
+
 // stateCheck 定期进行健康检查
 func (r *Relayer) stateCheck() {
 	ticker := time.NewTicker(30 * time.Second)
@@ -476,4 +424,46 @@ func (r *Relayer) stateCheck() {
 			})
 		}
 	}
+}
+
+// errorLoop 监控错误并处理
+func (r *Relayer) errorLoop() {
+	r.logger.Info("Starting error monitor")
+	defer r.wg.Done()
+
+	for {
+		select {
+		case err, ok := <-r.errCh:
+			if !ok {
+				r.logger.Info("Error channel closed")
+				return
+			}
+
+			r.logger.Error("Relay error", map[string]any{"error": err.Error()})
+
+			// TODO: 将错误恢复处理移出relayer
+			// r.Stop()
+			// r.Start(r.ctx)
+
+		case <-r.ctx.Done():
+			r.logger.Info("Error monitor stopped")
+			return
+		}
+	}
+}
+
+// HandleError 处理中继器业务级别的错误
+func (r *Relayer) HandleError(ctx context.Context, err error, metadata map[string]interface{}) error {
+	r.logger.Debug("relayer handling error", map[string]any{
+		"error":    err.Error(),
+		"metadata": fmt.Sprintf("%v", metadata),
+	})
+
+	// 交易错误
+	if strings.Contains(err.Error(), errors.ErrBatchNotProfitable) {
+		r.logger.Warn("Ignoring error: new batch would not be more profitable")
+		return nil
+	}
+
+	return err
 }

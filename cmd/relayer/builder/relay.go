@@ -3,6 +3,7 @@ package builder
 import (
 	"fmt"
 
+	"github.com/st-chain/me-bridge/chain/meta"
 	"github.com/st-chain/me-bridge/config"
 	"github.com/st-chain/me-bridge/infra"
 	"github.com/st-chain/me-bridge/relayer"
@@ -12,15 +13,21 @@ import (
 func NewRelayWithConfig(conf *config.RelayConfig) (*relayer.Relayer, error) {
 	// 创建错误通道，用于接收端点错误
 	errCh := make(chan error)
+	bridgeInfo := &meta.BridgeInfo{
+		GravityId:      conf.GravityId,
+		RemoteNetwork:  conf.Source.Network,
+		RemoteChainID:  conf.Source.ChainID,
+		RemoteContract: conf.Source.ContractAddr,
+	}
 
 	// 创建源端点
-	source, err := NewEndpointWithConfig(conf.Source, errCh)
+	source, err := NewEndpointWithConfig(bridgeInfo, conf.Source, errCh)
 	if err != nil {
 		return nil, err
 	}
 
 	// 创建目标端点
-	target, err := NewEndpointWithConfig(conf.Target, errCh)
+	target, err := NewEndpointWithConfig(bridgeInfo, conf.Target, errCh)
 	if err != nil {
 		return nil, err
 	}
@@ -29,12 +36,12 @@ func NewRelayWithConfig(conf *config.RelayConfig) (*relayer.Relayer, error) {
 }
 
 // NewEndpointWithConfig 使用配置创建端点
-func NewEndpointWithConfig(conf *config.EndpointConfig, errChan chan error) (*infra.Endpoint, error) {
+func NewEndpointWithConfig(bridgeInfo *meta.BridgeInfo, conf *config.EndpointConfig, errChan chan error) (*infra.Endpoint, error) {
 	// 创建客户端列表
 	clients := []infra.Node{}
 	for _, clientConf := range conf.Clients {
 		// 创建客户端
-		client, err := ClientFactor(conf, clientConf)
+		client, err := ClientFactor(conf, clientConf, bridgeInfo)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create client %s: %w", clientConf.Name, err)
 		}

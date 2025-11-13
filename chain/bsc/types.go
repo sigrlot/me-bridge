@@ -1,16 +1,16 @@
 package bsc
 
 import (
-	"github.com/ethereum/go-ethereum/accounts/abi"
+	ethabi "github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/st-chain/me-bridge-contract/abigen/eth"
 )
 
-var DefaultContractABI *abi.ABI
+var BridgeABI *ethabi.ABI
 
 func init() {
 	var err error
 
-	DefaultContractABI, err = eth.BridgeLogicMetaData.GetAbi()
+	BridgeABI, err = eth.BridgeLogicMetaData.GetAbi()
 	if err != nil {
 		panic(err)
 	}
@@ -19,12 +19,12 @@ func init() {
 // Contract 表示 BSC 上的智能合约信息
 type Contract struct {
 	Address string
-	ABI     *abi.ABI
+	ABI     *ethabi.ABI
 }
 
-func NewContract(address string, ABI *abi.ABI) *Contract {
+func NewContract(address string, abi *ethabi.ABI) *Contract {
 	return &Contract{
 		Address: address,
-		ABI:     ABI,
+		ABI:     abi,
 	}
 }

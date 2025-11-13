@@ -218,7 +218,7 @@ func (l *EventListener) parseBlock(height uint64) ([]relayer.Message, error) {
 		if err != nil {
 			l.logger.Error("Failed to parse event", map[string]any{
 				"txHash": rawLog.TxHash.Hex(),
-				"error":  err,
+				"error":  err.Error(),
 			})
 			return nil, fmt.Errorf("parse event failed: %w", err)
 		}
@@ -279,8 +279,8 @@ func (l *EventListener) parseAddBridgeTokenEvent(rawLog types.Log) (relayer.AddB
 		BlockHeight:   rawLog.BlockNumber,
 		Name:          values[0].(string),
 		Symbol:        values[1].(string),
-		Decimals:      values[2].(uint64),
-		EventNonce:    values[3].(uint64),
+		Decimals:      values[2].(uint8),
+		EventNonce:    values[3].(*big.Int).Uint64(),
 	}
 	if !msg.Verify() {
 		return relayer.AddBridgeTokenMsg{}, fmt.Errorf("invalid AddBridgeTokenMsg data")
@@ -354,37 +354,39 @@ func (l *EventListener) parseSendToMeEvent(rawLog types.Log) (relayer.SendToMeMs
 }
 
 // parseRelayerSetUpdatedEvent 解析 RelayerSetUpdatedEvent
-func (l *EventListener) parseRelayerSetUpdatedEvent(rawLog types.Log) (relayer.RelayerSetUpdateClaimMsg, error) {
+func (l *EventListener) parseRelayerSetUpdatedEvent(rawLog types.Log) (*relayer.RelayerSetUpdateClaimMsg, error) {
 	l.logger.Debug("Parsing RelayerSetUpdatedEvent", map[string]any{
 		"height": fmt.Sprintf("%v", rawLog.BlockNumber),
 		"txHash": rawLog.TxHash.Hex(),
 	})
 
 	if rawLog.Topics[0] != RelayerSetUpdatedSignature {
-		return relayer.RelayerSetUpdateClaimMsg{}, fmt.Errorf("unexpected event topic %s for RelayerSetUpdatedEvent", rawLog.Topics[0].Hex())
+		return nil, fmt.Errorf("unexpected event topic %s for RelayerSetUpdatedEvent", rawLog.Topics[0].Hex())
 	}
 
 	if len(rawLog.Topics) < 2 {
-		return relayer.RelayerSetUpdateClaimMsg{}, fmt.Errorf("invalid RelayerSetUpdatedEvent: not enough topics")
+		return nil, fmt.Errorf("invalid RelayerSetUpdatedEvent: not enough topics")
 	}
 
 	relayerSetNonce := new(big.Int).SetBytes(rawLog.Topics[1].Bytes()).Uint64()
 	event := l.client.contract.ABI.Events["RelayerSetUpdatedEvent"]
 	values, err := event.Inputs.NonIndexed().Unpack(rawLog.Data)
 	if err != nil {
-		return relayer.RelayerSetUpdateClaimMsg{}, fmt.Errorf("failed to unpack RelayerSetUpdatedEvent data: %w", err)
+		return nil, fmt.Errorf("failed to unpack RelayerSetUpdatedEvent data: %w", err)
 	}
 
 	eventNonce := values[0].(*big.Int).Uint64()
 	RawRelayers := values[1].([]common.Address)
-	// powersRaw := values[2].([]*big.Int)  // 暂未使用
+	Rawpowers := values[2].([]*big.Int)
 
 	relayers := make([]string, len(RawRelayers))
+	powers := make([]uint64, len(Rawpowers))
 	for i, addr := range RawRelayers {
 		relayers[i] = addr.Hex()
+		powers[i] = Rawpowers[i].Uint64()
 	}
 
-	msg := relayer.RelayerSetUpdateClaimMsg{
+	msg := &relayer.RelayerSetUpdateClaimMsg{
 		BaseMsg: relayer.BaseMessage{
 			Network: l.client.Name(),
 			Height:  rawLog.BlockNumber,
@@ -394,10 +396,11 @@ func (l *EventListener) parseRelayerSetUpdatedEvent(rawLog types.Log) (relayer.R
 		EventNonce:      eventNonce,
 		RelayerSetNonce: relayerSetNonce,
 		Relayers:        relayers,
+		Powers:          powers,
 	}
 
 	if !msg.Verify() {
-		return relayer.RelayerSetUpdateClaimMsg{}, fmt.Errorf("invalid RelayerSetUpdateClaimMsg data")
+		return nil, fmt.Errorf("invalid RelayerSetUpdateClaimMsg data")
 	}
 
 	l.logger.Info("Parsed RelayerSetUpdatedEvent", map[string]any{
@@ -410,18 +413,18 @@ func (l *EventListener) parseRelayerSetUpdatedEvent(rawLog types.Log) (relayer.R
 }
 
 // parseTransactionBatchExecutedEvent 解析 TransactionBatchExecutedEvent
-func (l *EventListener) parseTransactionBatchExecutedEvent(rawLog types.Log) (relayer.OutgoingBatchClaimMsg, error) {
+func (l *EventListener) parseTransactionBatchExecutedEvent(rawLog types.Log) (*relayer.OutgoingBatchClaimMsg, error) {
 	l.logger.Debug("Parsing TransactionBatchExecutedEvent", map[string]any{
 		"height": fmt.Sprintf("%v", rawLog.BlockNumber),
 		"txHash": rawLog.TxHash.Hex(),
 	})
 
 	if rawLog.Topics[0] != TransactionBatchExecutedSignature {
-		return relayer.OutgoingBatchClaimMsg{}, fmt.Errorf("unexpected event topic %s for TransactionBatchExecutedEvent", rawLog.Topics[0].Hex())
+		return nil, fmt.Errorf("unexpected event topic %s for TransactionBatchExecutedEvent", rawLog.Topics[0].Hex())
 	}
 
 	if len(rawLog.Topics) < 3 {
-		return relayer.OutgoingBatchClaimMsg{}, fmt.Errorf("invalid TransactionBatchExecutedEvent: not enough topics")
+		return nil, fmt.Errorf("invalid TransactionBatchExecutedEvent: not enough topics")
 	}
 
 	batchNonce := new(big.Int).SetBytes(rawLog.Topics[1].Bytes()).Uint64()
@@ -430,12 +433,12 @@ func (l *EventListener) parseTransactionBatchExecutedEvent(rawLog types.Log) (re
 	event := l.client.contract.ABI.Events["TransactionBatchExecutedEvent"]
 	values, err := event.Inputs.NonIndexed().Unpack(rawLog.Data)
 	if err != nil {
-		return relayer.OutgoingBatchClaimMsg{}, fmt.Errorf("failed to unpack TransactionBatchExecutedEvent data: %w", err)
+		return nil, fmt.Errorf("failed to unpack TransactionBatchExecutedEvent data: %w", err)
 	}
 
 	eventNonce := values[0].(*big.Int).Uint64()
 
-	msg := relayer.OutgoingBatchClaimMsg{
+	msg := &relayer.OutgoingBatchClaimMsg{
 		BaseMsg: relayer.BaseMessage{
 			Network: l.client.Name(),
 			Height:  rawLog.BlockNumber,
@@ -449,7 +452,7 @@ func (l *EventListener) parseTransactionBatchExecutedEvent(rawLog types.Log) (re
 	}
 
 	if !msg.Verify() {
-		return relayer.OutgoingBatchClaimMsg{}, fmt.Errorf("invalid OutgoingBatchClaimMsg data")
+		return nil, fmt.Errorf("invalid OutgoingBatchClaimMsg data")
 	}
 
 	l.logger.Info("Parsed TransactionBatchExecutedEvent", map[string]any{

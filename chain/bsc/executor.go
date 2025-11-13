@@ -4,14 +4,16 @@ import (
 	"context"
 	"fmt"
 	"math/big"
+	"strings"
 
 	"github.com/ethereum/go-ethereum/common"
-	"github.com/ethereum/go-ethereum/core/types"
 
 	"github.com/st-chain/me-bridge/chain"
+	"github.com/st-chain/me-bridge/errors"
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/relayer"
 	sign "github.com/st-chain/me-bridge/signer"
+	"github.com/st-chain/me-bridge/utils"
 )
 
 // gasLimits 定义了不同交易类型的默认 Gas 限制
@@ -125,81 +127,35 @@ func (e *TransactionExecutor) Execute(msg relayer.Message) error {
 	defer cancel()
 
 	switch m := msg.(type) {
-	case relayer.RelaySetUpdateMsg:
+	case *relayer.RelaySetUpdateMsg:
 		return e.executeRelaySetUpdateMsg(ctx, m)
-	case relayer.OutgoingBatchMsg:
+	case *relayer.OutgoingBatchMsg:
 		return e.executeOutgoingBatchMsg(ctx, m)
 	default:
 		return fmt.Errorf("unsupported message type: %T", msg)
 	}
 }
 
-// buildTx 构建交易
-func (e *TransactionExecutor) buildTx(ctx context.Context, to common.Address, data []byte) (*types.Transaction, error) {
-	// 预估gas
-	// TODO: 增加配置项，决定是否预估
-	gasLimit, err := e.client.EstimateGas(to, data)
-	if err != nil {
-		return nil, fmt.Errorf("failed to estimate gas: %w", err)
-	}
-
-	return types.NewTx(&types.LegacyTx{
-		Nonce:    e.status.Nonce.Load(),
-		GasPrice: new(big.Int).SetUint64(e.client.GasPrice()),
-		Gas:      uint64(float64(gasLimit) * 1.2),
-		To:       &to,
-		Data:     data,
-	}), nil
-}
-
-// sendTx 发送交易
-func (e *TransactionExecutor) sendTx(ctx context.Context, tx *types.Transaction) error {
-	signedTx, err := e.signer.SignEthTx(ctx, tx, e.client.chainID)
-	if err != nil {
-		return fmt.Errorf("failed to sign transaction: %w", err)
-	}
-
-	err = e.client.client.SendTransaction(ctx, signedTx)
-	if err != nil {
-		return fmt.Errorf("failed to send transaction: %w", err)
-	}
-
-	// 成功发送交易
-	e.status.Nonce.Add(1)
-
-	// 跟踪交易
-	e.txTracker.Track(signedTx.Hash().Hex(), e.signer.EthAddress().Hex(), tx.Nonce())
-
-	e.logger.Info("Transaction sent", map[string]any{
-		"txHash":   signedTx.Hash().Hex(),
-		"nonce":    tx.Nonce(),
-		"gasPrice": tx.GasPrice(),
-	})
-
-	return nil
-}
-
-func (e *TransactionExecutor) executeRelaySetUpdateMsg(ctx context.Context, msg relayer.RelaySetUpdateMsg) error {
+func (e *TransactionExecutor) executeRelaySetUpdateMsg(ctx context.Context, msg *relayer.RelaySetUpdateMsg) error {
 	e.logger.Debug("Executing confirm relay set message", map[string]any{
 		"chain":      msg.RawEvent.Network,
 		"relayNonce": msg.NewRelayerNonce,
 	})
 
-	// 获取方法的ABI
+	// 获取ABI
 	method, ok := e.client.contract.ABI.Methods["updateRelayerSet"]
 	if !ok {
 		return fmt.Errorf("contract ABI does not contain method: updateRelayerSet")
 	}
 
 	// 编码参数
-	// TODO: 检查参数编码合法性
 	data, err := method.Inputs.Pack(
-		msg.NewRelayers,
-		msg.NewPowers,
-		msg.NewRelayerNonce,
-		msg.CurrentRelayers,
-		msg.CurrentPowers,
-		msg.CurrentRelayerNonce,
+		utils.ToAddresses(msg.NewRelayers),
+		utils.ToBigInts(msg.NewPowers),
+		new(big.Int).SetUint64(msg.NewRelayerNonce),
+		utils.ToAddresses(msg.CurrentRelayers),
+		utils.ToBigInts(msg.CurrentPowers),
+		new(big.Int).SetUint64(msg.CurrentRelayerNonce),
 		msg.Vs,
 		msg.Rs,
 		msg.Ss,
@@ -208,21 +164,42 @@ func (e *TransactionExecutor) executeRelaySetUpdateMsg(ctx context.Context, msg 
 		return fmt.Errorf("failed to pack updateRelayerSet params: %w", err)
 	}
 
-	// 构建并发送交易
-	tx, err := e.buildTx(ctx, common.HexToAddress(e.client.contract.Address), append(method.ID, data...))
+	// 构建交易(预执行)
+	tx, err := e.client.BuildTx(
+		e.signer.EthAddress(),
+		common.HexToAddress(e.client.contract.Address),
+		e.status.Nonce.Load(),
+		append(method.ID, data...),
+	)
 	if err != nil {
+		if strings.Contains(err.Error(), errors.ErrNewRelayerSetNonceMustBeGreater) {
+			// 已经中继过该消息，跳过执行
+			e.logger.Warn("Relayer set is already exists, skipping execute RelaySetUpdateMsg", map[string]any{
+				"newRelayerNonce": msg.NewRelayerNonce,
+			})
+			return nil
+		}
 		return fmt.Errorf("failed to build tx: %w", err)
 	}
 
-	if err := e.sendTx(ctx, tx); err != nil {
+	// 发送交易
+	if err := e.client.SendTx(tx, e.signer); err != nil {
 		return fmt.Errorf("failed to send tx: %w", err)
 	}
+	e.status.Nonce.Add(1)
+	e.txTracker.Track(tx.Hash().Hex(), e.signer.EthAddress().Hex(), tx.Nonce())
+
+	// 记录日志
+	e.logger.Info("RelaySetUpdateMsg executed", map[string]any{
+		"txHash":          tx.Hash().Hex(),
+		"newRelayerNonce": msg.NewRelayerNonce,
+	})
 
 	return nil
 }
 
 // executeBatchOut 执行批量跨出消息
-func (e *TransactionExecutor) executeOutgoingBatchMsg(ctx context.Context, msg relayer.OutgoingBatchMsg) error {
+func (e *TransactionExecutor) executeOutgoingBatchMsg(ctx context.Context, msg *relayer.OutgoingBatchMsg) error {
 	e.logger.Debug("Executing batch out message", map[string]any{
 		"relayNonce":   msg.CompositeNonce[0],
 		"batchNonce":   msg.CompositeNonce[1],
@@ -236,33 +213,58 @@ func (e *TransactionExecutor) executeOutgoingBatchMsg(ctx context.Context, msg r
 		return fmt.Errorf("contract ABI does not contain method: submitBatch")
 	}
 
+	compositeNonce := [2]*big.Int{
+		new(big.Int).SetUint64(msg.CompositeNonce[0]),
+		new(big.Int).SetUint64(msg.CompositeNonce[1]),
+	}
+
 	// 编码参数
-	// TODO: 检查参数编码合法性
 	data, err := method.Inputs.Pack(
-		msg.Relayers,
-		msg.Powers,
+		utils.ToAddresses(msg.Relayers),
+		utils.ToBigInts(msg.Powers),
 		msg.Vs,
 		msg.Rs,
 		msg.Ss,
-		msg.Amounts,
-		msg.Receivers,
-		msg.Fees,
-		msg.CompositeNonce,
-		msg.RawEvent.TokenContract,
-		msg.BatchTimeout,
-		e.signer.EthAddress().Hex(),
+		utils.ToBigInts(msg.Amounts),
+		utils.ToAddresses(msg.Receivers),
+		utils.ToBigInts(msg.Fees),
+		compositeNonce,
+		common.HexToAddress(msg.RawEvent.TokenContract),
+		new(big.Int).SetUint64(msg.BatchTimeout),
+		e.signer.EthAddress(),
 	)
 	if err != nil {
 		return fmt.Errorf("failed to pack updateRelayerSet params: %w", err)
 	}
 
 	// 构建并发送交易
-	tx, err := e.buildTx(ctx, common.HexToAddress(e.client.contract.Address), append(method.ID, data...))
+	tx, err := e.client.BuildTx(
+		e.signer.EthAddress(),
+		common.HexToAddress(e.client.contract.Address),
+		e.status.Nonce.Load(),
+		append(method.ID, data...),
+	)
 	if err != nil {
+		// 已经中继过该消息，跳过执行
+		if strings.Contains(err.Error(), errors.ErrNewBatchNonceMustBeGreater) {
+			e.logger.Warn("Batch is already exists, skipping execute OutgoingBatchMsg", map[string]any{
+				"batchNonce": msg.CompositeNonce[1],
+			})
+			return nil
+		}
+		// 批次已经超时，跳过执行
+		if strings.Contains(err.Error(), errors.ErrBatchTimeoutMustBeGreater) {
+			e.logger.Warn("Batch is already timeout, skipping execute OutgoingBatchMsg", map[string]any{
+				"batchNonce": msg.CompositeNonce[1],
+				"timeout":    msg.BatchTimeout,
+			})
+			return nil
+		}
+
 		return fmt.Errorf("failed to build tx: %w", err)
 	}
 
-	if err := e.sendTx(ctx, tx); err != nil {
+	if err := e.client.SendTx(tx, e.signer); err != nil {
 		return fmt.Errorf("failed to send tx: %w", err)
 	}
 

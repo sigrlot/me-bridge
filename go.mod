@@ -5,13 +5,14 @@ go 1.24.1
 require (
 	github.com/cometbft/cometbft v0.37.5
 	github.com/cosmos/cosmos-sdk v0.47.14
+	github.com/cosmos/gogoproto v1.7.0
 	github.com/ethereum/go-ethereum v1.16.4
 	github.com/evmos/ethermint v0.22.0
 	github.com/fbsobreira/gotron-sdk v0.24.1
 	github.com/rs/zerolog v1.34.0
 	github.com/spf13/cobra v1.9.1
 	github.com/st-chain/me-bridge-contract/abigen v0.0.0-20251112013248-50af9f3275e6
-	github.com/st-chain/me-hub v0.0.0-20251027073913-a42ae573cc2e
+	github.com/st-chain/me-hub v0.0.0-20251114082754-6aff6627b0ca
 	github.com/stretchr/testify v1.10.0
 	github.com/urfave/cli/v2 v2.27.7
 	google.golang.org/grpc v1.72.2
@@ -62,7 +63,6 @@ require (
 	github.com/cosmos/cosmos-proto v1.0.0-beta.5 // indirect
 	github.com/cosmos/go-bip39 v1.0.0 // indirect
 	github.com/cosmos/gogogateway v1.2.0 // indirect
-	github.com/cosmos/gogoproto v1.7.0 // indirect
 	github.com/cosmos/iavl v0.20.1 // indirect
 	github.com/cosmos/ibc-go/v7 v7.5.1 // indirect
 	github.com/cosmos/ics23/go v0.10.0 // indirect

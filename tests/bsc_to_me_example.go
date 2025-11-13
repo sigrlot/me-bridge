@@ -32,7 +32,7 @@ func BscToMeTransactionExample() error {
 		return fmt.Errorf("failed to parse private key: %w", err)
 	}
 	fromAddr := crypto.PubkeyToAddress(privateKey.PublicKey)
-	toAddr, err := cosmostypes.GetFromBech32("me16rqwncg802dyh5q927cqpu956xrn92289g0jg9", "me")
+	toAddr, err := cosmostypes.GetFromBech32("me1frjhlw9slyy7mrhmk0r4vytkyldxqtkf326amv", "me")
 	if err != nil {
 		return fmt.Errorf("failed to parse to address: %w", err)
 	}
@@ -234,7 +234,7 @@ func sendToMe(
 	}
 
 	// 编码 sendToMe 函数调用
-	contractABI := bsc.DefaultContractABI
+	contractABI := bsc.BridgeABI
 	var destination [32]byte
 	copy(destination[12:], toAddr)
 

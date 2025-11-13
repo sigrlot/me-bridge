@@ -9,9 +9,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	bridgerr "github.com/st-chain/me-bridge/errors"
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/relayer"
-	"github.com/st-chain/me-bridge/types"
 	"github.com/st-chain/me-bridge/utils"
 
 	abcitypes "github.com/cometbft/cometbft/abci/types"
@@ -205,7 +205,7 @@ func (l *EventListener) parseBlock(height int64) ([]relayer.Message, error) {
 		if err != nil {
 			l.logger.Error("Failed to fetch tx result", map[string]any{
 				"height": fmt.Sprintf("%v", height),
-				"error":  err,
+				"error":  err.Error(),
 			})
 			continue
 		}
@@ -214,7 +214,7 @@ func (l *EventListener) parseBlock(height int64) ([]relayer.Message, error) {
 		for _, event := range txResult.TxResult.Events {
 			msg, err := l.parseEvent(ctx, height, event)
 			if err != nil {
-				if errors.Is(err, types.ErrNotEnoughConfirmations) {
+				if errors.Is(err, bridgerr.ErrNotEnoughConfirmations) {
 					l.logger.Warn("Insufficient confirmations", map[string]any{
 						"event":  event.Type,
 						"height": fmt.Sprintf("%v", height),
@@ -225,7 +225,7 @@ func (l *EventListener) parseBlock(height int64) ([]relayer.Message, error) {
 				l.logger.Error("Failed to parse event", map[string]any{
 					"height": fmt.Sprintf("%v", height),
 					"type":   event.Type,
-					"error":  err,
+					"error":  err.Error(),
 				})
 				return nil, fmt.Errorf("parse event failed: %w", err)
 			}
@@ -268,8 +268,8 @@ func (l *EventListener) parseEvent(ctx context.Context, height int64, event abci
 }
 
 // parseRelayerSetUpdateEvent 解析relay集合更新事件
-func (l *EventListener) parseRelayerSetUpdateEvent(ctx context.Context, event abcitypes.Event) (relayer.RelaySetConfirmMsg, error) {
-	msg := relayer.RelaySetConfirmMsg{}
+func (l *EventListener) parseRelayerSetUpdateEvent(ctx context.Context, event abcitypes.Event) (*relayer.RelaySetConfirmMsg, error) {
+	msg := &relayer.RelaySetConfirmMsg{}
 	for _, attr := range event.Attributes {
 		switch attr.Key {
 		case sdk.AttributeKeyModule:
@@ -287,7 +287,7 @@ func (l *EventListener) parseRelayerSetUpdateEvent(ctx context.Context, event ab
 	}
 
 	if !msg.Verify() {
-		return relayer.RelaySetConfirmMsg{}, fmt.Errorf("invalid RelaySetConfirmMsg data")
+		return nil, fmt.Errorf("invalid RelaySetConfirmMsg data")
 	}
 
 	l.logger.Info("Parsed RelayerSetUpdateEvent", map[string]any{
@@ -328,7 +328,7 @@ func (l *EventListener) parseRelayerSetConfirmEvent(ctx context.Context, event a
 		l.logger.Error("failed to get relayer set confirm by nonce", map[string]any{
 			"network": msg.RawEvent.Network,
 			"nonce":   msg.NewRelayerNonce,
-			"error":   err,
+			"error":   err.Error(),
 		})
 		return nil, err
 	}
@@ -359,7 +359,14 @@ func (l *EventListener) parseRelayerSetConfirmEvent(ctx context.Context, event a
 		msg.NewRelayers = append(msg.NewRelayers, confirm.ExternalAddress)
 
 		// 解析签名
-		v, r, s := utils.MustSignatureToVRS([]byte(confirm.Signature))
+		v, r, s, err := utils.SignatureToVRS(confirm.Signature)
+		if err != nil {
+			l.logger.Error("failed to parse signature", map[string]any{
+				"signature": confirm.Signature,
+				"error":     err.Error(),
+			})
+			continue
+		}
 		msg.Vs = append(msg.Vs, v)
 		msg.Rs = append(msg.Rs, r)
 		msg.Ss = append(msg.Ss, s)
@@ -375,7 +382,7 @@ func (l *EventListener) parseRelayerSetConfirmEvent(ctx context.Context, event a
 			"confirmPower": ConfirmPowerSum.String(),
 			"threshold":    l.currentRelayer.Quorum.Load().String(),
 		})
-		return nil, fmt.Errorf("%w: got %s, need %s", types.ErrNotEnoughConfirmations, ConfirmPowerSum.String(), l.currentRelayer.Quorum.Load().String())
+		return nil, fmt.Errorf("%w: got %s, need %s", bridgerr.ErrNotEnoughConfirmations, ConfirmPowerSum.String(), l.currentRelayer.Quorum.Load().String())
 	}
 
 	// 获取当前relay集合信息
@@ -388,7 +395,7 @@ func (l *EventListener) parseRelayerSetConfirmEvent(ctx context.Context, event a
 		l.logger.Error("failed to get relayer set confirm by nonce", map[string]any{
 			"network": msg.RawEvent.Network,
 			"nonce":   msg.CurrentRelayerNonce,
-			"error":   err,
+			"error":   err.Error(),
 		})
 		return nil, err
 	}
@@ -425,10 +432,14 @@ func (l *EventListener) parseRelayerSetConfirmEvent(ctx context.Context, event a
 }
 
 // parseRelayerSetConfirmEvent 解析批量转账事件
-func (l *EventListener) parseOutgoingBatchEvent(ctx context.Context, event abcitypes.Event) (relayer.BatchConfirmMsg, error) {
-	msg := relayer.BatchConfirmMsg{}
+func (l *EventListener) parseOutgoingBatchEvent(ctx context.Context, event abcitypes.Event) (*relayer.BatchConfirmMsg, error) {
+	msg := &relayer.BatchConfirmMsg{}
 	for _, attr := range event.Attributes {
 		switch attr.Key {
+		case sdk.AttributeKeyModule:
+			msg.Network = attr.Value
+		case gravitypes.AttributeKeyTokenContract:
+			msg.TokenContract = attr.Value
 		case gravitypes.AttributeKeyOutgoingBatchNonce:
 			msg.BatchNonce = utils.MustStringToUint64(attr.Value)
 		case gravitypes.AttributeKeyOutgoingTxIds:
@@ -438,8 +449,9 @@ func (l *EventListener) parseOutgoingBatchEvent(ctx context.Context, event abcit
 		}
 	}
 
+	// msg.TokenContract = "0xB9cdEc4F2938Bd0447ffE65fDba30f987D77D85e"
 	if !msg.Verify() {
-		return relayer.BatchConfirmMsg{}, fmt.Errorf("invalid OutgoingBatchConfirmMsg data")
+		return nil, fmt.Errorf("invalid OutgoingBatchConfirmMsg data")
 	}
 
 	l.logger.Info("Parsed OutgoingBatchEvent", map[string]any{
@@ -485,7 +497,7 @@ func (l *EventListener) parseOutgoingBatchConfirmEvent(ctx context.Context, even
 			"network":       rawEvent.Network,
 			"tokenContract": rawEvent.TokenContract,
 			"nonce":         rawEvent.BatchNonce,
-			"error":         err,
+			"error":         err.Error(),
 		})
 		return nil, err
 	}
@@ -507,7 +519,7 @@ func (l *EventListener) parseOutgoingBatchConfirmEvent(ctx context.Context, even
 		l.logger.Error("failed to get relayer set request", map[string]any{
 			"network": rawEvent.Network,
 			"nonce":   rawEvent.BatchNonce,
-			"error":   err,
+			"error":   err.Error(),
 		})
 		return nil, err
 	}
@@ -529,7 +541,7 @@ func (l *EventListener) parseOutgoingBatchConfirmEvent(ctx context.Context, even
 			"network":       rawEvent.Network,
 			"tokenContract": rawEvent.TokenContract,
 			"nonce":         rawEvent.BatchNonce,
-			"error":         err,
+			"error":         err.Error(),
 		})
 		return nil, err
 	}
@@ -554,7 +566,14 @@ func (l *EventListener) parseOutgoingBatchConfirmEvent(ctx context.Context, even
 		msg.Relayers = append(msg.Relayers, confirm.ExternalAddress)
 		msg.Powers = append(msg.Powers, power)
 
-		v, r, s := utils.MustSignatureToVRS([]byte(confirm.Signature))
+		v, r, s, err := utils.SignatureToVRS(confirm.Signature)
+		if err != nil {
+			l.logger.Error("failed to parse signature", map[string]any{
+				"signature": confirm.Signature,
+				"error":     err.Error(),
+			})
+			continue
+		}
 		msg.Vs = append(msg.Vs, v)
 		msg.Rs = append(msg.Rs, r)
 		msg.Ss = append(msg.Ss, s)
@@ -570,10 +589,10 @@ func (l *EventListener) parseOutgoingBatchConfirmEvent(ctx context.Context, even
 			"confirmPower":  confirmPowerSum.String(),
 			"threshold":     quorum.String(),
 		})
-		return nil, fmt.Errorf("%w: got %s, need %s", types.ErrNotEnoughConfirmations, confirmPowerSum.String(), quorum.String())
+		return nil, fmt.Errorf("%w: got %s, need %s", bridgerr.ErrNotEnoughConfirmations, confirmPowerSum.String(), quorum.String())
 	}
 
-	msg.CompositeNonce = [2]uint64{0, rawEvent.BatchNonce} // TODO: 填充正确的 CompositeNonce[0]
+	msg.CompositeNonce = [2]uint64{l.currentRelayer.Nonce.Load(), rawEvent.BatchNonce}
 
 	if !msg.Verify() {
 		return msg, fmt.Errorf("invalid OutgoingBatchMsg data")
@@ -594,14 +613,14 @@ func (l *EventListener) updateRelayerCache() error {
 	ctx, cancel := context.WithTimeout(l.ctx, l.client.timeout)
 	defer cancel()
 
-	network := l.client.GetRemoteInfo()
+	network := l.client.bridgeInfo.RemoteNetwork
 	resp, err := l.client.gravity.CurrentRelayerSet(ctx, &gravitypes.QueryCurrentRelayerSetRequest{
 		ChainName: network,
 	})
 	if err != nil {
 		l.logger.Error("failed to get relayer set request", map[string]any{
 			"network": network,
-			"error":   err,
+			"error":   err.Error(),
 		})
 		return err
 	}
