@@ -4,10 +4,12 @@ import (
 	"context"
 	"fmt"
 	"math/big"
+	"strings"
 
 	"github.com/ethereum/go-ethereum/common"
 
 	"github.com/st-chain/me-bridge/chain"
+	"github.com/st-chain/me-bridge/errors"
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/relayer"
 	sign "github.com/st-chain/me-bridge/signer"
@@ -86,6 +88,7 @@ func (e *TransactionExecutor) Init(errCh chan error) error {
 
 // Close 关闭执行器
 func (e *TransactionExecutor) Close() error {
+	e.logger.Debug("Tron TransactionExecutor closing")
 	if e.cancel != nil {
 		e.cancel()
 	}
@@ -179,6 +182,13 @@ func (e *TransactionExecutor) executeRelaySetUpdateMsg(ctx context.Context, msg 
 	// 构建交易
 	txExt, err := e.client.BuildTx(e.signer.TronAddress(), append(method.ID, data...))
 	if err != nil {
+		if strings.Contains(err.Error(), errors.ErrNewRelayerSetNonceMustBeGreater) {
+			// 已经中继过该消息，跳过执行
+			e.logger.Warn("Relayer set is already exists, skipping execute RelaySetUpdateMsg", map[string]any{
+				"newRelayerNonce": msg.NewRelayerNonce,
+			})
+			return nil
+		}
 		return fmt.Errorf("failed to build transaction: %w", err)
 	}
 
@@ -270,6 +280,22 @@ func (e *TransactionExecutor) executeOutgoingBatchMsg(ctx context.Context, msg r
 	// 构建交易
 	txExt, err := e.client.BuildTx(e.signer.TronAddress(), append(method.ID, data...))
 	if err != nil {
+		// 已经中继过该消息，跳过执行
+		if strings.Contains(err.Error(), errors.ErrNewBatchNonceMustBeGreater) {
+			e.logger.Warn("Batch is already exists, skipping execute OutgoingBatchMsg", map[string]any{
+				"batchNonce": msg.CompositeNonce[1],
+			})
+			return nil
+		}
+		// 批次已经超时，跳过执行
+		if strings.Contains(err.Error(), errors.ErrBatchTimeoutMustBeGreater) {
+			e.logger.Warn("Batch is already timeout, skipping execute OutgoingBatchMsg", map[string]any{
+				"batchNonce": msg.CompositeNonce[1],
+				"timeout":    msg.BatchTimeout,
+			})
+			return nil
+		}
+
 		return fmt.Errorf("failed to build transaction: %w", err)
 	}
 

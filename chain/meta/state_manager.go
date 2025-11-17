@@ -26,7 +26,5 @@ func (c *Client) GetStartPoints() (height, remoteHeight uint64, err error) {
 		return 0, 0, fmt.Errorf("failed to get start points: %w", err)
 	}
 
-	 
-
 	return resp.BlockHeight, resp.ExternalBlockHeight, nil
 }

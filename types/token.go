@@ -10,6 +10,12 @@ const (
 	TokenMEC  TokenType = "MEC"
 )
 
+var NetTokens = map[string]TokenType{
+	"bsc":  TokenBNB,
+	"tron": TokenTRON,
+	"meta": TokenMEC,
+}
+
 // 代币精度
 var TokenDecimals = map[TokenType]int64{
 	TokenBNB:  18,
@@ -17,7 +23,23 @@ var TokenDecimals = map[TokenType]int64{
 	TokenMEC:  8,
 }
 
-func GetBaseAmount(token TokenType, amount *big.Float) *big.Int {
+// GetNetToken 返回指定网络对应的代币类型
+func GetNetToken(network string) TokenType {
+	return NetTokens[network]
+}
+
+// ToBaseAmount 转换指定代币的最小单位为基本单位
+func ToBaseAmount(token TokenType, amount *big.Int) *big.Float {
+	decimalDiv := new(big.Float).SetInt(new(big.Int).Exp(
+		big.NewInt(10),
+		big.NewInt(TokenDecimals[token]),
+		nil,
+	))
+	return new(big.Float).Quo(new(big.Float).SetInt(amount), decimalDiv)
+}
+
+// ToSmallestAmount 转换指定代币的基本单位为最小单位
+func ToSmallestAmount(token TokenType, amount *big.Float) *big.Int {
 	decimalMul := new(big.Float).SetInt(new(big.Int).Exp(
 		big.NewInt(10),
 		big.NewInt(TokenDecimals[token]),

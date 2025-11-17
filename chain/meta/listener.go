@@ -26,6 +26,7 @@ var EventQuery = "bonded_relayer or relayer_set_update" + " or " + "outgoing_bat
 type EventListener struct {
 	client        *Client
 	confirmBlocks uint64 // 确认区块数
+	isIgnoreError bool   // 是否忽略事件解析过程中出现的错误，"true:忽略并继续运行", "false:失败并触发错误恢复机制"
 	status        *relayer.ListenerStatus
 
 	currentRelayer RelayerInfo
@@ -44,10 +45,11 @@ type RelayerInfo struct {
 }
 
 // NewEventListener 创建新的 Meta 事件监听器
-func NewEventListener(client *Client, contractAddress string, confirmBlocks uint64) *EventListener {
+func NewEventListener(client *Client, confirmBlocks uint64, isIgnoreError bool) *EventListener {
 	return &EventListener{
 		client:        client,
 		confirmBlocks: confirmBlocks,
+		isIgnoreError: isIgnoreError,
 		logger:        log.WithComponent(client.Name() + "-listener"),
 	}
 }
@@ -71,6 +73,7 @@ func (l *EventListener) Init(errCh chan error) error {
 
 // Close 关闭监听器
 func (l *EventListener) Close() error {
+	l.logger.Debug("Meta EventListener closing")
 	if l.cancel != nil {
 		l.cancel()
 	}
@@ -116,8 +119,8 @@ func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 		select {
 		case <-l.ctx.Done():
 			l.logger.Info("parseLoop stopped", map[string]any{
-				"reason": l.ctx.Err(),
 				"height": l.status.Height.Load(),
+				"reason": l.ctx.Err(),
 			})
 			return
 
@@ -130,6 +133,10 @@ func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 				// 避免循环阻塞
 				select {
 				case <-l.ctx.Done():
+					l.logger.Info("parseLoop stopped", map[string]any{
+						"height": parseHeight,
+						"reason": l.ctx.Err(),
+					})
 					return
 				default:
 				}
@@ -137,22 +144,33 @@ func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 				// 解析单个区块
 				msgs, err := l.parseBlock(int64(parseHeight))
 				if err != nil {
+					strerr := err.Error()
+
 					l.logger.Error("Failed to parse block", map[string]any{
 						"height": fmt.Sprintf("%v", parseHeight),
-						"error":  err.Error(),
+						"error":  strerr,
 					})
+
+					// 错误忽略策略
+					if l.isIgnoreError {
+						l.logger.Info("Ignoring error and continuing", map[string]any{
+							"height": fmt.Sprintf("%v", parseHeight),
+							"error":  strerr,
+						})
+						continue
+					}
 
 					// 发送错误并退出
 					select {
 					case l.errCh <- err:
 						l.logger.Info("Sent error to error channel", map[string]any{
 							"height": fmt.Sprintf("%v", parseHeight),
-							"error":  err.Error(),
+							"error":  strerr,
 						})
 					default:
 						l.logger.Warn("Error channel is full, dropping error", map[string]any{
 							"height": fmt.Sprintf("%v", parseHeight),
-							"error":  err.Error(),
+							"error":  strerr,
 						})
 					}
 					return
@@ -449,7 +467,7 @@ func (l *EventListener) parseOutgoingBatchEvent(ctx context.Context, event abcit
 		}
 	}
 
-	// msg.TokenContract = "0xB9cdEc4F2938Bd0447ffE65fDba30f987D77D85e"
+	msg.TokenContract = "0xB9cdEc4F2938Bd0447ffE65fDba30f987D77D85e" // TODO： 删除
 	if !msg.Verify() {
 		return nil, fmt.Errorf("invalid OutgoingBatchConfirmMsg data")
 	}
@@ -614,8 +632,12 @@ func (l *EventListener) updateRelayerCache() error {
 	defer cancel()
 
 	network := l.client.bridgeInfo.RemoteNetwork
-	resp, err := l.client.gravity.CurrentRelayerSet(ctx, &gravitypes.QueryCurrentRelayerSetRequest{
+	// resp, err := l.client.gravity.CurrentRelayerSet(ctx, &gravitypes.QueryCurrentRelayerSetRequest{
+	// 	ChainName: network,
+	// })
+	resp, err := l.client.gravity.RelayerSetRequest(ctx, &gravitypes.QueryRelayerSetRequestRequest{
 		ChainName: network,
+		Nonce:     1,
 	})
 	if err != nil {
 		l.logger.Error("failed to get relayer set request", map[string]any{

@@ -40,12 +40,16 @@ func NewEndpoint(clus Cluster, conf *config.EndpointConfig, builder ClientBuilde
 
 // Start 启动端点的集群监控
 func (e *Endpoint) Start() error {
-	return e.cluster.Start()
+	e.logger.Info("Endpoint starting")
+	err := e.cluster.Start()
+
+	e.logger.Info("Endpoint started")
+	return err
 }
 
 // Stop 关闭端点的监听器和执行器
 func (e *Endpoint) Stop() error {
-	e.logger.Info("Stopping endpoint")
+	e.logger.Info("Endpoint stopping")
 
 	e.mu.Lock()
 	listener := e.currentListener
@@ -65,9 +69,11 @@ func (e *Endpoint) Stop() error {
 	}
 
 	// 停止集群监控
-	e.cluster.Stop()
-	e.logger.Info("Endpoint stopped")
+	if err := e.cluster.Stop(); err != nil {
+		return fmt.Errorf("failed to stop cluster: %w", err)
+	}
 
+	e.logger.Info("Endpoint stopped")
 	return nil
 }
 

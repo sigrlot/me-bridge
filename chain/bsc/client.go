@@ -76,6 +76,10 @@ func (c *Client) SetMaxGasPrice(maxGasPrice *big.Int) {
 
 // Init 初始化客户端
 func (c *Client) Init() error {
+	c.logger.Debug("BSC client Initializing", map[string]any{
+		"name": c.Name(),
+	})
+
 	c.ctx, c.cancel = context.WithCancel(context.Background())
 
 	// 连接 BSC 节点
@@ -86,12 +90,14 @@ func (c *Client) Init() error {
 	c.client = client
 
 	// 启动监控循环
-	c.updateState()
+	if err := c.updateState(); err != nil {
+		return fmt.Errorf("failed to update initial state: %w", err)
+	}
+
 	go c.updateLoop()
 
-	c.logger.Info("Connected to BSC node", map[string]any{
-		"chainID": c.chainID.String(),
-		"rpcURI":  c.rpcuri,
+	c.logger.Info("BSC client initialized", map[string]any{
+		"name": c.Name(),
 	})
 
 	return nil
@@ -116,7 +122,7 @@ func (c *Client) updateLoop() {
 		for {
 			select {
 			case <-c.ctx.Done():
-				c.logger.Info("Gas price updater stopped")
+				c.logger.Debug("Gas price updater stopped")
 				return
 			case <-ticker.C:
 				if err := c.updateState(); err != nil {
@@ -161,7 +167,7 @@ func (c *Client) updateState() error {
 
 // Close 关闭并退出客户端
 func (c *Client) Close() error {
-	c.logger.Debug("Closing BSC client", map[string]any{
+	c.logger.Debug("BSC client Closing", map[string]any{
 		"name": c.Name(),
 	})
 

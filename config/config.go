@@ -145,10 +145,11 @@ func (c *EndpointConfig) Verify() error {
 }
 
 type ParseConfig struct {
-	FromHeight    uint64 `yaml:"from_height" json:"from_height"`       // 起始监听高度
-	ToHeight      uint64 `yaml:"to_height" json:"to_height"`           // 结束监听高度，默认值：0（持续监听）  // 当前未使用
-	ConfirmBlocks uint32 `yaml:"confirm_blocks" json:"confirm_blocks"` // 确认块数，默认值：0（交易需要等待一定区块后才会被认为具有确定性）
-	ParseMode     string `yaml:"parse_mode" json:"parse_mode"`         // 解析模式，支持 "store_only", "execute"  // 当前未使用
+	FromHeight    uint64 `yaml:"from_height" json:"from_height"`         // 起始监听高度
+	ToHeight      uint64 `yaml:"to_height" json:"to_height"`             // 结束监听高度，默认值：0（持续监听）  // 当前未使用
+	ConfirmBlocks uint32 `yaml:"confirm_blocks" json:"confirm_blocks"`   // 确认块数，默认值：0（交易需要等待一定区块后才会被认为具有确定性）
+	ParseMode     string `yaml:"parse_mode" json:"parse_mode"`           // 解析模式，支持 "store_only", "execute"  // 当前未使用
+	IsIgnoreError bool   `yaml:"is_ignore_error" json:"is_ignore_error"` // 是否忽略事件解析过程中出现的错误，"true:忽略并继续运行", "false:失败并触发错误恢复机制"
 }
 
 // Verify 验证解析配置

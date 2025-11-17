@@ -68,26 +68,9 @@ func NewClient(
 	grpcURI,
 	rpcURI string,
 	timeout time.Duration,
-) (*Client, error) {
+) *Client {
 	if timeout == 0 {
 		timeout = 30 * time.Second
-	}
-
-	// 创建RPC客户端
-	// TODO: 删除RPC客户端
-	rpcClient, err := rpcclient.New(rpcURI, "/websocket")
-	if err != nil {
-		return nil, fmt.Errorf("failed to create RPC client: %w", err)
-	}
-	err = rpcClient.Start()
-	if err != nil {
-		return nil, fmt.Errorf("failed to start RPC client: %w", err)
-	}
-
-	// 创建gRPC客户端
-	conn, err := utils.NewGrpcClient(grpcURI, timeout)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create gRPC connection: %w", err)
 	}
 
 	client := &Client{
@@ -97,28 +80,51 @@ func NewClient(
 		rpcuri:     rpcURI,
 		grpcuri:    grpcURI,
 		timeout:    timeout,
-		rpcClient:  rpcClient,
 		logger:     log.WithComponent("meta-client"),
-
-		grpcConn: conn,
-		gravity:  gravitypes.NewQueryClient(conn),
-		tm:       tmservice.NewServiceClient(conn),
-		auth:     authtypes.NewQueryClient(conn),
-		tx:       tx.NewServiceClient(conn),
-		bank:     banktypes.NewQueryClient(conn),
 	}
 
-	return client, nil
+	return client
 }
 
 // Init 初始化客户端
 func (c *Client) Init() error {
+	c.logger.Debug("Meta client Initializing", map[string]any{
+		"name": c.Name(),
+	})
 	c.ctx, c.cancel = context.WithCancel(context.Background())
 
+	// 创建RPC客户端
+	rpcClient, err := rpcclient.New(c.rpcuri, "/websocket")
+	if err != nil {
+		return fmt.Errorf("failed to create RPC client: %w", err)
+	}
+	err = rpcClient.Start()
+	if err != nil {
+		return fmt.Errorf("failed to start RPC client: %w", err)
+	}
+	c.rpcClient = rpcClient
+
+	// 创建gRPC客户端
+	grpcConn, err := utils.NewGrpcClient(c.grpcuri, c.timeout)
+	if err != nil {
+		return fmt.Errorf("failed to create gRPC connection: %w", err)
+	}
+	c.grpcConn = grpcConn
+	c.gravity = gravitypes.NewQueryClient(grpcConn)
+	c.tm = tmservice.NewServiceClient(grpcConn)
+	c.auth = authtypes.NewQueryClient(grpcConn)
+	c.tx = tx.NewServiceClient(grpcConn)
+	c.bank = banktypes.NewQueryClient(grpcConn)
+
 	// 启动监控循环
-	c.updateState()
+	if err := c.updateState(); err != nil {
+		return fmt.Errorf("failed to update state: %w", err)
+	}
 	go c.updateLoop()
 
+	c.logger.Info("Meta client initialized", map[string]any{
+		"name": c.Name(),
+	})
 	return nil
 }
 
@@ -168,12 +174,22 @@ func (c *Client) updateState() error {
 
 // Close 关闭并退出客户端
 func (c *Client) Close() error {
+	c.logger.Debug("Meta client Closing", map[string]any{
+		"name": c.Name(),
+	})
 	if c.cancel != nil {
 		c.cancel()
 	}
 	c.wg.Wait()
 
-	c.grpcConn.Close()
+	// 关闭gRPC连接
+	if err := c.grpcConn.Close(); err != nil {
+		return fmt.Errorf("failed to close gRPC connection: %w", err)
+	}
+
+	c.logger.Info("Meta client Closed", map[string]any{
+		"name": c.Name(),
+	})
 	return nil
 }
 
@@ -214,25 +230,15 @@ func (c *Client) GetAccountInfo(address string) (authtypes.AccountI, error) {
 }
 
 // SimulateTx 模拟交易执行
-func (c *Client) SimulateTx(txBodyBytes, authInfoBytes []byte) error {
+func (c *Client) SimulateTx(txBytes []byte) error {
 	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
 	defer cancel()
-
-	txRaw := &tx.TxRaw{
-		BodyBytes:     txBodyBytes,
-		AuthInfoBytes: authInfoBytes,
-	}
-
-	txBytes, err := txRaw.Marshal()
-	if err != nil {
-		return fmt.Errorf("failed to marshal tx: %w", err)
-	}
 
 	req := &tx.SimulateRequest{
 		TxBytes: txBytes,
 	}
 
-	_, err = c.tx.Simulate(ctx, req)
+	_, err := c.tx.Simulate(ctx, req)
 	if err != nil {
 		return fmt.Errorf("simulation failed: %w", err)
 	}
@@ -294,11 +300,6 @@ func (c *Client) BuildTx(
 		return nil, fmt.Errorf("failed to marshal AuthInfo: %w", err)
 	}
 
-	// 模拟交易
-	if err := c.SimulateTx(bodyBytes, authInfoBytes); err != nil {
-		return nil, fmt.Errorf("simulation failed: %w", err)
-	}
-
 	return &tx.SignDoc{
 		BodyBytes:     bodyBytes,
 		AuthInfoBytes: authInfoBytes,
@@ -326,6 +327,11 @@ func (c *Client) SendTx(signDoc *tx.SignDoc, sign signer.CosethSigner) (string, 
 	txBytes, err := txRaw.Marshal()
 	if err != nil {
 		return "", fmt.Errorf("failed to marshal signed transaction: %w", err)
+	}
+
+	// 模拟交易
+	if err := c.SimulateTx(txBytes); err != nil {
+		return "", fmt.Errorf("simulation failed: %w", err)
 	}
 
 	broadcastResp, err := c.tx.BroadcastTx(ctx, &tx.BroadcastTxRequest{

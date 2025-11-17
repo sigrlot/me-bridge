@@ -72,21 +72,25 @@ func (t *TxTracker) Track(txHash, address string, nonce uint64) {
 
 // Start 启动交易跟踪器
 func (t *TxTracker) Start(errCh chan error) {
+	t.logger.Info("Tx tracker starting")
+	t.errCh = errCh
+
 	t.wg.Add(1)
 	go t.monitorLoop()
 
-	t.logger.Info("tx tracker started")
+	t.logger.Info("Tx tracker started")
 }
 
 // Stop 停止交易跟踪器
 func (t *TxTracker) Stop() {
+	t.logger.Info("Tx tracker stopping")
 	select {
 	case <-t.stopCh:
 	default:
 		close(t.stopCh)
 	}
 	t.wg.Wait()
-	t.logger.Info("tx tracker stopped")
+	t.logger.Info("Tx tracker stopped")
 }
 
 // monitorLoop 监控所有跟踪的交易

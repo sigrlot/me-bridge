@@ -34,6 +34,7 @@ var EventTopics = [][]common.Hash{
 type EventListener struct {
 	client        *Client
 	confirmBlocks uint64 // 确认区块数
+	isIgnoreError bool   // 是否忽略事件解析过程中出现的错误，"true:忽略并继续运行", "false:失败并触发错误恢复机制"
 	status        *relayer.ListenerStatus
 
 	errCh  chan error
@@ -45,10 +46,11 @@ type EventListener struct {
 }
 
 // NewEventListener 创建新的 BSC 事件监听器
-func NewEventListener(client *Client, confirmBlocks uint64) *EventListener {
+func NewEventListener(client *Client, confirmBlocks uint64, isIgnoreError bool) *EventListener {
 	return &EventListener{
 		client:        client,
 		confirmBlocks: confirmBlocks,
+		isIgnoreError: isIgnoreError,
 		logger:        log.WithComponent(client.Name() + "-listener"),
 	}
 }
@@ -66,6 +68,7 @@ func (l *EventListener) Init(errCh chan error) error {
 
 // Close 关闭监听器
 func (l *EventListener) Close() error {
+	l.logger.Debug("BSC EventListener closing")
 	if l.cancel != nil {
 		l.cancel()
 	}
@@ -116,8 +119,8 @@ func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 		select {
 		case <-l.ctx.Done():
 			l.logger.Info("parseLoop stopped", map[string]any{
-				"reason": l.ctx.Err(),
 				"height": l.status.Height.Load(),
+				"reason": l.ctx.Err(),
 			})
 			return
 
@@ -130,6 +133,10 @@ func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 				// 避免循环阻塞
 				select {
 				case <-l.ctx.Done():
+					l.logger.Info("parseLoop stopped", map[string]any{
+						"height": parseHeight,
+						"reason": l.ctx.Err(),
+					})
 					return
 				default:
 				}
@@ -137,22 +144,33 @@ func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 				// 解析单个区块
 				msgs, err := l.parseBlock(parseHeight)
 				if err != nil {
+					strerr := err.Error()
+
 					l.logger.Error("Failed to parse block", map[string]any{
 						"height": fmt.Sprintf("%v", parseHeight),
-						"error":  err.Error(),
+						"error":  strerr,
 					})
+
+					// 错误忽略策略
+					if l.isIgnoreError {
+						l.logger.Info("Ignoring error and continuing", map[string]any{
+							"height": fmt.Sprintf("%v", parseHeight),
+							"error":  strerr,
+						})
+						continue
+					}
 
 					// 发送错误并退出
 					select {
 					case l.errCh <- err:
 						l.logger.Info("Sent error to error channel", map[string]any{
 							"height": fmt.Sprintf("%v", parseHeight),
-							"error":  err.Error(),
+							"error":  strerr,
 						})
 					default:
 						l.logger.Info("Error channel full, error not sent", map[string]any{
 							"height": fmt.Sprintf("%v", parseHeight),
-							"error":  err.Error(),
+							"error":  strerr,
 						})
 					}
 					return
@@ -216,7 +234,7 @@ func (l *EventListener) parseBlock(height uint64) ([]relayer.Message, error) {
 	for _, rawLog := range rawLogs {
 		msg, err := l.parseEvent(rawLog)
 		if err != nil {
-			l.logger.Error("Failed to parse event", map[string]any{
+			l.logger.Error("", map[string]any{
 				"txHash": rawLog.TxHash.Hex(),
 				"error":  err.Error(),
 			})
@@ -252,28 +270,28 @@ func (l *EventListener) parseEvent(rawLog types.Log) (relayer.Message, error) {
 }
 
 // parseAddBridgeTokenEvent 解析 AddBridgeTokenEvent
-func (l *EventListener) parseAddBridgeTokenEvent(rawLog types.Log) (relayer.AddBridgeTokenMsg, error) {
+func (l *EventListener) parseAddBridgeTokenEvent(rawLog types.Log) (*relayer.AddBridgeTokenMsg, error) {
 	l.logger.Debug("Parsing AddBridgeTokenEvent", map[string]any{
 		"height": fmt.Sprintf("%v", rawLog.BlockNumber),
 		"txHash": rawLog.TxHash.Hex(),
 	})
 
 	if rawLog.Topics[0] != AddBridgeTokenSignature {
-		return relayer.AddBridgeTokenMsg{}, fmt.Errorf("unexpected event topic for AddBridgeTokenEvent")
+		return nil, fmt.Errorf("unexpected event topic for AddBridgeTokenEvent")
 	}
 
 	if len(rawLog.Topics) < 2 {
-		return relayer.AddBridgeTokenMsg{}, fmt.Errorf("invalid AddBridgeTokenEvent: not enough topics")
+		return nil, fmt.Errorf("invalid AddBridgeTokenEvent: not enough topics")
 	}
 
 	tokenContract := common.BytesToAddress(rawLog.Topics[1].Bytes()).Hex()
 	event := l.client.contract.ABI.Events["AddBridgeTokenEvent"]
 	values, err := event.Inputs.NonIndexed().Unpack(rawLog.Data)
 	if err != nil {
-		return relayer.AddBridgeTokenMsg{}, fmt.Errorf("failed to unpack AddBridgeTokenEvent data: %w", err)
+		return nil, fmt.Errorf("failed to unpack AddBridgeTokenEvent data: %w", err)
 	}
 
-	msg := relayer.AddBridgeTokenMsg{
+	msg := &relayer.AddBridgeTokenMsg{
 		Network:       l.client.Name(),
 		TokenContract: tokenContract,
 		BlockHeight:   rawLog.BlockNumber,
@@ -283,7 +301,7 @@ func (l *EventListener) parseAddBridgeTokenEvent(rawLog types.Log) (relayer.AddB
 		EventNonce:    values[3].(*big.Int).Uint64(),
 	}
 	if !msg.Verify() {
-		return relayer.AddBridgeTokenMsg{}, fmt.Errorf("invalid AddBridgeTokenMsg data")
+		return nil, fmt.Errorf("invalid AddBridgeTokenMsg data")
 	}
 
 	l.logger.Info("Parsed AddBridgeTokenEvent", map[string]any{
@@ -298,24 +316,24 @@ func (l *EventListener) parseAddBridgeTokenEvent(rawLog types.Log) (relayer.AddB
 }
 
 // parseSendToMeEvent 解析 SendToMeEvent
-func (l *EventListener) parseSendToMeEvent(rawLog types.Log) (relayer.SendToMeMsg, error) {
+func (l *EventListener) parseSendToMeEvent(rawLog types.Log) (*relayer.SendToMeMsg, error) {
 	l.logger.Debug("Parsing SendToMeEvent", map[string]any{
 		"height": fmt.Sprintf("%v", rawLog.BlockNumber),
 		"txHash": rawLog.TxHash.Hex(),
 	})
 
 	if rawLog.Topics[0] != SendToMeSignature {
-		return relayer.SendToMeMsg{}, fmt.Errorf("unexpected event topic %s for SendToMeEvent", rawLog.Topics[0].Hex())
+		return nil, fmt.Errorf("unexpected event topic %s for SendToMeEvent", rawLog.Topics[0].Hex())
 	}
 
 	if len(rawLog.Topics) < 4 {
-		return relayer.SendToMeMsg{}, fmt.Errorf("invalid SendToMeEvent: not enough topics")
+		return nil, fmt.Errorf("invalid SendToMeEvent: not enough topics")
 	}
 
 	event := l.client.contract.ABI.Events["SendToMeEvent"]
 	values, err := event.Inputs.NonIndexed().Unpack(rawLog.Data)
 	if err != nil {
-		return relayer.SendToMeMsg{}, fmt.Errorf("failed to unpack SendToMeEvent data: %w", err)
+		return nil, fmt.Errorf("failed to unpack SendToMeEvent data: %w", err)
 	}
 
 	tokenContract := common.BytesToAddress(rawLog.Topics[1].Bytes()).Hex()
@@ -326,10 +344,10 @@ func (l *EventListener) parseSendToMeEvent(rawLog types.Log) (relayer.SendToMeMs
 
 	receiver, err := bech32.ConvertAndEncode("me", receiverAddr.Bytes())
 	if err != nil {
-		return relayer.SendToMeMsg{}, fmt.Errorf("failed to convert receiver address %s to bech32: %w", receiverAddr.Hex(), err)
+		return nil, fmt.Errorf("failed to convert receiver address %s to bech32: %w", receiverAddr.Hex(), err)
 	}
 
-	msg := relayer.SendToMeMsg{
+	msg := &relayer.SendToMeMsg{
 		Network:       l.client.Name(),
 		TokenContract: tokenContract,
 		BlockHeight:   rawLog.BlockNumber,
@@ -339,7 +357,7 @@ func (l *EventListener) parseSendToMeEvent(rawLog types.Log) (relayer.SendToMeMs
 		EventNonce:    eventNonce.Uint64(),
 	}
 	if !msg.Verify() {
-		return relayer.SendToMeMsg{}, fmt.Errorf("invalid SendToMeMsg data")
+		return nil, fmt.Errorf("invalid SendToMeMsg data")
 	}
 
 	l.logger.Info("Parsed SendToMeEvent", map[string]any{

@@ -3,11 +3,9 @@ package relayer
 import (
 	"context"
 	"fmt"
-	"strings"
 	"sync"
 	"time"
 
-	"github.com/st-chain/me-bridge/errors"
 	"github.com/st-chain/me-bridge/log"
 )
 
@@ -55,10 +53,10 @@ func (r *Relayer) Name() string {
 }
 
 // Start 启动中继器
-func (r *Relayer) Start(ctx context.Context) error {
-	r.logger.Info("Starting relayer")
+func (r *Relayer) Start() error {
+	r.logger.Info("Relayer starting")
 
-	r.ctx, r.cancel = context.WithCancel(ctx)
+	r.ctx, r.cancel = context.WithCancel(context.Background())
 	r.sourceQueue = make(chan Message, 1024)
 	r.targetQueue = make(chan Message, 1024)
 	r.errCh = make(chan error, 128)
@@ -99,9 +97,9 @@ func (r *Relayer) Start(ctx context.Context) error {
 	// }
 
 	// 启动监听和处理
-	r.wg.Add(1)
+	// r.wg.Add(2)
 	// go r.processSourceLoop()
-	go r.processTargetLoop()
+	// go r.processTargetLoop()
 
 	// 启动定期批次构建
 	r.wg.Add(1)
@@ -129,16 +127,18 @@ func (r *Relayer) Start(ctx context.Context) error {
 }
 
 // Restart 重启中继器
-func (r *Relayer) Restart(ctx context.Context) error {
+func (r *Relayer) Restart() error {
 	if err := r.Stop(); err != nil {
 		return fmt.Errorf("failed to stop relayer: %w", err)
 	}
-	return r.Start(ctx)
+
+	time.Sleep(5 * time.Second)
+	return r.Start()
 }
 
 // Stop 停止中继器
 func (r *Relayer) Stop() error {
-	r.logger.Info("Stopping relayer", map[string]any{"name": r.name})
+	r.logger.Info("Relayer Stopping", map[string]any{"name": r.name})
 
 	if r.cancel != nil {
 		r.cancel()
@@ -232,7 +232,9 @@ func (r *Relayer) processSourceLoop() {
 					"error":     err.Error(),
 				})
 				r.errCh <- fmt.Errorf("source message routing error: %w", err)
-				continue
+
+				r.logger.Info("Source message processor stopped")
+				return
 			}
 
 			r.logger.Debug("Source message processed", map[string]any{
@@ -288,7 +290,9 @@ func (r *Relayer) processTargetLoop() {
 					"error":     err.Error(),
 				})
 				r.errCh <- fmt.Errorf("target message routing error: %w", err)
-				continue
+
+				r.logger.Info("Target message processor stopped")
+				return
 			}
 
 			r.logger.Debug("Target message processed", map[string]any{
@@ -335,16 +339,22 @@ func (r *Relayer) buildBatchLoop() {
 	r.logger.Info("Starting batch build looper")
 	defer r.wg.Done()
 
-	ticker := time.NewTicker(30 * time.Second)
+	// 代币信息
+	tokens := []string{"usdt", "usdc"}
+	point := 0
+
+	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ticker.C:
+			// 轮换选择代币
+			point = (point + 1) % len(tokens)
+
 			// 构建目标链批次
-			// TODO: 打包不同的Token
 			msg := &CreateBatchMsg{
 				Network: r.source.Config().Network,
-				Token:   "usdt",
+				Token:   tokens[point],
 			}
 
 			if err := r.target.Executor().Execute(msg); err != nil {
@@ -364,7 +374,7 @@ func (r *Relayer) stateLoop() {
 	r.logger.Info("Starting state store looper")
 	defer r.wg.Done()
 
-	ticker := time.NewTicker(5 * time.Second)
+	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()
 
 	for {
@@ -438,12 +448,8 @@ func (r *Relayer) errorLoop() {
 				r.logger.Info("Error channel closed")
 				return
 			}
-
-			r.logger.Error("Relay error", map[string]any{"error": err.Error()})
-
-			// TODO: 将错误恢复处理移出relayer
-			// r.Stop()
-			// r.Start(r.ctx)
+			// 在协程中处理错误
+			go r.handleError(context.Background(), err, nil)
 
 		case <-r.ctx.Done():
 			r.logger.Info("Error monitor stopped")
@@ -452,18 +458,20 @@ func (r *Relayer) errorLoop() {
 	}
 }
 
-// HandleError 处理中继器业务级别的错误
-func (r *Relayer) HandleError(ctx context.Context, err error, metadata map[string]interface{}) error {
-	r.logger.Debug("relayer handling error", map[string]any{
+// handleError 处理中继器的错误
+func (r *Relayer) handleError(ctx context.Context, err error, metadata map[string]interface{}) {
+	r.logger.Info("Handle relay error", map[string]any{
 		"error":    err.Error(),
 		"metadata": fmt.Sprintf("%v", metadata),
 	})
 
-	// 交易错误
-	if strings.Contains(err.Error(), errors.ErrBatchNotProfitable) {
-		r.logger.Warn("Ignoring error: new batch would not be more profitable")
-		return nil
+	r.logger.Info("========================================")
+	r.logger.Info("Relayer restarting due to error")
+
+	if err := r.Restart(); err != nil {
+		panic("Failed to restart relayer during error recovery")
 	}
 
-	return err
+	r.logger.Info("Relayer restarted successfully")
+	r.logger.Info("========================================")
 }

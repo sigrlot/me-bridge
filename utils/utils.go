@@ -1,7 +1,6 @@
 package utils
 
 import (
-	"strings"
 	"time"
 
 	"google.golang.org/grpc"
@@ -10,18 +9,8 @@ import (
 	"google.golang.org/grpc/keepalive"
 )
 
-// CleanGrpcTarget 清理 gRPC 目标地址，移除 http:// 或 https:// 前缀
-func CleanGrpcTarget(target string) string {
-	target = strings.TrimPrefix(target, "http://")
-	target = strings.TrimPrefix(target, "https://")
-	return target
-}
-
 // NewGrpcClient 创建 gRPC 连接
 func NewGrpcClient(target string, timeout time.Duration) (*grpc.ClientConn, error) {
-	// 清理目标地址
-	target = CleanGrpcTarget(target)
-
 	conn, err := grpc.NewClient(target,
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithKeepaliveParams(keepalive.ClientParameters{

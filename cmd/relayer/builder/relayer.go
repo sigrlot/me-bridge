@@ -46,9 +46,9 @@ func NewEndpointWithConfig(bridgeInfo *meta.BridgeInfo, conf *config.EndpointCon
 			return nil, fmt.Errorf("failed to create client %s: %w", clientConf.Name, err)
 		}
 		// 初始化客户端
-		if err := client.Init(); err != nil {
-			return nil, fmt.Errorf("failed to initialize client %s: %w", clientConf.Name, err)
-		}
+		// if err := client.Init(); err != nil {
+		// 	return nil, fmt.Errorf("failed to initialize client %s: %w", clientConf.Name, err)
+		// }
 
 		clients = append(clients, client)
 	}

@@ -1,7 +1,6 @@
 package action
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"os/signal"
@@ -84,7 +83,7 @@ func StartAction(ctx *cli.Context) error {
 	})
 
 	// 启动中继服务
-	if err := relayer.Start(context.Background()); err != nil {
+	if err := relayer.Start(); err != nil {
 		return fmt.Errorf("failed to start relayer: %w", err)
 	}
 	log.Info("me-bridge relayer started successfully", map[string]interface{}{

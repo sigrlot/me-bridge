@@ -103,6 +103,7 @@ func (e *TransactionExecutor) Init(errCh chan error) error {
 
 // Close 关闭执行器
 func (e *TransactionExecutor) Close() error {
+	e.logger.Debug("BSC TransactionExecutor closing")
 	if e.cancel != nil {
 		e.cancel()
 	}

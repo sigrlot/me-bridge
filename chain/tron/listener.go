@@ -29,6 +29,7 @@ var (
 type EventListener struct {
 	client        *Client
 	confirmBlocks uint64 // 确认区块数
+	isIgnoreError bool   // 是否忽略事件解析过程中出现的错误，"true:忽略并继续运行", "false:失败并触发错误恢复机制"
 	status        *relayer.ListenerStatus
 
 	errCh  chan error
@@ -40,10 +41,11 @@ type EventListener struct {
 }
 
 // NewEventListener 创建新的 Tron 事件监听器
-func NewEventListener(client *Client, confirmBlocks uint64) *EventListener {
+func NewEventListener(client *Client, confirmBlocks uint64, isIgnoreError bool) *EventListener {
 	return &EventListener{
 		client:        client,
 		confirmBlocks: confirmBlocks,
+		isIgnoreError: isIgnoreError,
 		logger:        log.WithComponent(client.Name() + "-listener"),
 	}
 }
@@ -61,6 +63,7 @@ func (l *EventListener) Init(errCh chan error) error {
 
 // Close 关闭监听器
 func (l *EventListener) Close() error {
+	l.logger.Debug("Tron EventListener closing")
 	if l.cancel != nil {
 		l.cancel()
 	}
@@ -106,8 +109,8 @@ func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 		select {
 		case <-l.ctx.Done():
 			l.logger.Info("parseLoop stopped", map[string]any{
-				"reason": l.ctx.Err(),
 				"height": l.status.Height.Load(),
+				"reason": l.ctx.Err(),
 			})
 			return
 
@@ -120,6 +123,10 @@ func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 				// 避免循环阻塞
 				select {
 				case <-l.ctx.Done():
+					l.logger.Info("parseLoop stopped", map[string]any{
+						"height": l.status.Height.Load(),
+						"reason": l.ctx.Err(),
+					})
 					return
 				default:
 				}
@@ -127,22 +134,32 @@ func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 				// 解析单个区块
 				msgs, err := l.parseBlock(int64(parseHeight))
 				if err != nil {
+					strerr := err.Error()
+
 					l.logger.Error("Failed to parse block", map[string]any{
 						"height": fmt.Sprintf("%v", parseHeight),
-						"error":  err.Error(),
+						"error":  strerr,
 					})
 
+					// 错误忽略策略
+					if l.isIgnoreError {
+						l.logger.Info("Ignoring error and continuing", map[string]any{
+							"height": fmt.Sprintf("%v", parseHeight),
+							"error":  strerr,
+						})
+						continue
+					}
 					// 发送错误并退出
 					select {
 					case l.errCh <- err:
 						l.logger.Info("Sent error to error channel", map[string]any{
 							"height": fmt.Sprintf("%v", parseHeight),
-							"error":  err.Error(),
+							"error":  strerr,
 						})
 					default:
 						l.logger.Warn("Error channel is full, dropping error", map[string]any{
 							"height": fmt.Sprintf("%v", parseHeight),
-							"error":  err.Error(),
+							"error":  strerr,
 						})
 					}
 					return
@@ -258,7 +275,7 @@ func (l *EventListener) parseEventWithHeight(txLog *core.TransactionInfo_Log, bl
 }
 
 // parseAddBridgeTokenEvent 解析 AddBridgeTokenEvent 事件
-func (l *EventListener) parseAddBridgeTokenEvent(txLog *core.TransactionInfo_Log, blockHeight uint64) (relayer.Message, error) {
+func (l *EventListener) parseAddBridgeTokenEvent(txLog *core.TransactionInfo_Log, blockHeight uint64) (*relayer.AddBridgeTokenMsg, error) {
 	if len(txLog.Topics) < 2 {
 		return nil, fmt.Errorf("invalid AddBridgeTokenEvent: not enough topics")
 	}
@@ -276,7 +293,7 @@ func (l *EventListener) parseAddBridgeTokenEvent(txLog *core.TransactionInfo_Log
 	decimals := values[2].(uint8)
 	eventNonce := values[3].(*big.Int).Uint64()
 
-	msg := relayer.AddBridgeTokenMsg{
+	msg := &relayer.AddBridgeTokenMsg{
 		Network:       l.client.Name(),
 		TokenContract: tokenContract,
 		BlockHeight:   blockHeight,
@@ -286,7 +303,7 @@ func (l *EventListener) parseAddBridgeTokenEvent(txLog *core.TransactionInfo_Log
 		EventNonce:    eventNonce,
 	}
 	if !msg.Verify() {
-		return relayer.AddBridgeTokenMsg{}, fmt.Errorf("invalid AddBridgeTokenMsg data")
+		return nil, fmt.Errorf("invalid AddBridgeTokenMsg data")
 	}
 
 	l.logger.Info("Parsed AddBridgeTokenEvent", map[string]any{
@@ -301,7 +318,7 @@ func (l *EventListener) parseAddBridgeTokenEvent(txLog *core.TransactionInfo_Log
 }
 
 // parseSendToMeEvent 解析 SendToMeEvent 事件
-func (l *EventListener) parseSendToMeEvent(txLog *core.TransactionInfo_Log, blockHeight uint64) (relayer.Message, error) {
+func (l *EventListener) parseSendToMeEvent(txLog *core.TransactionInfo_Log, blockHeight uint64) (*relayer.SendToMeMsg, error) {
 	if len(txLog.Topics) < 4 {
 		return nil, fmt.Errorf("invalid SendToMeEvent: not enough topics")
 	}
@@ -319,7 +336,7 @@ func (l *EventListener) parseSendToMeEvent(txLog *core.TransactionInfo_Log, bloc
 	amount := values[0].(*big.Int).String()
 	eventNonce := values[1].(*big.Int).Uint64()
 
-	msg := relayer.SendToMeMsg{
+	msg := &relayer.SendToMeMsg{
 		Network:       l.client.Name(),
 		TokenContract: tokenContract,
 		BlockHeight:   blockHeight,
@@ -329,7 +346,7 @@ func (l *EventListener) parseSendToMeEvent(txLog *core.TransactionInfo_Log, bloc
 		EventNonce:    eventNonce,
 	}
 	if !msg.Verify() {
-		return relayer.SendToMeMsg{}, fmt.Errorf("invalid SendToMeMsg data")
+		return nil, fmt.Errorf("invalid SendToMeMsg data")
 	}
 
 	l.logger.Info("Parsed SendToMeEvent", map[string]any{
@@ -344,7 +361,7 @@ func (l *EventListener) parseSendToMeEvent(txLog *core.TransactionInfo_Log, bloc
 }
 
 // parseRelayerSetUpdatedEvent 解析 RelayerSetUpdatedEvent 事件
-func (l *EventListener) parseRelayerSetUpdatedEvent(txLog *core.TransactionInfo_Log, blockHeight uint64, tx *api.TransactionExtention) (relayer.Message, error) {
+func (l *EventListener) parseRelayerSetUpdatedEvent(txLog *core.TransactionInfo_Log, blockHeight uint64, tx *api.TransactionExtention) (*relayer.RelayerSetUpdateClaimMsg, error) {
 	if len(txLog.Topics) < 2 {
 		return nil, fmt.Errorf("invalid RelayerSetUpdatedEvent: not enough topics")
 	}
@@ -370,7 +387,7 @@ func (l *EventListener) parseRelayerSetUpdatedEvent(txLog *core.TransactionInfo_
 		members[i] = addr.Hex()
 	}
 
-	claimMsg := relayer.RelayerSetUpdateClaimMsg{
+	claimMsg := &relayer.RelayerSetUpdateClaimMsg{
 		BaseMsg: relayer.BaseMessage{
 			Network: l.client.Name(),
 			Height:  blockHeight,
@@ -383,7 +400,7 @@ func (l *EventListener) parseRelayerSetUpdatedEvent(txLog *core.TransactionInfo_
 	}
 
 	if !claimMsg.Verify() {
-		return relayer.RelayerSetUpdateClaimMsg{}, fmt.Errorf("invalid RelayerSetUpdateClaimMsg data")
+		return nil, fmt.Errorf("invalid RelayerSetUpdateClaimMsg data")
 	}
 
 	l.logger.Info("Parsed RelayerSetUpdatedEvent", map[string]any{
@@ -397,7 +414,7 @@ func (l *EventListener) parseRelayerSetUpdatedEvent(txLog *core.TransactionInfo_
 }
 
 // parseTransactionBatchExecutedEvent 解析 TransactionBatchExecutedEvent 事件
-func (l *EventListener) parseTransactionBatchExecutedEvent(txLog *core.TransactionInfo_Log, blockHeight uint64, tx *api.TransactionExtention) (relayer.Message, error) {
+func (l *EventListener) parseTransactionBatchExecutedEvent(txLog *core.TransactionInfo_Log, blockHeight uint64, tx *api.TransactionExtention) (*relayer.OutgoingBatchClaimMsg, error) {
 	if len(txLog.Topics) < 3 {
 		return nil, fmt.Errorf("invalid TransactionBatchExecutedEvent: not enough topics")
 	}
@@ -418,7 +435,7 @@ func (l *EventListener) parseTransactionBatchExecutedEvent(txLog *core.Transacti
 
 	eventNonce := values[0].(*big.Int).Uint64()
 
-	msg := relayer.OutgoingBatchClaimMsg{
+	msg := &relayer.OutgoingBatchClaimMsg{
 		BaseMsg: relayer.BaseMessage{
 			Network: l.client.Name(),
 			Height:  blockHeight,
@@ -432,7 +449,7 @@ func (l *EventListener) parseTransactionBatchExecutedEvent(txLog *core.Transacti
 	}
 
 	if !msg.Verify() {
-		return relayer.OutgoingBatchClaimMsg{}, fmt.Errorf("invalid OutgoingBatchClaimMsg data")
+		return nil, fmt.Errorf("invalid OutgoingBatchClaimMsg data")
 	}
 
 	l.logger.Info("Parsed TransactionBatchExecutedEvent", map[string]any{

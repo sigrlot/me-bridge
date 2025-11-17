@@ -14,6 +14,7 @@ import (
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/relayer"
 	sign "github.com/st-chain/me-bridge/signer"
+	"github.com/st-chain/me-bridge/types"
 	gravitypes "github.com/st-chain/me-hub/x/gravity/types"
 )
 
@@ -98,7 +99,7 @@ func (e *TransactionExecutor) Init(errCh chan error) error {
 	if e.minBalance != nil && e.minBalance.Cmp(big.NewInt(0)) > 0 && balance.Cmp(e.minBalance) < 0 {
 		return fmt.Errorf("insufficient balance from address %s: have %s, need at least %s", signerAddress, balance.String(), e.minBalance.String())
 	}
-	e.logger.Info("Executor BSC balance check", map[string]any{
+	e.logger.Info("Executor meta balance check", map[string]any{
 		"address": e.signer.CosethAddress().String(),
 		"balance": balance.String(),
 	})
@@ -114,7 +115,7 @@ func (e *TransactionExecutor) Init(errCh chan error) error {
 	// 启动交易跟踪器
 	e.txTracker.Start(errCh)
 
-	e.logger.Info("BSC TransactionExecutor started", map[string]any{
+	e.logger.Info("Meta TransactionExecutor started", map[string]any{
 		"address": e.signer.CosethAddress().String(),
 		"nonce":   account.GetSequence(),
 	})
@@ -124,6 +125,7 @@ func (e *TransactionExecutor) Init(errCh chan error) error {
 
 // Close 关闭执行器
 func (e *TransactionExecutor) Close() error {
+	e.logger.Debug("Meta TransactionExecutor closing")
 	if e.cancel != nil {
 		e.cancel()
 	}
@@ -133,7 +135,7 @@ func (e *TransactionExecutor) Close() error {
 		e.txTracker.Stop()
 	}
 
-	e.logger.Info("BSC TransactionExecutor closed")
+	e.logger.Info("Meta TransactionExecutor closed")
 	return nil
 }
 
@@ -210,6 +212,11 @@ func (e *TransactionExecutor) executeRelayerSetConfirmMsg(ctx context.Context, m
 		[]cosmostypes.Msg{gravityMsg},
 	)
 	if err != nil {
+		return fmt.Errorf("failed to build ConfirmRelaySetMsg transaction: %w", err)
+	}
+
+	txHash, err := e.client.SendTx(signDoc, e.signer)
+	if err != nil {
 		// 已经中继过该消息
 		if strings.Contains(err.Error(), briderr.ErrRelayerAlreadyConfirmed) {
 			e.logger.Warn("Relayer set already exists, skipping relay set confirm", map[string]any{
@@ -218,16 +225,12 @@ func (e *TransactionExecutor) executeRelayerSetConfirmMsg(ctx context.Context, m
 			return nil
 		}
 
-		e.logger.Error("Failed to build ConfirmRelaySetMsg transaction", map[string]any{
+		e.logger.Error("Failed to send ConfirmRelaySetMsg transaction", map[string]any{
 			"error": err.Error(),
 			"nonce": e.sequence.Load(),
 		})
-		return fmt.Errorf("failed to build ConfirmRelaySetMsg transaction: %w", err)
-	}
 
-	txHash, err := e.client.SendTx(signDoc, e.signer)
-	if err != nil {
-		return err
+		return fmt.Errorf("failed to send ConfirmRelaySetMsg transaction: %w", err)
 	}
 
 	e.logger.Info("ConfirmRelaySetMsg transaction sent", map[string]any{
@@ -274,6 +277,11 @@ func (e *TransactionExecutor) executeRelayerSetUpdateClaimMsg(ctx context.Contex
 		[]cosmostypes.Msg{gravityMsg},
 	)
 	if err != nil {
+		return fmt.Errorf("failed to build RelayerSetUpdateClaimMsg transaction: %w", err)
+	}
+
+	txHash, err := e.client.SendTx(signDoc, e.signer)
+	if err != nil {
 		// 已经中继过该消息
 		if ok, _ := briderr.AssetEventNonceTooLow(err); ok {
 			e.logger.Warn("Relayer set update claim already exists, skipping execute", map[string]any{
@@ -287,12 +295,8 @@ func (e *TransactionExecutor) executeRelayerSetUpdateClaimMsg(ctx context.Contex
 			"error": err.Error(),
 			"nonce": e.sequence.Load(),
 		})
-		return fmt.Errorf("failed to build RelayerSetUpdateClaimMsg transaction: %w", err)
-	}
 
-	txHash, err := e.client.SendTx(signDoc, e.signer)
-	if err != nil {
-		return err
+		return fmt.Errorf("failed to send RelayerSetUpdateClaimMsg transaction: %w", err)
 	}
 
 	e.logger.Info("RelayerSetUpdateClaimMsg transaction sent", map[string]any{
@@ -331,6 +335,11 @@ func (e *TransactionExecutor) executeAddBridgeTokenMsg(ctx context.Context, msg 
 		[]cosmostypes.Msg{gravityMsg},
 	)
 	if err != nil {
+		return fmt.Errorf("failed to build AddBridgeTokenMsg transaction: %w", err)
+	}
+
+	txHash, err := e.client.SendTx(signDoc, e.signer)
+	if err != nil {
 		// 已经中继过该消息
 		if ok, _ := briderr.AssetEventNonceTooLow(err); ok {
 			e.logger.Warn("Bridge token claim already exists, skipping execute", map[string]any{
@@ -344,12 +353,8 @@ func (e *TransactionExecutor) executeAddBridgeTokenMsg(ctx context.Context, msg 
 			"error": err.Error(),
 			"nonce": e.sequence.Load(),
 		})
-		return fmt.Errorf("failed to build AddBridgeTokenMsg transaction: %w", err)
-	}
 
-	txHash, err := e.client.SendTx(signDoc, e.signer)
-	if err != nil {
-		return err
+		return fmt.Errorf("failed to send AddBridgeTokenMsg transaction: %w", err)
 	}
 
 	e.logger.Info("AddBridgeTokenMsg transaction sent", map[string]any{
@@ -393,6 +398,11 @@ func (e *TransactionExecutor) executeSendToMeMsg(ctx context.Context, msg *relay
 		[]cosmostypes.Msg{gravityMsg},
 	)
 	if err != nil {
+		return fmt.Errorf("failed to build SendToMeMsg transaction: %w", err)
+	}
+
+	txHash, err := e.client.SendTx(signDoc, e.signer)
+	if err != nil {
 		// 已经中继过该消息，跳过执行
 		if ok, _ := briderr.AssetEventNonceTooLow(err); ok {
 			e.logger.Warn("SendToMe claim already exists, skipping execute", map[string]any{
@@ -406,12 +416,8 @@ func (e *TransactionExecutor) executeSendToMeMsg(ctx context.Context, msg *relay
 			"error": err.Error(),
 			"nonce": e.sequence.Load(),
 		})
-		return fmt.Errorf("failed to build SendToMeMsg transaction: %w", err)
-	}
 
-	txHash, err := e.client.SendTx(signDoc, e.signer)
-	if err != nil {
-		return err
+		return fmt.Errorf("failed to send SendToMeMsg transaction: %w", err)
 	}
 
 	e.logger.Info("SendToMeMsg transaction sent", map[string]any{
@@ -425,27 +431,27 @@ func (e *TransactionExecutor) executeSendToMeMsg(ctx context.Context, msg *relay
 // executeCreateBatchMsg 执行创建批次消息
 func (e *TransactionExecutor) executeCreateBatchMsg(ctx context.Context, msg *relayer.CreateBatchMsg) error {
 	e.logger.Debug("Executing CreateBatchMsg", map[string]any{})
-
-	// TODO: 根据合约选择Token类型
-	// tokenType := types.TokenBNB
+	token := types.GetNetToken(msg.Network)
 
 	// 计算最低费用
-	// minFee, err := e.feeCalc.CalculateFee(tokenType, big.NewFloat(0.1))
-	// if err != nil {
-	// 	return fmt.Errorf("failed to calculate minimum fee: %w", err)
-	// }
+	// TODO: 和产品确定具体收费策略
+	minFee, err := e.feeCalc.CalculateFee(token, big.NewFloat(0))
+	if err != nil {
+		return fmt.Errorf("failed to calculate minimum fee: %w", err)
+	}
+	e.logger.Debug("Calculated minimum fee", map[string]any{
+		"minFee": minFee.String(),
+	})
 
-	// feeReceive := hex.EncodeToString(e.signer.CosethAddress().Bytes())
 	singer, ok := e.signer.(sign.ETHSigner)
 	if !ok {
 		return fmt.Errorf("signer is not an ETHSigner")
 	}
 	feeReceive := singer.EthAddress().Hex()
 	gravityMsg := &gravitypes.MsgRequestBatch{
-		Sender: e.signer.CosethAddress().String(),
-		Denom:  msg.Token,
-		// MinimumFee: cosmostypes.NewIntFromBigInt(types.GetBaseAmount(tokenType, minFee)),
-		MinimumFee: cosmostypes.NewInt(10),
+		Sender:     e.signer.CosethAddress().String(),
+		Denom:      msg.Token,
+		MinimumFee: cosmostypes.NewIntFromBigInt(types.ToSmallestAmount(token, minFee)),
 		FeeReceive: feeReceive,
 		ChainName:  msg.Network,
 		BaseFee:    cosmostypes.NewInt(1),
@@ -457,6 +463,11 @@ func (e *TransactionExecutor) executeCreateBatchMsg(ctx context.Context, msg *re
 		e.sequence.Load(),
 		[]cosmostypes.Msg{gravityMsg},
 	)
+	if err != nil {
+		return fmt.Errorf("failed to build CreateBatchMsg transaction: %w", err)
+	}
+
+	txHash, err := e.client.SendTx(signDoc, e.signer)
 	if err != nil {
 		// 没有可创建的盈利批次，跳过执行
 		if strings.Contains(err.Error(), briderr.ErrBatchNotProfitable) {
@@ -474,12 +485,8 @@ func (e *TransactionExecutor) executeCreateBatchMsg(ctx context.Context, msg *re
 			"denom":   msg.Token,
 			"error":   err.Error(),
 		})
-		return fmt.Errorf("failed to build CreateBatchMsg transaction: %w", err)
-	}
 
-	txHash, err := e.client.SendTx(signDoc, e.signer)
-	if err != nil {
-		return err
+		return fmt.Errorf("failed to send CreateBatchMsg transaction: %w", err)
 	}
 
 	e.logger.Info("CreateBatchMsg transaction sent", map[string]any{
@@ -535,6 +542,11 @@ func (e *TransactionExecutor) executeOutgoingBatchConfirmMsg(ctx context.Context
 		[]cosmostypes.Msg{gravityMsg},
 	)
 	if err != nil {
+		return fmt.Errorf("failed to build OutgoingBatchConfirmMsg transaction: %w", err)
+	}
+
+	txHash, err := e.client.SendTx(signDoc, e.signer)
+	if err != nil {
 		// 已经中继过该消息
 		if strings.Contains(err.Error(), briderr.ErrRelayerAlreadyConfirmed) {
 			e.logger.Warn("Outgoing batch confirm already exists, skipping execute", map[string]any{
@@ -548,12 +560,8 @@ func (e *TransactionExecutor) executeOutgoingBatchConfirmMsg(ctx context.Context
 			"error": err.Error(),
 			"nonce": e.sequence.Load(),
 		})
-		return fmt.Errorf("failed to build OutgoingBatchConfirmMsg transaction: %w", err)
-	}
 
-	txHash, err := e.client.SendTx(signDoc, e.signer)
-	if err != nil {
-		return err
+		return fmt.Errorf("failed to send OutgoingBatchConfirmMsg transaction: %w", err)
 	}
 
 	e.logger.Info("OutgoingBatchConfirmMsg transaction sent", map[string]any{
@@ -591,6 +599,11 @@ func (e *TransactionExecutor) executeOutgoingBatchClaimMsg(ctx context.Context, 
 		[]cosmostypes.Msg{gravityMsg},
 	)
 	if err != nil {
+		return fmt.Errorf("failed to build OutgoingBatchClaimMsg transaction: %w", err)
+	}
+
+	txHash, err := e.client.SendTx(signDoc, e.signer)
+	if err != nil {
 		// 已经中继过该消息
 		if ok, _ := briderr.AssetEventNonceTooLow(err); ok {
 			e.logger.Warn("Outgoing batch claim already exists, skipping execute", map[string]any{
@@ -605,12 +618,8 @@ func (e *TransactionExecutor) executeOutgoingBatchClaimMsg(ctx context.Context, 
 			"error": err.Error(),
 			"nonce": e.sequence.Load(),
 		})
-		return fmt.Errorf("failed to build OutgoingBatchClaimMsg transaction: %w", err)
-	}
 
-	txHash, err := e.client.SendTx(signDoc, e.signer)
-	if err != nil {
-		return err
+		return fmt.Errorf("failed to send OutgoingBatchClaimMsg transaction: %w", err)
 	}
 
 	e.logger.Info("OutgoingBatchClaimMsg transaction sent", map[string]any{

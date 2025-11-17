@@ -29,8 +29,8 @@ type Client struct {
 	chainID       *big.Int
 	currentHeight atomic.Uint64
 
-	rpcURI   string
-	conn     *grpc.ClientConn
+	grpcURI  string
+	grpcConn *grpc.ClientConn
 	client   api.WalletClient
 	contract *Contract
 	timeout  time.Duration
@@ -46,7 +46,7 @@ type Client struct {
 func NewClient(
 	network string,
 	chainID *big.Int,
-	rpcURI string,
+	grpcURI string,
 	contractAddr string,
 	timeout time.Duration,
 ) *Client {
@@ -57,7 +57,7 @@ func NewClient(
 	return &Client{
 		network:  network,
 		chainID:  chainID,
-		rpcURI:   rpcURI,
+		grpcURI:  grpcURI,
 		contract: NewContract(contractAddr, DefaultContractABI),
 		timeout:  timeout,
 		logger:   log.WithComponent("tron-client"),
@@ -66,22 +66,27 @@ func NewClient(
 
 // Init 初始化客户端
 func (c *Client) Init() error {
+	c.logger.Debug("Tron client Initializing", map[string]any{
+		"name": c.Name(),
+	})
 	c.ctx, c.cancel = context.WithCancel(context.Background())
 
 	// 连接 Tron 节点
-	conn, err := utils.NewGrpcClient(c.rpcURI, c.timeout)
+	grpcConn, err := utils.NewGrpcClient(c.grpcURI, c.timeout)
 	if err != nil {
 		return fmt.Errorf("failed to dial tron node: %w", err)
 	}
-	c.conn = conn
-	c.client = api.NewWalletClient(conn)
+	c.grpcConn = grpcConn
+	c.client = api.NewWalletClient(grpcConn)
 
 	// 启动监控循环
-	c.updateState()
+	if err := c.updateState(); err != nil {
+		return fmt.Errorf("failed to update state: %w", err)
+	}
 	go c.updateLoop()
 
-	c.logger.Info("Connected to Tron node", map[string]any{
-		"rpcURI": c.rpcURI,
+	c.logger.Info("Tron client initialized", map[string]any{
+		"name": c.Name(),
 	})
 
 	return nil
@@ -137,16 +142,22 @@ func (c *Client) updateState() error {
 
 // Close 关闭并退出客户端
 func (c *Client) Close() error {
+	c.logger.Debug("Tron client Closing", map[string]any{
+		"name": c.Name(),
+	})
+
 	if c.cancel != nil {
 		c.cancel()
 	}
 	c.wg.Wait() // 等待所有协程退出
 
-	if c.conn != nil {
-		c.conn.Close()
+	if err := c.grpcConn.Close(); err != nil {
+		return fmt.Errorf("failed to close gRPC connection: %w", err)
 	}
 
-	c.logger.Info("Tron client closed")
+	c.logger.Info("Tron client closed", map[string]any{
+		"name": c.Name(),
+	})
 	return nil
 }
 

@@ -45,15 +45,6 @@ type EndpointStatus struct {
 	IsRunning bool           // 是否健康
 }
 
-// StateManager 管理跨链状态
-type StateManager interface {
-	// GetRemoteInfo 返回远端信息
-	GetRemoteInfo() (network string)
-
-	// GetStartPoints 获取当前链上已确认的跨链区块状态
-	GetStartPoints() (height uint64, remoteHeight uint64, err error)
-}
-
 // Listener 负责监听源链上的跨链事件
 type Listener interface {
 	// Init 初始化监听器
@@ -106,3 +97,11 @@ type ExecutorStatus struct {
 	BatchNonce   atomic.Uint64            // 当前处理到的跨出批次 nonce
 	IsRunning    atomic.Bool              // 是否健康
 }
+
+// StateManager 管理跨链状态
+type StateManager interface {
+	// GetStartPoints 获取当前链上已确认的跨链区块状态
+	GetStartPoints() (height uint64, remoteHeight uint64, err error)
+}
+
+

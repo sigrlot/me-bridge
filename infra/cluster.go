@@ -83,6 +83,7 @@ func NewBaseCluster(nodes []Node, monitorInterval time.Duration, maxHeightLag ui
 
 // Start 开启后台监控并自动选择最新的节点
 func (c *BaseCluster) Start() error {
+	c.logger.Debug("Cluster starting")
 	c.ctx, c.cancel = context.WithCancel(context.Background())
 
 	if c.monitorInterval <= 0 {
@@ -102,17 +103,20 @@ func (c *BaseCluster) Start() error {
 	}
 
 	// 初始计算最佳节点
-	c.recomputeBest()
+	if err := c.recomputeBest(); err != nil {
+		return fmt.Errorf("failed to recompute best node: %w", err)
+	}
 
 	// 启动监控循环
 	go c.monitorLoop()
 
+	c.logger.Info("Cluster started")
 	return nil
 }
 
 // Stop 停止后台监控
 func (c *BaseCluster) Stop() error {
-	c.logger.Info("Stopping cluster")
+	c.logger.Debug("Cluster stopping")
 
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -133,7 +137,7 @@ func (c *BaseCluster) Stop() error {
 		}
 	}
 
-	c.logger.Info("Stopping cluster")
+	c.logger.Info("Cluster stopped")
 	return nil
 }
 
