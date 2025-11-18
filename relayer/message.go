@@ -90,7 +90,7 @@ func (m RelayerSetUpdateClaimMsg) GetNonce() (NonceType, uint64) {
 
 func (m RelayerSetUpdateClaimMsg) Verify() bool {
 	baseValid := m.Network != "" && m.EventNonce != 0 // && m.RelayerSetNonce != 0
-	dataValid := len(m.Relayers) > 0
+	dataValid := len(m.Relayers) > 0 && (len(m.Relayers) == len(m.Powers))
 
 	return baseValid && dataValid
 }
@@ -187,10 +187,10 @@ type OutgoingBatchMsg struct {
 
 	// 交易参数
 	CompositeNonce [2]uint64 `json:"composite_nonce"` // nonce[0]：代表中继器状态；nonce[1]：实际消息nonce
-	BatchTimeout   uint64    `json:"batch_timeout"`   // TODO:处理批次超时
+	BatchTimeout   uint64    `json:"batch_timeout"`
 
 	Relayers []string   `json:"relayers"`
-	Powers   []uint64   `json:"powers"` // TODO: 查询签名中返回powers
+	Powers   []uint64   `json:"powers"`
 	Vs       []uint8    `json:"v"`
 	Rs       [][32]byte `json:"r"`
 	Ss       [][32]byte `json:"s"`

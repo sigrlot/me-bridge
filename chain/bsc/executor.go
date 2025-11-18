@@ -151,10 +151,10 @@ func (e *TransactionExecutor) executeRelaySetUpdateMsg(ctx context.Context, msg 
 
 	// 编码参数
 	data, err := method.Inputs.Pack(
-		utils.ToAddresses(msg.NewRelayers),
+		utils.ToEthAddresses(msg.NewRelayers),
 		utils.ToBigInts(msg.NewPowers),
 		new(big.Int).SetUint64(msg.NewRelayerNonce),
-		utils.ToAddresses(msg.CurrentRelayers),
+		utils.ToEthAddresses(msg.CurrentRelayers),
 		utils.ToBigInts(msg.CurrentPowers),
 		new(big.Int).SetUint64(msg.CurrentRelayerNonce),
 		msg.Vs,
@@ -214,20 +214,20 @@ func (e *TransactionExecutor) executeOutgoingBatchMsg(ctx context.Context, msg *
 		return fmt.Errorf("contract ABI does not contain method: submitBatch")
 	}
 
+	// 编码参数
 	compositeNonce := [2]*big.Int{
 		new(big.Int).SetUint64(msg.CompositeNonce[0]),
 		new(big.Int).SetUint64(msg.CompositeNonce[1]),
 	}
 
-	// 编码参数
 	data, err := method.Inputs.Pack(
-		utils.ToAddresses(msg.Relayers),
+		utils.ToEthAddresses(msg.Relayers),
 		utils.ToBigInts(msg.Powers),
 		msg.Vs,
 		msg.Rs,
 		msg.Ss,
 		utils.ToBigInts(msg.Amounts),
-		utils.ToAddresses(msg.Receivers),
+		utils.ToEthAddresses(msg.Receivers),
 		utils.ToBigInts(msg.Fees),
 		compositeNonce,
 		common.HexToAddress(msg.RawEvent.TokenContract),
@@ -235,10 +235,10 @@ func (e *TransactionExecutor) executeOutgoingBatchMsg(ctx context.Context, msg *
 		e.signer.EthAddress(),
 	)
 	if err != nil {
-		return fmt.Errorf("failed to pack updateRelayerSet params: %w", err)
+		return fmt.Errorf("failed to pack submitBatch params: %w", err)
 	}
 
-	// 构建并发送交易
+	// 构建交易（预执行）
 	tx, err := e.client.BuildTx(
 		e.signer.EthAddress(),
 		common.HexToAddress(e.client.contract.Address),
@@ -265,9 +265,18 @@ func (e *TransactionExecutor) executeOutgoingBatchMsg(ctx context.Context, msg *
 		return fmt.Errorf("failed to build tx: %w", err)
 	}
 
+	// 发送交易
 	if err := e.client.SendTx(tx, e.signer); err != nil {
 		return fmt.Errorf("failed to send tx: %w", err)
 	}
+	e.status.Nonce.Add(1)
+	e.txTracker.Track(tx.Hash().Hex(), e.signer.EthAddress().Hex(), tx.Nonce())
+
+	// 记录日志
+	e.logger.Info("OutgoingBatchMsg executed", map[string]any{
+		"txHash":     tx.Hash().Hex(),
+		"batchNonce": msg.CompositeNonce[1],
+	})
 
 	return nil
 }

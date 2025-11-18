@@ -20,6 +20,7 @@ import (
 	"github.com/evmos/ethermint/crypto/ethsecp256k1"
 	tronaddr "github.com/fbsobreira/gotron-sdk/pkg/address"
 	"github.com/fbsobreira/gotron-sdk/pkg/client/transaction"
+	"github.com/fbsobreira/gotron-sdk/pkg/keystore"
 	"github.com/fbsobreira/gotron-sdk/pkg/proto/core"
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/signer"
@@ -119,6 +120,7 @@ func (s *ECDSASigner) SignEthData(ctx context.Context, data []byte) ([]byte, err
 /* 实现 TronSigner 接口 */
 
 func (s *ECDSASigner) TronAddress() tronaddr.Address {
+	// base58地址，可以由以太坊hex地址 + 前缀（0x41）转换
 	return tronaddr.PubkeyToAddress(*s.pubKey)
 }
 
@@ -131,8 +133,8 @@ func (s *ECDSASigner) SignTronTx(ctx context.Context, tx *core.Transaction) (*co
 }
 
 func (s *ECDSASigner) SignTronData(ctx context.Context, data []byte) ([]byte, error) {
-	hash := sha256.Sum256(data)
-	signature, err := crypto.Sign(hash[:], s.priKey)
+	hash := keystore.TextHash(data, true)
+	signature, err := crypto.Sign(hash, s.priKey)
 	if err != nil {
 		return nil, fmt.Errorf("keysigner: failed to sign tron data: %w", err)
 	}

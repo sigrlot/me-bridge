@@ -295,14 +295,11 @@ func (c *BaseCluster) checkHeightLag(bestHeight uint64) error {
 }
 
 // HandleError 处理集群级别的错误
-func (c *BaseCluster) HandleError(ctx context.Context, err error, metadata map[string]interface{}) error {
+func (c *BaseCluster) HandleError(ctx context.Context, err error, metadata map[string]interface{}) {
 	c.logger.Debug("cluster handling error", map[string]any{
 		"error":    err.Error(),
 		"metadata": metadata,
 	})
 
-	// TODO: 完成逻辑或删除
 	c.errCh <- err
-
-	return err
 }

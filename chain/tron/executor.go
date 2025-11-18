@@ -13,6 +13,8 @@ import (
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/relayer"
 	sign "github.com/st-chain/me-bridge/signer"
+	"github.com/st-chain/me-bridge/utils"
+	"github.com/st-chain/me-bridge/utils/address"
 )
 
 var feeLimits = map[string]int64{
@@ -113,9 +115,9 @@ func (e *TransactionExecutor) Execute(msg relayer.Message) error {
 	defer cancel()
 
 	switch m := msg.(type) {
-	case relayer.RelaySetUpdateMsg:
+	case *relayer.RelaySetUpdateMsg:
 		return e.executeRelaySetUpdateMsg(ctx, m)
-	case relayer.OutgoingBatchMsg:
+	case *relayer.OutgoingBatchMsg:
 		return e.executeOutgoingBatchMsg(ctx, m)
 	default:
 		return fmt.Errorf("unsupported message type: %T", msg)
@@ -123,50 +125,26 @@ func (e *TransactionExecutor) Execute(msg relayer.Message) error {
 }
 
 // executeRelaySetUpdateMsg 执行中继器集合更新消息
-func (e *TransactionExecutor) executeRelaySetUpdateMsg(ctx context.Context, msg relayer.RelaySetUpdateMsg) error {
+func (e *TransactionExecutor) executeRelaySetUpdateMsg(ctx context.Context, msg *relayer.RelaySetUpdateMsg) error {
 	e.logger.Debug("Executing relay set update message", map[string]any{
 		"nonce":        msg.NewRelayerNonce,
 		"relayerCount": len(msg.NewRelayers),
 	})
 
-	contract := e.client.contract
-
 	// 获取方法的ABI
-	method, ok := contract.ABI.Methods["updateRelayerSet"]
+	method, ok := e.client.contract.ABI.Methods["updateRelayerSet"]
 	if !ok {
 		return fmt.Errorf("contract ABI does not contain method: updateRelayerSet")
 	}
 
-	// 将 string 地址转换为 common.Address
-	newRelayers := make([]common.Address, len(msg.NewRelayers))
-	for i, addr := range msg.NewRelayers {
-		newRelayers[i] = common.HexToAddress(addr)
-	}
-
-	currentRelayers := make([]common.Address, len(msg.CurrentRelayers))
-	for i, addr := range msg.CurrentRelayers {
-		currentRelayers[i] = common.HexToAddress(addr)
-	}
-
-	// 转换 uint64 切片为 *big.Int 切片
-	newPowers := make([]*big.Int, len(msg.NewPowers))
-	for i, p := range msg.NewPowers {
-		newPowers[i] = new(big.Int).SetUint64(p)
-	}
-
-	currentPowers := make([]*big.Int, len(msg.CurrentPowers))
-	for i, p := range msg.CurrentPowers {
-		currentPowers[i] = new(big.Int).SetUint64(p)
-	}
-
 	// 编码参数
 	data, err := method.Inputs.Pack(
-		newRelayers,
-		newPowers,
-		msg.NewRelayerNonce,
-		currentRelayers,
-		currentPowers,
-		msg.CurrentRelayerNonce,
+		address.SliceBase58ToEthAddress(msg.NewRelayers),
+		utils.ToBigInts(msg.NewPowers),
+		new(big.Int).SetUint64(msg.NewRelayerNonce),
+		address.SliceBase58ToEthAddress(msg.CurrentRelayers),
+		utils.ToBigInts(msg.CurrentPowers),
+		new(big.Int).SetUint64(msg.CurrentRelayerNonce),
 		msg.Vs,
 		msg.Rs,
 		msg.Ss,
@@ -175,11 +153,7 @@ func (e *TransactionExecutor) executeRelaySetUpdateMsg(ctx context.Context, msg 
 		return fmt.Errorf("failed to pack updateRelayerSet params: %w", err)
 	}
 
-	e.logger.Debug("Encoded updateRelayerSet data", map[string]any{
-		"data": fmt.Sprintf("%x", data),
-	})
-
-	// 构建交易
+	// 构建交易（预执行）
 	txExt, err := e.client.BuildTx(e.signer.TronAddress(), append(method.ID, data...))
 	if err != nil {
 		if strings.Contains(err.Error(), errors.ErrNewRelayerSetNonceMustBeGreater) {
@@ -193,19 +167,27 @@ func (e *TransactionExecutor) executeRelaySetUpdateMsg(ctx context.Context, msg 
 	}
 
 	// 发送交易
-	txId, err := e.client.SendTx(txExt, e.signer)
+	txHash, err := e.client.SendTx(txExt, e.signer)
 	if err != nil {
 		return fmt.Errorf("failed to send transaction: %w", err)
 	}
 
+	// 打印日志
+	e.logger.Info("RelaySetUpdateMsg transaction sent", map[string]any{
+		"txHash":          txHash,
+		"nonce":           e.status.Nonce.Load(),
+		"newRelayerNonce": msg.NewRelayerNonce,
+	})
+
 	// 跟踪交易
-	e.txTracker.Track(txId, e.signer.TronAddress().String(), 0)
+	e.txTracker.Track(txHash, e.signer.TronAddress().String(), 0)
+	e.status.Nonce.Add(1)
 
 	return nil
 }
 
 // executeOutgoingBatchMsg 执行批量跨出消息
-func (e *TransactionExecutor) executeOutgoingBatchMsg(ctx context.Context, msg relayer.OutgoingBatchMsg) error {
+func (e *TransactionExecutor) executeOutgoingBatchMsg(ctx context.Context, msg *relayer.OutgoingBatchMsg) error {
 	e.logger.Debug("Executing outgoing batch message", map[string]any{
 		"relayNonce":   msg.CompositeNonce[0],
 		"batchNonce":   msg.CompositeNonce[1],
@@ -213,71 +195,37 @@ func (e *TransactionExecutor) executeOutgoingBatchMsg(ctx context.Context, msg r
 		"txCount":      len(msg.Receivers),
 	})
 
-	contract := e.client.contract
-
 	// 获取方法的ABI
-	method, ok := contract.ABI.Methods["submitBatch"]
+	method, ok := e.client.contract.ABI.Methods["submitBatch"]
 	if !ok {
 		return fmt.Errorf("contract ABI does not contain method: submitBatch")
 	}
 
-	// 将 string 地址转换为 common.Address
-	relayers := make([]common.Address, len(msg.Relayers))
-	for i, addr := range msg.Relayers {
-		relayers[i] = common.HexToAddress(addr)
-	}
-
-	receivers := make([]common.Address, len(msg.Receivers))
-	for i, addr := range msg.Receivers {
-		receivers[i] = common.HexToAddress(addr)
-	}
-
-	// 转换 uint64 切片为 *big.Int 切片
-	powers := make([]*big.Int, len(msg.Powers))
-	for i, p := range msg.Powers {
-		powers[i] = new(big.Int).SetUint64(p)
-	}
-
-	amounts := make([]*big.Int, len(msg.Amounts))
-	for i, a := range msg.Amounts {
-		amounts[i] = new(big.Int).SetUint64(a)
-	}
-
-	fees := make([]*big.Int, len(msg.Fees))
-	for i, f := range msg.Fees {
-		fees[i] = new(big.Int).SetUint64(f)
-	}
-
-	// 转换 composite nonce 为 *big.Int 切片
+	// 编码参数
 	compositeNonce := [2]*big.Int{
 		new(big.Int).SetUint64(msg.CompositeNonce[0]),
 		new(big.Int).SetUint64(msg.CompositeNonce[1]),
 	}
 
-	// 编码参数
 	data, err := method.Inputs.Pack(
-		relayers,
-		powers,
+		address.SliceBase58ToEthAddress(msg.Relayers),
+		utils.ToBigInts(msg.Powers),
 		msg.Vs,
 		msg.Rs,
 		msg.Ss,
-		amounts,
-		receivers,
-		fees,
+		utils.ToBigInts(msg.Amounts),
+		address.SliceBase58ToEthAddress(msg.Receivers),
+		utils.ToBigInts(msg.Fees),
 		compositeNonce,
-		common.HexToAddress(msg.RawEvent.TokenContract),
+		address.MustBase58ToEthAddress(msg.RawEvent.TokenContract),
 		new(big.Int).SetUint64(msg.BatchTimeout),
-		e.signer.TronAddress(), // feeReceiver
+		common.BytesToAddress(e.signer.TronAddress().Bytes()),
 	)
 	if err != nil {
 		return fmt.Errorf("failed to pack submitBatch params: %w", err)
 	}
 
-	e.logger.Debug("Encoded submitBatch data", map[string]any{
-		"data": fmt.Sprintf("%x", data),
-	})
-
-	// 构建交易
+	// 构建交易（预执行）
 	txExt, err := e.client.BuildTx(e.signer.TronAddress(), append(method.ID, data...))
 	if err != nil {
 		// 已经中继过该消息，跳过执行
@@ -300,10 +248,21 @@ func (e *TransactionExecutor) executeOutgoingBatchMsg(ctx context.Context, msg r
 	}
 
 	// 发送交易
-	_, err = e.client.SendTx(txExt, e.signer)
+	txHash, err := e.client.SendTx(txExt, e.signer)
 	if err != nil {
 		return fmt.Errorf("failed to send transaction: %w", err)
 	}
+
+	// 打印日志
+	e.logger.Info("OutgoingBatch transaction sent", map[string]any{
+		"txHash":     txHash,
+		"nonce":      e.status.Nonce.Load(),
+		"batchNonce": msg.CompositeNonce[1],
+	})
+
+	// 跟踪交易
+	e.txTracker.Track(txHash, e.signer.TronAddress().String(), e.status.Nonce.Load())
+	e.status.Nonce.Add(1)
 
 	return nil
 }

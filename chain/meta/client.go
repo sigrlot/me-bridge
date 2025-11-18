@@ -348,7 +348,7 @@ func (c *Client) SendTx(signDoc *tx.SignDoc, sign signer.CosethSigner) (string, 
 			broadcastResp.TxResponse.RawLog)
 	}
 
-	c.logger.Info("Transaction sent", map[string]any{
+	c.logger.Debug("Transaction sent", map[string]any{
 		"txHash": broadcastResp.TxResponse.TxHash,
 	})
 
@@ -380,12 +380,11 @@ func (c *Client) WaitTransactionResponse(txHash string, timeout time.Duration) (
 func (c *Client) CheckTransaction(trackedTx *chain.TrackedTx, timeout time.Duration) error {
 	resp, err := c.WaitTransactionResponse(trackedTx.Hash, timeout)
 	if err != nil {
-		return err
+		return fmt.Errorf("failed to get transaction receipt: %w", err)
 	}
 
-	if resp.Code != 0 {
-		// TODO: 获取失败原因
-		trackedTx.Error = fmt.Errorf("transaction %s failed", trackedTx.Hash)
+	if resp.Code == 0 {
+		trackedTx.Success = true
 	}
 
 	return nil

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cosmos/cosmos-sdk/types/bech32"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/fbsobreira/gotron-sdk/pkg/proto/api"
@@ -15,14 +16,16 @@ import (
 
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/relayer"
+	"github.com/st-chain/me-bridge/utils"
+	"github.com/st-chain/me-bridge/utils/address"
 )
 
 // Event topic signatures
 var (
-	AddBridgeTokenTopic           = crypto.Keccak256Hash([]byte("AddBridgeTokenEvent(address,string,string,uint8,uint256)"))
-	SendToMeEventTopic            = crypto.Keccak256Hash([]byte("SendToMeEvent(address,address,string,uint256,uint256)"))
-	RelayerSetUpdatedTopic        = crypto.Keccak256Hash([]byte("RelayerSetUpdatedEvent(uint256,uint256,address[],uint256[])"))
-	TransactionBatchExecutedTopic = crypto.Keccak256Hash([]byte("TransactionBatchExecutedEvent(uint256,address,uint256)"))
+	AddBridgeTokenSignature           = crypto.Keccak256Hash([]byte("AddBridgeTokenEvent(address,string,string,uint8,uint256)"))
+	SendToMeSignature                 = crypto.Keccak256Hash([]byte("SendToMeEvent(address,address,bytes32,uint256,uint256)"))
+	RelayerSetUpdatedSignature        = crypto.Keccak256Hash([]byte("RelayerSetUpdatedEvent(uint256,uint256,address[],uint256[])"))
+	TransactionBatchExecutedSignature = crypto.Keccak256Hash([]byte("TransactionBatchExecutedEvent(uint256,address,uint256)"))
 )
 
 // EventListener 实现 relayer.Listener 接口，监听 Tron 链上的跨链事件
@@ -247,12 +250,12 @@ func (l *EventListener) parseBlock(height int64) ([]relayer.Message, error) {
 
 // parseEventWithHeight 解析事件日志为消息（带区块高度）
 func (l *EventListener) parseEventWithHeight(txLog *core.TransactionInfo_Log, blockHeight uint64, tx *api.TransactionExtention) (relayer.Message, error) {
-	// 检查是否是目标合约的事件
-	if !strings.EqualFold(common.BytesToAddress(txLog.Address).Hex(), l.client.contract.Address) {
+	// 检查合约地址
+	if !strings.EqualFold(address.BytesToTronBase58(txLog.Address), l.client.contract.Address) {
 		return nil, nil
 	}
 
-	// 检查是否有 topic
+	// 检查 topic
 	if len(txLog.Topics) == 0 {
 		return nil, nil
 	}
@@ -260,39 +263,40 @@ func (l *EventListener) parseEventWithHeight(txLog *core.TransactionInfo_Log, bl
 	// 解析 topic
 	topic := common.BytesToHash(txLog.Topics[0])
 	switch topic {
-	case AddBridgeTokenTopic:
-		return l.parseAddBridgeTokenEvent(txLog, blockHeight)
-	case SendToMeEventTopic:
-		return l.parseSendToMeEvent(txLog, blockHeight)
-	case RelayerSetUpdatedTopic:
+	case AddBridgeTokenSignature:
+		return l.parseAddBridgeTokenEvent(txLog, blockHeight, tx)
+	case SendToMeSignature:
+		return l.parseSendToMeEvent(txLog, blockHeight, tx)
+	case RelayerSetUpdatedSignature:
 		return l.parseRelayerSetUpdatedEvent(txLog, blockHeight, tx)
-	case TransactionBatchExecutedTopic:
+	case TransactionBatchExecutedSignature:
 		return l.parseTransactionBatchExecutedEvent(txLog, blockHeight, tx)
 	default:
-		// 不是目标事件，忽略
-		return nil, nil
+		return nil, nil // 不是目标事件，忽略
+
 	}
 }
 
 // parseAddBridgeTokenEvent 解析 AddBridgeTokenEvent 事件
-func (l *EventListener) parseAddBridgeTokenEvent(txLog *core.TransactionInfo_Log, blockHeight uint64) (*relayer.AddBridgeTokenMsg, error) {
+func (l *EventListener) parseAddBridgeTokenEvent(txLog *core.TransactionInfo_Log, blockHeight uint64, tx *api.TransactionExtention) (*relayer.AddBridgeTokenMsg, error) {
 	if len(txLog.Topics) < 2 {
 		return nil, fmt.Errorf("invalid AddBridgeTokenEvent: not enough topics")
 	}
 
-	contract := l.client.contract
-	event := contract.ABI.Events["AddBridgeTokenEvent"]
+	// 解析事件
+	event := l.client.contract.ABI.Events["AddBridgeTokenEvent"]
 	values, err := event.Inputs.NonIndexed().Unpack(txLog.Data)
 	if err != nil {
 		return nil, fmt.Errorf("failed to unpack AddBridgeTokenEvent data: %w", err)
 	}
 
-	tokenContract := common.BytesToAddress(txLog.Topics[1][12:]).Hex()
+	tokenContract := address.BytesToTronBase58(txLog.Topics[1][12:])
 	name := values[0].(string)
 	symbol := values[1].(string)
 	decimals := values[2].(uint8)
 	eventNonce := values[3].(*big.Int).Uint64()
 
+	// 构造消息
 	msg := &relayer.AddBridgeTokenMsg{
 		Network:       l.client.Name(),
 		TokenContract: tokenContract,
@@ -306,36 +310,43 @@ func (l *EventListener) parseAddBridgeTokenEvent(txLog *core.TransactionInfo_Log
 		return nil, fmt.Errorf("invalid AddBridgeTokenMsg data")
 	}
 
+	// 记录日志
 	l.logger.Info("Parsed AddBridgeTokenEvent", map[string]any{
-		"token":    tokenContract,
-		"name":     name,
-		"symbol":   symbol,
-		"decimals": decimals,
-		"nonce":    eventNonce,
+		"height":        blockHeight,
+		"txHash":        fmt.Sprintf("%x", tx.GetTxid()),
+		"eventNonce":    eventNonce,
+		"tokenContract": tokenContract,
+		"symbol":        symbol,
+		"decimals":      decimals,
 	})
 
 	return msg, nil
 }
 
 // parseSendToMeEvent 解析 SendToMeEvent 事件
-func (l *EventListener) parseSendToMeEvent(txLog *core.TransactionInfo_Log, blockHeight uint64) (*relayer.SendToMeMsg, error) {
+func (l *EventListener) parseSendToMeEvent(txLog *core.TransactionInfo_Log, blockHeight uint64, tx *api.TransactionExtention) (*relayer.SendToMeMsg, error) {
 	if len(txLog.Topics) < 4 {
 		return nil, fmt.Errorf("invalid SendToMeEvent: not enough topics")
 	}
 
-	contract := l.client.contract
-	event := contract.ABI.Events["SendToMeEvent"]
+	// 解析事件
+	event := l.client.contract.ABI.Events["SendToMeEvent"]
 	values, err := event.Inputs.NonIndexed().Unpack(txLog.Data)
 	if err != nil {
 		return nil, fmt.Errorf("failed to unpack SendToMeEvent data: %w", err)
 	}
 
-	tokenContract := common.BytesToAddress(txLog.Topics[1]).Hex()
-	sender := common.BytesToAddress(txLog.Topics[2]).Hex()
-	receiver := common.BytesToHash(txLog.Topics[3]).Hex()
+	tokenContract := address.BytesToTronBase58(txLog.Topics[1][12:])
+	sender := address.BytesToTronBase58(txLog.Topics[2][12:])
+	receiverAddr := common.BytesToAddress(txLog.Topics[3]) // 会自动处理[12:]
+	receiver, err := bech32.ConvertAndEncode("me", receiverAddr.Bytes())
+	if err != nil {
+		return nil, fmt.Errorf("failed to convert receiver address %s to bech32: %w", receiverAddr.Hex(), err)
+	}
 	amount := values[0].(*big.Int).String()
 	eventNonce := values[1].(*big.Int).Uint64()
 
+	// 构造消息
 	msg := &relayer.SendToMeMsg{
 		Network:       l.client.Name(),
 		TokenContract: tokenContract,
@@ -349,12 +360,15 @@ func (l *EventListener) parseSendToMeEvent(txLog *core.TransactionInfo_Log, bloc
 		return nil, fmt.Errorf("invalid SendToMeMsg data")
 	}
 
+	// 记录日志
 	l.logger.Info("Parsed SendToMeEvent", map[string]any{
-		"token":    tokenContract,
-		"sender":   sender,
-		"receiver": receiver,
-		"amount":   amount,
-		"nonce":    eventNonce,
+		"height":        blockHeight,
+		"txHash":        fmt.Sprintf("%x", tx.GetTxid()),
+		"eventNonce":    eventNonce,
+		"tokenContract": tokenContract,
+		"sender":        sender,
+		"receiver":      receiver,
+		"amount":        amount,
 	})
 
 	return msg, nil
@@ -366,12 +380,10 @@ func (l *EventListener) parseRelayerSetUpdatedEvent(txLog *core.TransactionInfo_
 		return nil, fmt.Errorf("invalid RelayerSetUpdatedEvent: not enough topics")
 	}
 
-	// Topics[1] 是 indexed _newRelayerSetNonce
+	// 解析事件
 	relayerSetNonce := new(big.Int).SetBytes(txLog.Topics[1]).Uint64()
 
-	// 解析非索引字段: _eventNonce, _relayers, _powers
-	contract := l.client.contract
-	event := contract.ABI.Events["RelayerSetUpdatedEvent"]
+	event := l.client.contract.ABI.Events["RelayerSetUpdatedEvent"]
 	values, err := event.Inputs.NonIndexed().Unpack(txLog.Data)
 	if err != nil {
 		return nil, fmt.Errorf("failed to unpack RelayerSetUpdatedEvent data: %w", err)
@@ -381,13 +393,13 @@ func (l *EventListener) parseRelayerSetUpdatedEvent(txLog *core.TransactionInfo_
 	relayersRaw := values[1].([]common.Address)
 	powersRaw := values[2].([]*big.Int)
 
-	// 转换地址数组
 	members := make([]string, len(relayersRaw))
 	for i, addr := range relayersRaw {
-		members[i] = addr.Hex()
+		members[i] = address.BytesToTronBase58(addr.Bytes())
 	}
 
-	claimMsg := &relayer.RelayerSetUpdateClaimMsg{
+	// 构造消息
+	msg := &relayer.RelayerSetUpdateClaimMsg{
 		BaseMsg: relayer.BaseMessage{
 			Network: l.client.Name(),
 			Height:  blockHeight,
@@ -397,20 +409,21 @@ func (l *EventListener) parseRelayerSetUpdatedEvent(txLog *core.TransactionInfo_
 		EventNonce:      eventNonce,
 		RelayerSetNonce: relayerSetNonce,
 		Relayers:        members,
+		Powers:          utils.ToUint64s(powersRaw),
 	}
-
-	if !claimMsg.Verify() {
+	if !msg.Verify() {
 		return nil, fmt.Errorf("invalid RelayerSetUpdateClaimMsg data")
 	}
 
+	// 记录日志
 	l.logger.Info("Parsed RelayerSetUpdatedEvent", map[string]any{
+		"height":          blockHeight,
+		"txHash":          fmt.Sprintf("%x", tx.GetTxid()),
 		"eventNonce":      eventNonce,
 		"relayerSetNonce": relayerSetNonce,
-		"members":         members,
-		"powers":          powersRaw,
 	})
 
-	return claimMsg, nil
+	return msg, nil
 }
 
 // parseTransactionBatchExecutedEvent 解析 TransactionBatchExecutedEvent 事件
@@ -419,15 +432,11 @@ func (l *EventListener) parseTransactionBatchExecutedEvent(txLog *core.Transacti
 		return nil, fmt.Errorf("invalid TransactionBatchExecutedEvent: not enough topics")
 	}
 
-	// Topics[1] 是 indexed _batchNonce
+	// 解析事件
 	batchNonce := new(big.Int).SetBytes(txLog.Topics[1]).Uint64()
+	tokenContract := address.BytesToTronBase58(txLog.Topics[2][12:])
 
-	// Topics[2] 是 indexed _token
-	tokenContract := common.BytesToAddress(txLog.Topics[2]).Hex()
-
-	// 解析非索引字段: _eventNonce
-	contract := l.client.contract
-	event := contract.ABI.Events["TransactionBatchExecutedEvent"]
+	event := l.client.contract.ABI.Events["TransactionBatchExecutedEvent"]
 	values, err := event.Inputs.NonIndexed().Unpack(txLog.Data)
 	if err != nil {
 		return nil, fmt.Errorf("failed to unpack TransactionBatchExecutedEvent data: %w", err)
@@ -435,6 +444,7 @@ func (l *EventListener) parseTransactionBatchExecutedEvent(txLog *core.Transacti
 
 	eventNonce := values[0].(*big.Int).Uint64()
 
+	// 构造消息
 	msg := &relayer.OutgoingBatchClaimMsg{
 		BaseMsg: relayer.BaseMessage{
 			Network: l.client.Name(),
@@ -447,16 +457,17 @@ func (l *EventListener) parseTransactionBatchExecutedEvent(txLog *core.Transacti
 		EventNonce:    eventNonce,
 		BatchNonce:    batchNonce,
 	}
-
 	if !msg.Verify() {
 		return nil, fmt.Errorf("invalid OutgoingBatchClaimMsg data")
 	}
 
+	// 记录日志
 	l.logger.Info("Parsed TransactionBatchExecutedEvent", map[string]any{
+		"height":        blockHeight,
+		"txHash":        fmt.Sprintf("%x", tx.GetTxid()),
+		"eventNonce":    eventNonce,
 		"batchNonce":    batchNonce,
 		"tokenContract": tokenContract,
-		"eventNonce":    eventNonce,
-		"blockHeight":   blockHeight,
 	})
 
 	return msg, nil

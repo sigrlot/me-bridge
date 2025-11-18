@@ -37,8 +37,7 @@ type TrackedTx struct {
 	Nonce   uint64
 	Address string
 	Success bool
-	Error   error
-
+	// Error   error // 目前仅能获取交易是否成功，失败信息需要模拟执行交易获取
 	// SubmitAt time.Time  // 提交时间,在交易重新提交时更新
 }
 
@@ -54,7 +53,7 @@ func NewTxTracker(checker TxChecker, maxWaitingTime time.Duration) *TxTracker {
 
 		resultCh: make(chan struct{}, 1),
 		stopCh:   make(chan struct{}),
-		logger:   log.WithComponent("tx-tracker"),
+		logger:   log.WithComponent("tx-tracker"), // TODO: 添加链名称
 	}
 }
 
@@ -111,18 +110,28 @@ func (t *TxTracker) monitorLoop() {
 
 // checkTransaction 检查交易状态,并将结果发送到相应的通道
 func (t *TxTracker) checkTransaction() {
+	t.logger.Debug("transaction tracking", map[string]any{
+		"txHash": t.trackedTx.Hash,
+	})
+
 	t.mu.RLock()
 	tx := t.trackedTx
 	t.mu.RUnlock()
 
+	// 检查交易状态
 	err := t.txChecker.CheckTransaction(&tx, t.maxWaitingTime)
 	if err != nil {
-		t.errCh <- err
+		t.errCh <- fmt.Errorf("get transaction %s receipt failed: %w", tx.Hash, err)
+	} else if !tx.Success {
+		t.errCh <- fmt.Errorf("transaction %s failed", tx.Hash)
 	}
 
-	if tx.Error != nil {
-		t.errCh <- fmt.Errorf("tx %s failed: %w", tx.Hash, tx.Error)
-	}
+	// 记录交易结果（目前仅能确定交易是否成功，失败原因需要模拟执行）
+	t.logger.Info("transaction tracked", map[string]any{
+		"txHash":  tx.Hash,
+		"success": tx.Success,
+		"error":   err.Error(),
+	})
 
 	t.resultCh <- struct{}{}
 }

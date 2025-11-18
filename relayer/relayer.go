@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/st-chain/me-bridge/config"
 	"github.com/st-chain/me-bridge/log"
 )
 
@@ -15,6 +16,9 @@ type Relayer struct {
 	stateStore StateStore
 	errCh      chan error
 	logger     *log.Logger
+
+	// 支持的代币
+	tokens []config.TokenConfig
 
 	// 区块链端点
 	source      Endpoint
@@ -38,9 +42,10 @@ type RelayStatus struct {
 }
 
 // NewRelayer 创建新的中继器
-func NewRelayer(name string, source, target Endpoint) *Relayer {
+func NewRelayer(name string, tokens []config.TokenConfig, source, target Endpoint) *Relayer {
 	return &Relayer{
 		name:   name,
+		tokens: tokens,
 		source: source,
 		target: target,
 		logger: log.WithComponent("relayer"),
@@ -92,18 +97,21 @@ func (r *Relayer) Start() error {
 	// }
 
 	// 创建目标端点订阅
-	// if err := r.target.Listener().Subscribe(targetHeight, r.targetQueue); err != nil {
-	// 	return fmt.Errorf("failed to subscribe target listener: %w", err)
-	// }
+	if err := r.target.Listener().Subscribe(targetHeight, r.targetQueue); err != nil {
+		return fmt.Errorf("failed to subscribe target listener: %w", err)
+	}
 
-	// 启动监听和处理
-	// r.wg.Add(2)
+	// 启动远端处理器
+	// r.wg.Add(1)
 	// go r.processSourceLoop()
-	// go r.processTargetLoop()
+
+	// 启动目标端处理器
+	r.wg.Add(1)
+	go r.processTargetLoop()
 
 	// 启动定期批次构建
-	r.wg.Add(1)
-	go r.buildBatchLoop()
+	// r.wg.Add(1)
+	// go r.buildBatchLoop()
 
 	// 启动状态持久化
 	// r.wg.Add(1)
@@ -340,8 +348,8 @@ func (r *Relayer) buildBatchLoop() {
 	defer r.wg.Done()
 
 	// 代币信息
-	tokens := []string{"usdt", "usdc"}
-	point := 0
+	tokenPoint := 0
+	tokenCount := len(r.tokens)
 
 	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()
@@ -349,12 +357,13 @@ func (r *Relayer) buildBatchLoop() {
 		select {
 		case <-ticker.C:
 			// 轮换选择代币
-			point = (point + 1) % len(tokens)
+			token := r.tokens[tokenPoint]
+			tokenPoint = (tokenPoint + 1) % tokenCount
 
 			// 构建目标链批次
 			msg := &CreateBatchMsg{
 				Network: r.source.Config().Network,
-				Token:   tokens[point],
+				Token:   token.Symbol,
 			}
 
 			if err := r.target.Executor().Execute(msg); err != nil {
@@ -448,8 +457,9 @@ func (r *Relayer) errorLoop() {
 				r.logger.Info("Error channel closed")
 				return
 			}
-			// 在协程中处理错误
-			go r.handleError(context.Background(), err, nil)
+
+			// 在协程中处理错误（可能重启）
+			r.handleError(context.Background(), err, nil)
 
 		case <-r.ctx.Done():
 			r.logger.Info("Error monitor stopped")
@@ -465,13 +475,17 @@ func (r *Relayer) handleError(ctx context.Context, err error, metadata map[strin
 		"metadata": fmt.Sprintf("%v", metadata),
 	})
 
-	r.logger.Info("========================================")
-	r.logger.Info("Relayer restarting due to error")
+	// TODO: 补充错误处理策略（发送邮件等）
 
-	if err := r.Restart(); err != nil {
-		panic("Failed to restart relayer during error recovery")
-	}
+	// 恢复策略1：精准快速恢复服务，当前仅自动重启
+	// go func() {
+	// 	r.logger.Info("==== Relayer restarting due to error ====")
+	// 	if err := r.Restart(); err != nil {
+	// 		panic(fmt.Errorf("Relayer failed to restart during exception recovery: %w", err))
+	// 	}
+	// 	r.logger.Info("==== Relayer restarted successfully ====")
+	// }()
 
-	r.logger.Info("Relayer restarted successfully")
-	r.logger.Info("========================================")
+	// 恢复策略2：直接 panic 以便外部监控处理
+	panic(fmt.Errorf("Relayer exception: %w", err))
 }

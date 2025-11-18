@@ -291,12 +291,11 @@ func (c *Client) CheckTransaction(trackedTx *chain.TrackedTx, timeout time.Durat
 	txHash := common.HexToHash(trackedTx.Hash)
 	receipt, err := c.WaitTransactionReceipt(txHash, timeout)
 	if err != nil {
-		return err
+		return fmt.Errorf("failed to get transaction receipt: %w", err)
 	}
 
-	if receipt.Status == types.ReceiptStatusFailed {
-		// TODO: 获取失败原因
-		trackedTx.Error = fmt.Errorf("transaction %s failed", trackedTx.Hash)
+	if receipt.Status == types.ReceiptStatusSuccessful {
+		trackedTx.Success = true
 	}
 
 	return nil

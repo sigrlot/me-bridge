@@ -2,6 +2,7 @@ package tron
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"math/big"
@@ -9,11 +10,12 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/fbsobreira/gotron-sdk/pkg/address"
+	"github.com/ethereum/go-ethereum/accounts/abi"
 	tronaddr "github.com/fbsobreira/gotron-sdk/pkg/address"
 	"github.com/fbsobreira/gotron-sdk/pkg/proto/api"
 	"github.com/fbsobreira/gotron-sdk/pkg/proto/core"
 	"google.golang.org/grpc"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/st-chain/me-bridge/chain"
 	"github.com/st-chain/me-bridge/log"
@@ -167,7 +169,7 @@ func (c *Client) LatestHeight() uint64 {
 }
 
 // GetBalance 获取账户余额
-func (c *Client) GetBalance(addr address.Address) (*big.Int, error) {
+func (c *Client) GetBalance(addr tronaddr.Address) (*big.Int, error) {
 	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
 	defer cancel()
 
@@ -180,7 +182,7 @@ func (c *Client) GetBalance(addr address.Address) (*big.Int, error) {
 }
 
 // GetAccountResource 获取账户资源
-func (c *Client) GetAccountResource(addr address.Address) (*api.AccountResourceMessage, error) {
+func (c *Client) GetAccountResource(addr tronaddr.Address) (*api.AccountResourceMessage, error) {
 	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
 	defer cancel()
 
@@ -189,8 +191,8 @@ func (c *Client) GetAccountResource(addr address.Address) (*api.AccountResourceM
 
 // TriggerConstantContract 触发常量合约
 func (c *Client) TriggerConstantContract(
-	from address.Address,
-	contract address.Address,
+	from tronaddr.Address,
+	contract tronaddr.Address,
 	data []byte,
 ) (*api.TransactionExtention, error) {
 	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
@@ -206,8 +208,8 @@ func (c *Client) TriggerConstantContract(
 
 // TriggerContract 触发合约
 func (c *Client) TriggerContract(
-	from address.Address,
-	contract address.Address,
+	from tronaddr.Address,
+	contract tronaddr.Address,
 	data []byte,
 ) (*api.TransactionExtention, error) {
 	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
@@ -221,10 +223,9 @@ func (c *Client) TriggerContract(
 	return c.client.TriggerContract(ctx, tx)
 }
 
-// BuildTx 构建未签名的交易（使用 ABI 编码）
+// BuildTx 构建未签名的交易
 func (c *Client) BuildTx(from tronaddr.Address, data []byte) (*api.TransactionExtention, error) {
-	// 解析合约地址
-	contractAddr, err := address.Base58ToAddress(c.contract.Address)
+	contractAddr, err := tronaddr.Base58ToAddress(c.contract.Address)
 	if err != nil {
 		return nil, fmt.Errorf("failed to decode contract address: %w", err)
 	}
@@ -232,14 +233,28 @@ func (c *Client) BuildTx(from tronaddr.Address, data []byte) (*api.TransactionEx
 	// 预执行交易
 	constantResult, err := c.TriggerConstantContract(from, contractAddr, data)
 	if err != nil {
-		return nil, fmt.Errorf("constant contract call failed: %w", err)
+		return nil, fmt.Errorf("contract call failed: %w", err)
 	}
+	result := string(constantResult.Result.GetMessage())
+
+	// 检查执行请求结果
 	if constantResult.Result == nil || !constantResult.Result.Result {
-		msg := "unknown error"
-		if constantResult.Result != nil {
-			msg = string(constantResult.Result.GetMessage())
+		return nil, fmt.Errorf("contract call failed: %s", result)
+	}
+
+	// 检查合约执行结果
+	if result == "REVERT opcode executed" {
+		var reason string
+		if len(constantResult.ConstantResult) > 0 && len(constantResult.ConstantResult[0]) > 0 {
+			if unpacked, err := abi.UnpackRevert(constantResult.ConstantResult[0]); err == nil && unpacked != "" {
+				reason = unpacked
+			} else {
+				reason = "0x" + hex.EncodeToString(constantResult.ConstantResult[0]) // 无法解析，显示原始hex
+			}
+		} else {
+			reason = "unknown error"
 		}
-		return nil, fmt.Errorf("constant contract validation failed: %s", msg)
+		return nil, fmt.Errorf("contract call reverted: %s", reason)
 	}
 
 	// 创建交易体
@@ -280,25 +295,37 @@ func (c *Client) SendTx(txExt *api.TransactionExtention, sign signer.TronSigner)
 	if err != nil {
 		return "", fmt.Errorf("failed to broadcast transaction: %w", err)
 	}
-
 	if !result.Result {
 		return "", fmt.Errorf("broadcast failed: %s", string(result.Message))
 	}
 
-	return hex.EncodeToString(txExt.Txid), nil
+	// 计算交易哈希（无法使用txExt.Txid）
+	txData, err := proto.Marshal(signedTx.GetRawData())
+	if err != nil {
+		return "", fmt.Errorf("failed to marshal raw data: %w", err)
+	}
+	txHash := sha256.Sum256(txData)
+
+	c.logger.Debug("Transaction sent", map[string]any{
+		"txHash": hex.EncodeToString(txHash[:]),
+	})
+
+	return hex.EncodeToString(txHash[:]), nil
 }
 
 // WaitTransactionInfo 等待交易上链并返回回执
-func (c *Client) WaitTransactionInfo(txHash []byte, timeout time.Duration) (*core.TransactionInfo, error) {
+func (c *Client) WaitTransactionInfo(txHash string, timeout time.Duration) (*core.TransactionInfo, error) {
 	ctx, cancel := context.WithTimeout(c.ctx, timeout)
 	defer cancel()
 
+	hash, err := hex.DecodeString(txHash)
+	if err != nil {
+		return nil, err
+	}
+
 	for {
 		// 查询交易信息
-		queryCtx, queryCancel := context.WithTimeout(c.ctx, c.timeout)
-		transactionInfo, err := c.client.GetTransactionInfoById(queryCtx, &api.BytesMessage{Value: txHash})
-		queryCancel()
-
+		transactionInfo, err := c.client.GetTransactionInfoById(ctx, &api.BytesMessage{Value: hash})
 		if err == nil && transactionInfo.Receipt != nil {
 			return transactionInfo, nil
 		}
@@ -314,38 +341,14 @@ func (c *Client) WaitTransactionInfo(txHash []byte, timeout time.Duration) (*cor
 
 // CheckTransaction 检查并更新交易状态
 func (c *Client) CheckTransaction(trackedTx *chain.TrackedTx, timeout time.Duration) error {
-	txHash, err := hex.DecodeString(trackedTx.Hash)
+	txInfo, err := c.WaitTransactionInfo(trackedTx.Hash, timeout)
 	if err != nil {
-		trackedTx.Success = false
-		trackedTx.Error = fmt.Errorf("invalid tx hash: %w", err)
-		return err
+		return fmt.Errorf("failed to get transaction receipt: %w", err)
 	}
 
-	txInfo, err := c.WaitTransactionInfo(txHash, timeout)
-	if err != nil {
-		// 交易未找到或查询失败
-		trackedTx.Success = false
-		trackedTx.Error = fmt.Errorf("failed to get transaction info: %w", err)
-		return err
-	}
-
-	// 检查交易回执
-	if txInfo.Receipt == nil {
-		trackedTx.Success = false
-		trackedTx.Error = fmt.Errorf("transaction receipt is nil")
-		return trackedTx.Error
-	}
-
-	// Result == SUCCESS 表示成功
-	if txInfo.Receipt.Result == core.Transaction_Result_SUCCESS {
+	if txInfo.Receipt != nil && txInfo.Receipt.Result == core.Transaction_Result_SUCCESS {
 		trackedTx.Success = true
-		trackedTx.Error = nil
-		return nil
 	}
 
-	// 交易失败
-	trackedTx.Success = false
-	trackedTx.Error = fmt.Errorf("transaction %s failed with result: %s",
-		trackedTx.Hash, txInfo.Receipt.Result.String())
-	return trackedTx.Error
+	return nil
 }

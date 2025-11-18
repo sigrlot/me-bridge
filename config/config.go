@@ -67,6 +67,7 @@ func (c *APIConfig) Verify() error {
 type RelayConfig struct {
 	Name      string          `yaml:"name" json:"name"`             // 跨链桥名称
 	GravityId string          `yaml:"gravity_id" json:"gravity_id"` // 跨链桥ID
+	Tokens    []TokenConfig   `yaml:"tokens" json:"tokens"`         // 支持跨链的代币
 	Source    *EndpointConfig `yaml:"source" json:"source"`         // 源端点配置
 	Target    *EndpointConfig `yaml:"target" json:"target"`         // 目标端点配置
 }
@@ -75,6 +76,14 @@ type RelayConfig struct {
 func (c *RelayConfig) Verify() error {
 	if c.Name == "" || c.GravityId == "" {
 		return errors.New("relay name and gravity_id cannot be empty")
+	}
+	if len(c.Tokens) == 0 {
+		return errors.New("tokens config is empty")
+	}
+	for i, token := range c.Tokens {
+		if err := token.Verify(); err != nil {
+			return fmt.Errorf("token[%d] error: %w", i, err)
+		}
 	}
 	if c.Source == nil || c.Target == nil {
 		return errors.New("source and target endpoint config cannot be nil")
@@ -85,6 +94,25 @@ func (c *RelayConfig) Verify() error {
 	if err := c.Target.Verify(); err != nil {
 		return fmt.Errorf("target endpoint error: %w", err)
 	}
+	return nil
+}
+
+// TokenConfig 定义支持跨链的代币配置
+type TokenConfig struct {
+	Symbol  string `yaml:"symbol" json:"symbol"`   // 代币符号
+	Decimal uint8  `yaml:"decimal" json:"decimal"` // 代币精度
+	Address string `yaml:"address" json:"address"` // 合约地址（当前留空）
+}
+
+// Verify 验证代币配置
+func (c *TokenConfig) Verify() error {
+	if c.Symbol == "" {
+		return errors.New("token symbol cannot be empty")
+	}
+	if c.Decimal == 0 {
+		return errors.New("token decimals cannot be zero")
+	}
+
 	return nil
 }
 

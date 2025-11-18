@@ -13,30 +13,35 @@ import (
 )
 
 func main() {
-	// 示例 1: BSC 到 ME 的跨链转账
-	// fmt.Println("=== BSC to ME Transaction Example ===")
-	// fmt.Println()
+	var err error
 
-	// err := BscToMeTransactionExample()
+	// 示例 1: BSC 到 ME 的跨链转账
+	// err = BscToMeTransactionExample()
 	// if err != nil {
 	// 	fmt.Printf("\n❌ BSC to ME Error: %v\n", err)
 	// 	return
 	// }
 
-	// fmt.Println("\n✅ BSC to ME transaction completed successfully!")
-	// fmt.Println()
-
 	// 示例 2: ME 到 BSC 的跨链转账
-	fmt.Println("\n=== ME to BSC Transaction Example ===")
-	fmt.Println()
+	// err = MeToBscTransactionExample()
+	// if err != nil {
+	// 	fmt.Printf("\n❌ ME to BSC Error: %v\n", err)
+	// 	return
+	// }
 
-	err := MeToBscTransactionExample()
+	// 示例 3: Tron 到 ME 的跨链转账
+	// err = TronToMeTransactionExample()
+	// if err != nil {
+	// 	fmt.Printf("\n❌ Tron to ME Error: %v\n", err)
+	// 	return
+	// }
+
+	// 示例 4: ME 到 Tron 的跨链转账
+	err = MeToTronTransactionExample()
 	if err != nil {
-		fmt.Printf("\n❌ ME to BSC Error: %v\n", err)
+		fmt.Printf("\n❌ BSC to ME Error: %v\n", err)
 		return
 	}
-
-	fmt.Println("\n✅ All transactions completed successfully!")
 }
 
 func BuildTxEth(chainId string, sequence, accountNumber uint64, privKey *ethsecp256k1.PrivKey, gasPrice string, gasLimit uint64, msgs []sdk.Msg) (*tx.TxRaw, error) {

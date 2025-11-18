@@ -32,7 +32,7 @@ func NewRelayWithConfig(conf *config.RelayConfig) (*relayer.Relayer, error) {
 		return nil, err
 	}
 
-	return relayer.NewRelayer(conf.Name, source, target), nil
+	return relayer.NewRelayer(conf.Name, conf.Tokens, source, target), nil
 }
 
 // NewEndpointWithConfig 使用配置创建端点

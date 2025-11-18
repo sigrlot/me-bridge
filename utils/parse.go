@@ -6,6 +6,7 @@ import (
 	"math/big"
 
 	"github.com/ethereum/go-ethereum/common"
+	tronaddr "github.com/fbsobreira/gotron-sdk/pkg/address"
 )
 
 // MustStringToBytes 字符串转字节切片
@@ -51,6 +52,7 @@ func SignatureToVRS(signature string) (byte, [32]byte, [32]byte, error) {
 	return v, r, s, nil
 }
 
+// ToBigInts 转换 uint64 切片为 big.Int 切片
 func ToBigInts(input []uint64) []*big.Int {
 	result := make([]*big.Int, len(input))
 	for i, v := range input {
@@ -59,10 +61,31 @@ func ToBigInts(input []uint64) []*big.Int {
 	return result
 }
 
-func ToAddresses(input []string) []common.Address {
+// ToUint64s 转换 big.Int 切片为 uint64 切片
+func ToUint64s(input []*big.Int) []uint64 {
+	result := make([]uint64, len(input))
+	for i, v := range input {
+		result[i] = v.Uint64()
+	}
+	return result
+}
+
+func ToEthAddresses(input []string) []common.Address {
 	result := make([]common.Address, len(input))
 	for i, v := range input {
 		result[i] = common.HexToAddress(v)
+	}
+	return result
+}
+
+func SliceBase58ToAddress(input []string) []tronaddr.Address {
+	result := make([]tronaddr.Address, len(input))
+	for i, v := range input {
+		addr, err := tronaddr.Base58ToAddress(v)
+		if err != nil {
+			panic(err)
+		}
+		result[i] = addr
 	}
 	return result
 }

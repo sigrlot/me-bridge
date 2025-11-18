@@ -19,7 +19,7 @@ import (
 	cosmostypes "github.com/cosmos/cosmos-sdk/types"
 )
 
-// BscToMeTransactionExample 完整的 sendToMe 交易发送示例
+// BscToMeTransactionExample 演示从 Bsc 链发送代币到 ME 链
 func BscToMeTransactionExample() error {
 	// BSC Testnet 配置
 	chainID := big.NewInt(97)
