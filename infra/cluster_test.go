@@ -14,7 +14,7 @@ func TestNewBaseCluster(t *testing.T) {
 	}
 	errCh := make(chan error, 10)
 
-	c := NewBaseCluster(nodes, time.Second, 10, errCh)
+	c := NewBaseCluster("test-network", nodes, time.Second, 10, errCh)
 
 	if c == nil {
 		t.Fatal("expected cluster to be created")
@@ -40,7 +40,7 @@ func TestCluster_ConcurrentAccess(t *testing.T) {
 		NewMockNode("node2", 200),
 	}
 	errCh := make(chan error, 10)
-	c := NewBaseCluster(nodes, 50*time.Millisecond, 10, errCh)
+	c := NewBaseCluster("test-network", nodes, 50*time.Millisecond, 10, errCh)
 
 	c.Start()
 	defer c.Stop()
@@ -113,7 +113,7 @@ func TestCluster_RandomBest(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			errCh := make(chan error, 10)
-			c := NewBaseCluster(tt.nodes, time.Second, 10, errCh)
+			c := NewBaseCluster("test-network", tt.nodes, time.Second, 10, errCh)
 			c.recomputeBest()
 
 			// 测试多次获取，确保返回的都是预期的节点
@@ -134,7 +134,7 @@ func TestCluster_RandomBest(t *testing.T) {
 // TestCluster_RandomBest_EmptyCluster 测试空集群的随机最佳节点
 func TestCluster_RandomBest_EmptyCluster(t *testing.T) {
 	errCh := make(chan error, 10)
-	c := NewBaseCluster([]Node{}, time.Second, 10, errCh)
+	c := NewBaseCluster("test-network", []Node{}, time.Second, 10, errCh)
 
 	best := c.RandomBest()
 	if best != nil {
@@ -149,7 +149,7 @@ func TestCluster_RandomBest_NoValidNodes(t *testing.T) {
 		NewMockNode("node2", 0),
 	}
 	errCh := make(chan error, 10)
-	c := NewBaseCluster(nodes, time.Second, 10, errCh)
+	c := NewBaseCluster("test-network", nodes, time.Second, 10, errCh)
 	c.recomputeBest()
 
 	best := c.RandomBest()
@@ -165,7 +165,7 @@ func TestCluster_Nodes(t *testing.T) {
 		NewMockNode("node2", 200),
 	}
 	errCh := make(chan error, 10)
-	c := NewBaseCluster(nodes, time.Second, 10, errCh)
+	c := NewBaseCluster("test-network", nodes, time.Second, 10, errCh)
 
 	got := c.Nodes()
 	if len(got) != 2 {
@@ -185,7 +185,7 @@ func TestCluster_SetNodes(t *testing.T) {
 		NewMockNode("node1", 100),
 	}
 	errCh := make(chan error, 10)
-	c := NewBaseCluster(initialNodes, time.Second, 10, errCh)
+	c := NewBaseCluster("test-network", initialNodes, time.Second, 10, errCh)
 
 	newNodes := []Node{
 		NewMockNode("node2", 200),
@@ -215,7 +215,7 @@ func TestCluster_MonitorLoop_UpdatesBest(t *testing.T) {
 
 	nodes := []Node{node1, node2}
 	errCh := make(chan error, 10)
-	c := NewBaseCluster(nodes, 50*time.Millisecond, 10, errCh)
+	c := NewBaseCluster("test-network", nodes, 50*time.Millisecond, 10, errCh)
 
 	c.Start()
 	defer c.Stop()
@@ -249,7 +249,7 @@ func TestCluster_RecomputeBest(t *testing.T) {
 
 	nodes := []Node{node1, node2, node3}
 	errCh := make(chan error, 10)
-	c := NewBaseCluster(nodes, time.Second, 10, errCh)
+	c := NewBaseCluster("test-network", nodes, time.Second, 10, errCh)
 
 	// 初始计算
 	c.recomputeBest()
@@ -274,7 +274,7 @@ func TestCluster_StartStop(t *testing.T) {
 		NewMockNode("node1", 100),
 	}
 	errCh := make(chan error, 10)
-	c := NewBaseCluster(nodes, 100*time.Millisecond, 10, errCh)
+	c := NewBaseCluster("test-network", nodes, 100*time.Millisecond, 10, errCh)
 
 	err := c.Start()
 	if err != nil {
@@ -305,7 +305,7 @@ func TestCluster_CheckHeightLag(t *testing.T) {
 
 	nodes := []Node{node1, node2}
 	errCh := make(chan error, 10)
-	c := NewBaseCluster(nodes, time.Second, 10, errCh)
+	c := NewBaseCluster("test-network", nodes, time.Second, 10, errCh)
 
 	// 设置 currentBest
 	c.currentBest = node1
@@ -345,14 +345,21 @@ func TestCluster_HandleError(t *testing.T) {
 		NewMockNode("node1", 100),
 	}
 	errCh := make(chan error, 10)
-	c := NewBaseCluster(nodes, time.Second, 10, errCh)
+	c := NewBaseCluster("test-network", nodes, time.Second, 10, errCh)
 
 	ctx := context.Background()
 	testErr := context.DeadlineExceeded
 	metadata := map[string]interface{}{"key": "value"}
 
-	err := c.HandleError(ctx, testErr, metadata)
-	if err != testErr {
-		t.Errorf("expected error to be returned as-is, got %v", err)
+	c.HandleError(ctx, testErr, metadata)
+
+	// Verify error is sent to errCh
+	select {
+	case err := <-errCh:
+		if err != testErr {
+			t.Errorf("expected error %v, got %v", testErr, err)
+		}
+	case <-time.After(100 * time.Millisecond):
+		t.Error("expected error to be sent to errCh")
 	}
 }

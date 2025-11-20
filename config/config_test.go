@@ -18,6 +18,12 @@ func TestServerConfig_Verify(t *testing.T) {
 				Relay: &RelayConfig{
 					Name:      "test-bridge",
 					GravityId: "test-gravity-id",
+					Tokens: []TokenConfig{
+						{
+							Symbol:  "ETH",
+							Decimal: 18,
+						},
+					},
 					Source: &EndpointConfig{
 						Type:         "source",
 						Network:      "ethereum",
@@ -215,8 +221,14 @@ func TestRelayConfig_Verify(t *testing.T) {
 			config: &RelayConfig{
 				Name:      "test-bridge",
 				GravityId: "test-gravity-id",
-				Source:    validEndpoint,
-				Target:    validEndpoint,
+				Tokens: []TokenConfig{
+					{
+						Symbol:  "ETH",
+						Decimal: 18,
+					},
+				},
+				Source: validEndpoint,
+				Target: validEndpoint,
 			},
 			wantErr: false,
 		},
@@ -247,6 +259,58 @@ func TestRelayConfig_Verify(t *testing.T) {
 			err := tt.config.Verify()
 			if (err != nil) != tt.wantErr {
 				t.Errorf("&RelayConfig.Verify() error = %v, wantErr %v", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+// TestTokenConfig_Verify 测试代币配置验证
+func TestTokenConfig_Verify(t *testing.T) {
+	tests := []struct {
+		name    string
+		config  *TokenConfig
+		wantErr bool
+	}{
+		{
+			name: "valid config with address",
+			config: &TokenConfig{
+				Symbol:  "USDT",
+				Decimal: 6,
+				Address: "0xB8c77482e45F1F44dE1745F52C74426C631bDD52",
+			},
+			wantErr: false,
+		},
+		{
+			name: "empty symbol",
+			config: &TokenConfig{
+				Symbol:  "",
+				Decimal: 6,
+			},
+			wantErr: true,
+		},
+		{
+			name: "zero decimals",
+			config: &TokenConfig{
+				Symbol:  "USDT",
+				Decimal: 0,
+			},
+			wantErr: true,
+		},
+		{
+			name: "empty symbol and zero decimals",
+			config: &TokenConfig{
+				Symbol:  "",
+				Decimal: 0,
+			},
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := tt.config.Verify()
+			if (err != nil) != tt.wantErr {
+				t.Errorf("TokenConfig.Verify() error = %v, wantErr %v", err, tt.wantErr)
 			}
 		})
 	}

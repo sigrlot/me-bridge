@@ -91,3 +91,36 @@ func (m *MockExecutor) SetInitError(err error) {
 func (m *MockExecutor) SetCloseError(err error) {
 	m.closeErr = err
 }
+
+// MockStateManager 是 StateManager 接口的 mock 实现
+type MockStateManager struct {
+	name string
+}
+
+func NewMockStateManager(name string) *MockStateManager {
+	return &MockStateManager{name: name}
+}
+
+func (m *MockStateManager) GetStartPoints() (height uint64, remoteHeight uint64, err error) {
+	return 100, 200, nil
+}
+
+func (m *MockStateManager) Init() error {
+	return nil
+}
+
+func (m *MockStateManager) Close() error {
+	return nil
+}
+
+func (m *MockStateManager) Name() string {
+	return m.name
+}
+
+func (m *MockStateManager) LatestHeight() uint64 {
+	return 1000
+}
+
+func (m *MockStateManager) GetName() string {
+	return m.name
+}

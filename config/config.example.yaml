@@ -6,27 +6,31 @@ api:
 
 # 中继器配置
 relays:
-  name: "bsc-me-bridge"
-  gravity_id: "eth-bsc-gravity-v1"
+  name: "bsc-me"
+  gravity_id: "me-tron-bridge"
+  tokens:
+    - symbol: "usdt"
+      decimal: 6
+      address: "TR3mAQTPjS3KUX54erC63w7CG2RGVRUCSX"
 
   # 源链配置
   source:
     type: "source"
-    network: "bsc"
-    chain_id: "97"
-    contract_address: "0xFcBC4D79F3e077ab7377317dC283eb7ac821c80a"
-    init_height: 1
+    network: "tron"
+    chain_id: "2494104990"
+    contract_address: "TCd9yAQcL4HBp25wneYac7AH7zAbpH5iXy"
+    init_height: 59816102
 
     # 解析配置
     parse_config:
       from_height: 0
       to_height: 0 # 0 表示持续监听
-      confirm_blocks: 12
+      confirm_blocks: 3
       parse_mode: "execute" # "store_only" 或 "execute"
 
     # 节点监控配置
     max_height_lag: 30
-    min_balance: "10000000000000000" # 0.01 BNB
+    min_balance: "0" # 0.01 BNB
     max_gas_price: 100000000000 # 100 Gwei
     max_tx_wait_time: 300
 
@@ -44,23 +48,17 @@ relays:
 
     # 客户端配置
     clients:
-      - name: "testnet-1"
-        grpc_url: "https://bsc-testnet-dataseed.bnbchain.org"
-        rpc_url: "https://bsc-testnet-dataseed.bnbchain.org"
-      # - name: "testnet-2"
-      #   grpc_url: "https://bsc-testnet.bnbchain.org"
-      #   rpc_url: "https://bsc-testnet.bnbchain.org"
-      # - name: "testnet-3"
-      #   grpc_url: "https://bsc-prebsc-dataseed.bnbchain.org"
-      #   rpc_url: "https://bsc-prebsc-dataseed.bnbchain.org"
-    timeout: 30 # 连接超时
+      - name: "testnet"
+        grpc_url: "grpc.shasta.trongrid.io:50051"
+        rpc_url: "https://api.shasta.trongrid.io"
+    timeout: 600 # 连接超时
 
   # 目标链配置
   target:
     type: "target"
     network: "meta"
-    chain_id: "mechain_100-1"
-    init_height: 1
+    chain_id: "me-chain"
+    init_height: 9679293
 
     # 解析配置
     parse_config:
@@ -68,6 +66,7 @@ relays:
       to_height: 0
       confirm_blocks: 3
       parse_mode: "execute"
+      is_ignore_error: false
 
     # 节点监控配置
     max_height_lag: 20
@@ -82,19 +81,20 @@ relays:
 
     # 费用计算器配置（可选）
     fee_calculator:
-      fixed_fee: "5000000"
       percentage_pay: "0"
+      fixed_fee: "0.01"
       min_fee: "0"
       max_fee: "500000000"
 
     # 客户端配置
     clients:
-      - name: "meta-local"
-        grpc_url: ""
-        rpc_url: "http://192.168.1.100:36657"
-        ws_url: ""
-
-    timeout: 30
+      # - name: "meta-local"
+      #   grpc_url: "localhost:8090"
+      #   rpc_url: "http://localhost:36657"
+      - name: "meta-uat"
+        grpc_url: "118.175.0.230:9090"
+        rpc_url: "http://118.175.0.230:26657"
+    timeout: 600
 
 # 价格预言机配置
 price_oracle:
@@ -109,9 +109,9 @@ price_oracle:
 
   update_interval: 60 # 更新间隔（秒），默认值：60
   price_age: 43200 # 价格有效期（秒），默认值：43200（12小时）
-  min_sources: 2 # 最少数据源数量，默认值：0（不限制数据源数量）
-  outlier_threshold: 0.1 # 离散性过滤偏差系数（0.1表示偏差10%），数据源必须>=3个才会生效，取值范围（0 ~ 1），默认值：0（不进行离散性过滤）
-  update_damping: 0.05 # 更新阻尼系数（0.05表示最大变化5%），取值范围（0 ~ 1），默认值：0（不进行阻尼限制）
+  min_sources: 0 # 最少数据源数量，默认值：0（不限制数据源数量）
+  outlier_threshold: 0 # 离散性过滤偏差系数（0.1表示偏差10%），数据源必须>=3个才会生效，取值范围（0 ~ 1），默认值：0（不进行离散性过滤）
+  update_damping: 0 # 更新阻尼系数（0.05表示最大变化5%），取值范围（0 ~ 1），默认值：0（不进行阻尼限制）
 
 # PostgreSQL 数据库配置
 postgres:
@@ -126,7 +126,7 @@ postgres:
 
 # 日志配置
 logger:
-  level: "info" # trace, debug, info, warn, error, fatal, panic
+  level: "debug" # trace, debug, info, warn, error, fatal, panic
   format: "beut" # json, console, beut
   output: "stdout" # stdout, stderr, file
   filename: "" # 当 output 为 file 时使用

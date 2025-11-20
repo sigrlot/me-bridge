@@ -351,7 +351,7 @@ func (c *LogConfig) Verify() error {
 	if !validLevels[c.Level] {
 		return errors.New("invalid log level")
 	}
-	validFormats := map[string]bool{"json": true, "console": true, "beut": true}
+	validFormats := map[string]bool{"json": true, "console": true, "beut": true, "ethereum": true}
 	if !validFormats[c.Format] {
 		return errors.New("invalid log format")
 	}

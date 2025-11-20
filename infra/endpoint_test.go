@@ -53,12 +53,12 @@ func TestEndpoint_Name(t *testing.T) {
 		{"tron", "137", "tron-137"},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.want, func(t *testing.T) {
+	for _, testCase := range tests {
+		t.Run(testCase.want, func(testingT *testing.T) {
 			mockCluster := &MockCluster{node: NewMockNode("test-node", 100)}
 			conf := &config.EndpointConfig{
-				Network: tt.network,
-				ChainID: tt.chainID,
+				Network: testCase.network,
+				ChainID: testCase.chainID,
 			}
 
 			builder := func(client Node, oracle price.Oracle, c *config.EndpointConfig) (relayer.Listener, relayer.Executor, error) {
@@ -68,8 +68,8 @@ func TestEndpoint_Name(t *testing.T) {
 			endpoint := NewEndpoint(mockCluster, conf, builder)
 			got := endpoint.Name()
 
-			if got != tt.want {
-				t.Errorf("Name() = %s, want %s", got, tt.want)
+			if got != testCase.want {
+				testingT.Errorf("Name() = %s, want %s", got, testCase.want)
 			}
 		})
 	}
@@ -117,10 +117,10 @@ func TestEndpoint_Refresh(t *testing.T) {
 	cluster := NewMockCluster(node)
 
 	// 创建测试builder，记录传入的节点
-	builder := func(_node Node, _oracle price.Oracle, _conf *config.EndpointConfig) (relayer.Listener, relayer.Executor, error) {
-		inputNode = _node
-		inputOracle = _oracle
-		inputConfig = _conf
+	builder := func(clientNode Node, priceOracle price.Oracle, endpointConfig *config.EndpointConfig) (relayer.Listener, relayer.Executor, error) {
+		inputNode = clientNode
+		inputOracle = priceOracle
+		inputConfig = endpointConfig
 		return relayer.NewMockListener("listener"), relayer.NewMockExecutor("executor"), nil
 	}
 
@@ -320,5 +320,34 @@ func TestEndpoint_StartStop(t *testing.T) {
 	// 验证清理
 	if !node.CloseCalled() {
 		t.Error("expected node.Close() to be called")
+	}
+}
+
+// TestEndpoint_GetStateManager 测试 GetStateManager 方法
+func TestEndpoint_GetStateManager(t *testing.T) {
+	endpoint := NewEndpoint(nil, &config.EndpointConfig{}, nil)
+
+	// 测试不支持状态管理器的节点
+	mockNode := NewMockNode("test-node", 100)
+	endpoint.currentClient = mockNode
+
+	ok, stateMgr := endpoint.GetStateManager()
+	if ok {
+		t.Error("expected GetStateManager to return false for non-StateManager node")
+	}
+	if stateMgr != nil {
+		t.Error("expected stateMgr to be nil for non-StateManager node")
+	}
+
+	// 测试支持状态管理器的节点
+	mockStateMgr := relayer.NewMockStateManager("test-state-manager")
+	endpoint.currentClient = mockStateMgr
+
+	ok, stateMgr = endpoint.GetStateManager()
+	if !ok {
+		t.Error("expected GetStateManager to return true for StateManager node")
+	}
+	if stateMgr != mockStateMgr {
+		t.Error("expected stateMgr to be the mock state manager")
 	}
 }

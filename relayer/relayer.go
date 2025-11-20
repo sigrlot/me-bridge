@@ -92,28 +92,28 @@ func (r *Relayer) Start() error {
 	}
 
 	// 创建源端点订阅
-	// if err := r.source.Listener().Subscribe(sourceHeight, r.sourceQueue); err != nil {
-	// 	return fmt.Errorf("failed to subscribe source listener: %w", err)
-	// }
+	if err := r.source.Listener().Subscribe(sourceHeight, r.sourceQueue); err != nil {
+		return fmt.Errorf("failed to subscribe source listener: %w", err)
+	}
 
 	// 创建目标端点订阅
 	if err := r.target.Listener().Subscribe(targetHeight, r.targetQueue); err != nil {
 		return fmt.Errorf("failed to subscribe target listener: %w", err)
 	}
 
-	// 启动远端处理器
-	// r.wg.Add(1)
-	// go r.processSourceLoop()
+	// 启动源端处理器
+	r.wg.Add(1)
+	go r.processSourceLoop()
 
 	// 启动目标端处理器
 	r.wg.Add(1)
 	go r.processTargetLoop()
 
 	// 启动定期批次构建
-	// r.wg.Add(1)
-	// go r.buildBatchLoop()
+	r.wg.Add(1)
+	go r.buildBatchLoop()
 
-	// 启动状态持久化
+	// 启动状态持久化（暂不使用）
 	// r.wg.Add(1)
 	// go r.stateLoop()
 
@@ -121,7 +121,7 @@ func (r *Relayer) Start() error {
 	r.wg.Add(1)
 	go r.errorLoop()
 
-	// 启动健康检查
+	// 启动健康检查（暂不使用）
 	// r.wg.Add(1)
 	// go r.stateCheck()
 

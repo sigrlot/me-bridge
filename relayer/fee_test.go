@@ -187,7 +187,7 @@ func TestComplexFeeCalculator_CalculateFee_UnknownToken(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Nil(t, fee)
-	assert.Equal(t, "token not found", err.Error())
+	assert.Equal(t, "failed to estimate value for fee calculation: token not found", err.Error())
 }
 
 // TestComplexFeeCalculator_CalculateFee_PriceOracleError 测试价格预言机返回错误
@@ -207,5 +207,5 @@ func TestComplexFeeCalculator_CalculateFee_PriceOracleError(t *testing.T) {
 
 	assert.Error(t, err)
 	assert.Nil(t, fee)
-	assert.Equal(t, "price oracle unavailable", err.Error())
+	assert.Equal(t, "failed to estimate value for fee calculation: price oracle unavailable", err.Error())
 }
