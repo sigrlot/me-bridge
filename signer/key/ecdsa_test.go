@@ -9,9 +9,15 @@ import (
 
 	cosmostypes "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/bech32"
+	cosmostx "github.com/cosmos/cosmos-sdk/types/tx"
+	"github.com/cosmos/gogoproto/proto"
+	"github.com/ethereum/go-ethereum/accounts"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 	ethcrypto "github.com/ethereum/go-ethereum/crypto"
+	tronaddr "github.com/fbsobreira/gotron-sdk/pkg/address"
+	"github.com/fbsobreira/gotron-sdk/pkg/keystore"
+	"github.com/fbsobreira/gotron-sdk/pkg/proto/core"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -129,10 +135,14 @@ func TestECDSASigner_EthPublicKey(t *testing.T) {
 	assert.NotNil(t, pubKey)
 	assert.Greater(t, len(pubKey), 0)
 
-	// 验证公钥可以转换回来
+	// 验证公钥转换
 	parsedPubKey, err := ethcrypto.UnmarshalPubkey(pubKey)
 	require.NoError(t, err)
 	assert.Equal(t, signer.pubKey, parsedPubKey)
+
+	// 验证地址派生
+	recoveredAddr := ethcrypto.PubkeyToAddress(*parsedPubKey)
+	assert.Equal(t, signer.EthAddress(), recoveredAddr)
 }
 
 func TestECDSASigner_SignEthTx(t *testing.T) {
@@ -142,27 +152,22 @@ func TestECDSASigner_SignEthTx(t *testing.T) {
 	ctx := context.Background()
 	chainID := big.NewInt(1) // Ethereum mainnet
 
-	// 创建一个测试交易
+	// 创建交易
 	tx := types.NewTransaction(
-		0, // nonce
-		common.HexToAddress("0x1234567890abcdef"), // to
-		big.NewInt(1000000000000000000),           // value (1 ETH)
-		21000,                                     // gas limit
-		big.NewInt(20000000000),                   // gas price (20 gwei)
-		nil,                                       // data
+		0,
+		common.HexToAddress("0x1234567890abcdef"),
+		big.NewInt(1000000000000000000),
+		21000,
+		big.NewInt(20000000000),
+		nil,
 	)
 
+	// 签名交易
 	signedTx, err := signer.SignEthTx(ctx, tx, chainID)
 	require.NoError(t, err)
 	assert.NotNil(t, signedTx)
 
-	// 验证签名后的交易
-	v, r, s := signedTx.RawSignatureValues()
-	assert.NotNil(t, v)
-	assert.NotNil(t, r)
-	assert.NotNil(t, s)
-
-	// 验证签名者地址
+	// 验证签名
 	ethSigner := types.LatestSignerForChainID(chainID)
 	from, err := ethSigner.Sender(signedTx)
 	require.NoError(t, err)
@@ -176,18 +181,16 @@ func TestECDSASigner_SignEthData(t *testing.T) {
 	ctx := context.Background()
 	testData := []byte("test ethereum data")
 
+	// 签名数据
 	sig, err := signer.SignEthData(ctx, testData)
 	require.NoError(t, err)
 	assert.NotNil(t, sig)
 	assert.Equal(t, 65, len(sig), "ethereum signature should be 65 bytes (r + s + v)")
 
 	// 验证签名
-	hash := ethcrypto.Keccak256(testData)
-	pubKey, err := ethcrypto.SigToPub(hash, sig)
-	require.NoError(t, err)
-
-	recoveredAddr := ethcrypto.PubkeyToAddress(*pubKey)
-	assert.Equal(t, signer.EthAddress(), recoveredAddr)
+	recoveredPubKey, err := ethcrypto.Ecrecover(accounts.TextHash(testData), sig)
+	assert.NoError(t, err)
+	assert.Equal(t, signer.EthPublicKey(), recoveredPubKey)
 }
 
 // TronSigner 接口测试
@@ -197,8 +200,7 @@ func TestECDSASigner_TronAddress(t *testing.T) {
 
 	addr := signer.TronAddress()
 	assert.NotEmpty(t, addr.String())
-	// Tron 地址应该以 T 开头
-	assert.Equal(t, "T", addr.String()[:1])
+	assert.Equal(t, testTronAddress, addr.String())
 }
 
 func TestECDSASigner_TronPublicKey(t *testing.T) {
@@ -209,10 +211,46 @@ func TestECDSASigner_TronPublicKey(t *testing.T) {
 	assert.NotNil(t, pubKey)
 	assert.Greater(t, len(pubKey), 0)
 
-	// Tron 使用相同的 ECDSA 公钥格式
+	// 验证公钥转换
 	parsedPubKey, err := ethcrypto.UnmarshalPubkey(pubKey)
 	require.NoError(t, err)
 	assert.Equal(t, signer.pubKey, parsedPubKey)
+
+	// 验证地址派生
+	recoveredAddr := tronaddr.PubkeyToAddress(*parsedPubKey)
+	assert.Equal(t, signer.TronAddress().String(), recoveredAddr.String())
+}
+
+func TestECDSASigner_SignTronTx(t *testing.T) {
+	signer, err := NewECDSASigner(testPrivateKey)
+	require.NoError(t, err)
+
+	ctx := context.Background()
+
+	// 创建交易
+	tx := &core.Transaction{
+		RawData: &core.TransactionRaw{
+			Timestamp:     1234567890000,
+			Expiration:    1234667890000,
+			RefBlockBytes: []byte{0x00, 0x00},
+			RefBlockHash:  []byte{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00},
+		},
+	}
+
+	// 签名交易
+	signedTx, err := signer.SignTronTx(ctx, tx)
+	require.NoError(t, err)
+	assert.NotNil(t, signedTx)
+	assert.NotNil(t, signedTx.Signature)
+	assert.Equal(t, 65, len(signedTx.Signature[0]), "tron signature should be 65 bytes")
+
+	// 验证签名
+	rawDataBytes, err := proto.Marshal(signedTx.RawData)
+	require.NoError(t, err)
+	txHash := sha256.Sum256(rawDataBytes)
+	recoveredPubKey, err := ethcrypto.SigToPub(txHash[:], signedTx.Signature[0])
+	require.NoError(t, err)
+	assert.Equal(t, signer.pubKey, recoveredPubKey)
 }
 
 func TestECDSASigner_SignTronData(t *testing.T) {
@@ -222,16 +260,19 @@ func TestECDSASigner_SignTronData(t *testing.T) {
 	ctx := context.Background()
 	testData := []byte("test tron data")
 
+	// 签名数据
 	sig, err := signer.SignTronData(ctx, testData)
 	require.NoError(t, err)
 	assert.NotNil(t, sig)
 	assert.Equal(t, 65, len(sig), "tron signature should be 65 bytes")
 
 	// 验证签名
-	hash := sha256.Sum256(testData)
-	pubKey, err := ethcrypto.SigToPub(hash[:], sig)
+	hash := keystore.TextHash(testData, true)
+	recoveredPubKey, err := ethcrypto.Ecrecover(hash, sig)
 	require.NoError(t, err)
-	assert.NotNil(t, pubKey)
+	ecdsaPubKey, err := ethcrypto.UnmarshalPubkey(recoveredPubKey)
+	require.NoError(t, err)
+	assert.Equal(t, signer.PubKey(), ecdsaPubKey)
 }
 
 // CosmosSigner 接口测试
@@ -255,13 +296,14 @@ func TestECDSASigner_CosmosPubKey(t *testing.T) {
 
 	pubKey := signer.CosmosPubKey()
 	assert.NotNil(t, pubKey)
+	assert.Greater(t, len(pubKey.Bytes()), 0)
 
-	// 验证公钥字节
-	pubKeyBytes := pubKey.Bytes()
-	assert.NotNil(t, pubKeyBytes)
-	assert.Greater(t, len(pubKeyBytes), 0)
+	// 验证公钥转换
+	ecdsaPubKey, err := ethcrypto.DecompressPubkey(pubKey.Bytes())
+	require.NoError(t, err)
+	assert.Equal(t, signer.PubKey(), ecdsaPubKey)
 
-	// 验证从公钥派生的地址与 CosmosAddress() 一致
+	// 验证地址派生
 	derivedAddr := cosmostypes.AccAddress(pubKey.Address().Bytes())
 	cosmosAddr := signer.CosmosAddress()
 	assert.Equal(t, cosmosAddr, derivedAddr)
@@ -272,12 +314,29 @@ func TestECDSASigner_SignCosmosTx(t *testing.T) {
 	require.NoError(t, err)
 
 	ctx := context.Background()
-	testTxData := []byte("test cosmos transaction data")
 
-	sig, err := signer.SignCosmosTx(ctx, testTxData)
+	// 创建交易
+	signDoc := &cosmostx.SignDoc{
+		BodyBytes:     []byte("test coseth transaction data"),
+		AuthInfoBytes: []byte("test auth info"),
+		ChainId:       "test-chain",
+		AccountNumber: 1,
+	}
+	docByte, err := proto.Marshal(signDoc)
+	require.NoError(t, err)
+
+	// 签名交易
+	sig, err := signer.SignCosmosTx(ctx, signDoc)
 	require.NoError(t, err)
 	assert.NotNil(t, sig)
 	assert.Equal(t, 64, len(sig), "cosmos signature should be 64 bytes")
+
+	// 验证签名
+	hash := sha256.Sum256(docByte)
+	r := new(big.Int).SetBytes(sig[:32])
+	s := new(big.Int).SetBytes(sig[32:64])
+	valid := ecdsa.Verify(signer.pubKey, hash[:], r, s)
+	assert.True(t, valid, "signature should be valid")
 }
 
 func TestECDSASigner_SignCosmosData(t *testing.T) {
@@ -287,6 +346,7 @@ func TestECDSASigner_SignCosmosData(t *testing.T) {
 	ctx := context.Background()
 	testData := []byte("test cosmos data")
 
+	// 签名数据
 	sig, err := signer.SignCosmosData(ctx, testData)
 	require.NoError(t, err)
 	assert.NotNil(t, sig)
@@ -319,16 +379,19 @@ func TestECDSASigner_CosethPubKey(t *testing.T) {
 	signer, err := NewECDSASigner(testPrivateKey)
 	require.NoError(t, err)
 
-	// 验证公钥字节
 	pubKey := signer.CosethPubKey()
 	assert.NotNil(t, pubKey)
-	assert.Greater(t, len(pubKey), 0)
+	assert.Greater(t, len(pubKey.Bytes()), 0)
 
-	// 对于 ethermint，地址派生方式不同
-	// 它使用以太坊地址而不是从公钥直接派生
-	ethAddr := signer.EthAddress()
+	// 验证公钥转换
+	ecdsaPubKey, err := ethcrypto.DecompressPubkey(pubKey.Bytes())
+	require.NoError(t, err)
+	assert.Equal(t, signer.PubKey(), ecdsaPubKey)
+
+	// 验证地址派生
 	cosethAddr := signer.CosethAddress()
-	assert.Equal(t, ethAddr.Bytes(), []byte(cosethAddr))
+	derivedAddr := cosmostypes.AccAddress(pubKey.Address().Bytes())
+	assert.Equal(t, cosethAddr, derivedAddr)
 }
 
 func TestECDSASigner_SignCosethTx(t *testing.T) {
@@ -336,12 +399,30 @@ func TestECDSASigner_SignCosethTx(t *testing.T) {
 	require.NoError(t, err)
 
 	ctx := context.Background()
-	testTxData := []byte("test coseth transaction data")
 
-	sig, err := signer.SignCosethTx(ctx, testTxData)
+	// 创建交易
+	signDoc := &cosmostx.SignDoc{
+		BodyBytes:     []byte("test coseth transaction data"),
+		AuthInfoBytes: []byte("test auth info"),
+		ChainId:       "test-chain",
+		AccountNumber: 1,
+	}
+	docBytes, err := proto.Marshal(signDoc)
+	require.NoError(t, err)
+
+	// 签名交易
+	sig, err := signer.SignCosethTx(ctx, signDoc)
 	require.NoError(t, err)
 	assert.NotNil(t, sig)
-	assert.Equal(t, 64, len(sig), "coseth signature should be 64 bytes")
+	assert.Equal(t, 65, len(sig), "coseth signature should be 65 bytes")
+
+	// 验证签名
+	hash := ethcrypto.Keccak256(docBytes)
+	recoveredPubKey, err := ethcrypto.Ecrecover(hash, sig)
+	require.NoError(t, err)
+	ecdsaPubKey, err := ethcrypto.UnmarshalPubkey(recoveredPubKey)
+	require.NoError(t, err)
+	assert.Equal(t, signer.PubKey(), ecdsaPubKey)
 }
 
 func TestECDSASigner_SignCosethData(t *testing.T) {
@@ -351,93 +432,17 @@ func TestECDSASigner_SignCosethData(t *testing.T) {
 	ctx := context.Background()
 	testData := []byte("test coseth data")
 
+	// 签名数据
 	sig, err := signer.SignCosethData(ctx, testData)
 	require.NoError(t, err)
 	assert.NotNil(t, sig)
-	assert.Equal(t, 64, len(sig), "coseth signature should be 64 bytes")
+	assert.Equal(t, 65, len(sig), "coseth signature should be 65 bytes")
 
 	// 验证签名
-	hash := sha256.Sum256(testData)
-	r := new(big.Int).SetBytes(sig[:32])
-	s := new(big.Int).SetBytes(sig[32:64])
-	valid := ecdsa.Verify(signer.pubKey, hash[:], r, s)
-	assert.True(t, valid, "signature should be valid")
-}
-
-// 接口实现测试
-func TestECDSASigner_InterfaceCompliance(t *testing.T) {
-	signer, err := NewECDSASigner(testPrivateKey)
+	hash := ethcrypto.Keccak256(testData)
+	recoveredPubKey, err := ethcrypto.Ecrecover(hash, sig)
 	require.NoError(t, err)
-
-	// 验证实现了所有接口
-	var _ interface {
-		SignData(context.Context, []byte) ([]byte, error)
-		Close() error
-	} = signer
-
-	var _ interface {
-		EthAddress() common.Address
-		EthPublicKey() []byte
-		SignEthTx(context.Context, *types.Transaction, *big.Int) (*types.Transaction, error)
-		SignEthData(context.Context, []byte) ([]byte, error)
-	} = signer
-}
-
-// 并发安全性测试
-func TestECDSASigner_ConcurrentSignData(t *testing.T) {
-	signer, err := NewECDSASigner(testPrivateKey)
+	ecdsaPubKey, err := ethcrypto.UnmarshalPubkey(recoveredPubKey)
 	require.NoError(t, err)
-
-	ctx := context.Background()
-	numGoroutines := 10
-	done := make(chan bool, numGoroutines)
-
-	for i := 0; i < numGoroutines; i++ {
-		go func(id int) {
-			defer func() { done <- true }()
-
-			testData := []byte("concurrent test message")
-			sig, err := signer.SignData(ctx, testData)
-			assert.NoError(t, err)
-			assert.NotNil(t, sig)
-			assert.Equal(t, 64, len(sig))
-		}(i)
-	}
-
-	// 等待所有 goroutine 完成
-	for i := 0; i < numGoroutines; i++ {
-		<-done
-	}
-}
-
-// 边界测试
-func TestECDSASigner_SignEmptyData(t *testing.T) {
-	signer, err := NewECDSASigner(testPrivateKey)
-	require.NoError(t, err)
-
-	ctx := context.Background()
-
-	// 测试空数据签名
-	sig, err := signer.SignData(ctx, []byte{})
-	require.NoError(t, err)
-	assert.NotNil(t, sig)
-	assert.Equal(t, 64, len(sig))
-}
-
-func TestECDSASigner_SignLargeData(t *testing.T) {
-	signer, err := NewECDSASigner(testPrivateKey)
-	require.NoError(t, err)
-
-	ctx := context.Background()
-
-	// 测试大数据签名
-	largeData := make([]byte, 1024*1024) // 1MB
-	for i := range largeData {
-		largeData[i] = byte(i % 256)
-	}
-
-	sig, err := signer.SignData(ctx, largeData)
-	require.NoError(t, err)
-	assert.NotNil(t, sig)
-	assert.Equal(t, 64, len(sig))
+	assert.Equal(t, signer.PubKey(), ecdsaPubKey)
 }

@@ -8,12 +8,14 @@ import (
 	"net"
 	"sync"
 
+	"github.com/cosmos/cosmos-sdk/crypto/keys/secp256k1"
 	cryptotypes "github.com/cosmos/cosmos-sdk/crypto/types"
 	cosmostypes "github.com/cosmos/cosmos-sdk/types"
 	cosmostx "github.com/cosmos/cosmos-sdk/types/tx"
 	"github.com/ethereum/go-ethereum/common"
 	ethtypes "github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/rlp"
+	"github.com/evmos/ethermint/crypto/ethsecp256k1"
 	"github.com/fbsobreira/gotron-sdk/pkg/address"
 	"github.com/fbsobreira/gotron-sdk/pkg/proto/core"
 	"github.com/st-chain/me-bridge/log"
@@ -314,9 +316,8 @@ func (c *Client) CosmosPubKey() cryptotypes.PubKey {
 		return nil
 	}
 
-	// 返回 secp256k1 公钥 - 需要导入正确的包
-	// TODO: 实现具体的公钥类型转换
-	return nil
+	// 返回 secp256k1 公钥
+	return &secp256k1.PubKey{Key: resp.PublicKey}
 }
 
 // SignCosmosTx 使用远程签名器对 Cosmos 交易进行签名
@@ -398,9 +399,8 @@ func (c *Client) CosethPubKey() cryptotypes.PubKey {
 		return nil
 	}
 
-	// 返回 ethsecp256k1 公钥 - 需要导入正确的包
-	// TODO: 实现具体的公钥类型转换
-	return nil
+	// 返回 ethsecp256k1 公钥
+	return &ethsecp256k1.PubKey{Key: resp.PublicKey}
 }
 
 // SignCosethTx 使用远程签名器对 Coseth 交易进行签名

@@ -2,6 +2,7 @@ package ipc
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -258,7 +259,7 @@ func (s *Server) handleGetPublicKey(params map[string]interface{}) *GetPublicKey
 
 // handleSignEthTx 处理签名以太坊交易请求
 func (s *Server) handleSignEthTx(ctx context.Context, params map[string]interface{}) *SignEthTxResponse {
-	rawTx, err := s.extractBytes(params, "raw_tx")
+	tx_data, err := s.extractBytes(params, "tx_data")
 	if err != nil {
 		return &SignEthTxResponse{Error: err.Error()}
 	}
@@ -280,7 +281,7 @@ func (s *Server) handleSignEthTx(ctx context.Context, params map[string]interfac
 
 	// 解码交易
 	var ethTx ethtypes.Transaction
-	if err := rlp.DecodeBytes(rawTx, &ethTx); err != nil {
+	if err := rlp.DecodeBytes(tx_data, &ethTx); err != nil {
 		return &SignEthTxResponse{Error: fmt.Sprintf("failed to decode transaction: %v", err)}
 	}
 
@@ -321,7 +322,7 @@ func (s *Server) handleSignEthData(ctx context.Context, params map[string]interf
 
 // handleSignTronTx 处理签名 Tron 交易请求
 func (s *Server) handleSignTronTx(ctx context.Context, params map[string]interface{}) *SignTronTxResponse {
-	rawTx, err := s.extractBytes(params, "raw_tx")
+	tx_data, err := s.extractBytes(params, "tx_data")
 	if err != nil {
 		return &SignTronTxResponse{Error: err.Error()}
 	}
@@ -333,7 +334,7 @@ func (s *Server) handleSignTronTx(ctx context.Context, params map[string]interfa
 
 	// 解码交易
 	var tronTx troncore.Transaction
-	if err := proto.Unmarshal(rawTx, &tronTx); err != nil {
+	if err := proto.Unmarshal(tx_data, &tronTx); err != nil {
 		return &SignTronTxResponse{Error: fmt.Sprintf("failed to decode transaction: %v", err)}
 	}
 
@@ -479,7 +480,7 @@ func (s *Server) extractBytes(params map[string]interface{}, key string) ([]byte
 		return v, nil
 	case string:
 		// Base64 解码
-		return []byte(v), nil
+		return base64.StdEncoding.DecodeString(v)
 	case []interface{}:
 		// JSON 数组形式的字节
 		result := make([]byte, len(v))

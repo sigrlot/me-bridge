@@ -70,6 +70,7 @@ func runSignerService(cmd *cobra.Command, args []string) {
 		"eth_address":    signer.EthAddress().Hex(),
 		"tron_address":   signer.TronAddress().String(),
 		"cosmos_address": signer.CosmosAddress().String(),
+		"coseth_addrss":  signer.CosethAddress().String(),
 	})
 
 	// 创建 IPC 服务器
