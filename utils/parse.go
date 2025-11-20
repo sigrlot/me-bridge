@@ -4,13 +4,10 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math/big"
-
-	"github.com/ethereum/go-ethereum/common"
-	tronaddr "github.com/fbsobreira/gotron-sdk/pkg/address"
 )
 
-// MustStringToBytes 字符串转字节切片
-func MustStringToBytes(s string) []byte {
+// StringToBytes 字符串转字节切片
+func StringToBytes(s string) []byte {
 	b, err := hex.DecodeString(s)
 	if err != nil {
 		panic(err)
@@ -18,8 +15,8 @@ func MustStringToBytes(s string) []byte {
 	return b
 }
 
-// MustStringToUint64 字符串转uint64
-func MustStringToUint64(s string) uint64 {
+// StringToUint64 字符串转uint64
+func StringToUint64(s string) uint64 {
 	var v uint64
 	_, err := fmt.Sscan(s, &v)
 	if err != nil {
@@ -29,10 +26,10 @@ func MustStringToUint64(s string) uint64 {
 }
 
 // SignatureToVRS 解析签名为 v, r, s
-func SignatureToVRS(signature string) (byte, [32]byte, [32]byte, error) {
+func SignatureToVRS(signature string) (byte, [32]byte, [32]byte) {
 	sigBytes, err := hex.DecodeString(signature)
 	if err != nil {
-		return 0, [32]byte{}, [32]byte{}, fmt.Errorf("failed to decode signature: %w", err)
+		panic(fmt.Errorf("failed to decode signature: %w", err))
 	}
 
 	if len(sigBytes) != 65 {
@@ -49,11 +46,11 @@ func SignatureToVRS(signature string) (byte, [32]byte, [32]byte, error) {
 		v += 27
 	}
 
-	return v, r, s, nil
+	return v, r, s
 }
 
-// ToBigInts 转换 uint64 切片为 big.Int 切片
-func ToBigInts(input []uint64) []*big.Int {
+// SliceUint64ToBigInt 转换 uint64 切片为 big.Int 切片
+func SliceUint64ToBigInt(input []uint64) []*big.Int {
 	result := make([]*big.Int, len(input))
 	for i, v := range input {
 		result[i] = new(big.Int).SetUint64(v)
@@ -61,8 +58,8 @@ func ToBigInts(input []uint64) []*big.Int {
 	return result
 }
 
-// ToUint64s 转换 big.Int 切片为 uint64 切片
-func ToUint64s(input []*big.Int) []uint64 {
+// SliceBigIntToUint64 转换 big.Int 切片为 uint64 切片
+func SliceBigIntToUint64(input []*big.Int) []uint64 {
 	result := make([]uint64, len(input))
 	for i, v := range input {
 		result[i] = v.Uint64()
@@ -70,22 +67,22 @@ func ToUint64s(input []*big.Int) []uint64 {
 	return result
 }
 
-func ToEthAddresses(input []string) []common.Address {
-	result := make([]common.Address, len(input))
+func SliceStringToBigInt(input []string) []*big.Int {
+	result := make([]*big.Int, len(input))
 	for i, v := range input {
-		result[i] = common.HexToAddress(v)
+		bigIntValue, ok := new(big.Int).SetString(v, 10)
+		if !ok {
+			panic(fmt.Errorf("failed to convert string to big.Int: %s", v))
+		}
+		result[i] = bigIntValue
 	}
 	return result
 }
 
-func SliceBase58ToAddress(input []string) []tronaddr.Address {
-	result := make([]tronaddr.Address, len(input))
+func SliceBigIntToString(input []*big.Int) []string {
+	result := make([]string, len(input))
 	for i, v := range input {
-		addr, err := tronaddr.Base58ToAddress(v)
-		if err != nil {
-			panic(err)
-		}
-		result[i] = addr
+		result[i] = v.String()
 	}
 	return result
 }

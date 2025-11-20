@@ -8,21 +8,24 @@ import (
 	tronaddr "github.com/fbsobreira/gotron-sdk/pkg/address"
 )
 
-func BytesToTronBase58(address []byte) string {
-	if len(address) > 21 {
-		address = address[len(address)-21:]
+func BytesToTronBase58(input []byte) string {
+	if len(input) > 21 {
+		input = input[len(input)-21:]
 	}
-	if len(address) == 20 {
-		address = append([]byte{0x41}, address...)
+	if len(input) == 20 {
+		input = append([]byte{0x41}, input...)
+	}
+	if len(input) != 21 {
+		panic(fmt.Errorf("invalid tron address length: %d", len(input)))
 	}
 
-	return tronaddr.Address(address).String()
+	return tronaddr.Address(input).String()
 }
 
-func HexToTronBase58(input string) (string, error) {
+func HexToTronBase58(input string) string {
 	address, err := hex.DecodeString(input)
 	if err != nil {
-		return "", fmt.Errorf("failed to decode hex string: %w", err)
+		panic(fmt.Errorf("failed to decode hex string: %w", err))
 	}
 
 	// 增加Tron地址前缀
@@ -30,13 +33,38 @@ func HexToTronBase58(input string) (string, error) {
 		address = append([]byte{0x41}, address...)
 	}
 
-	return tronaddr.Address(address).String(), nil
+	return tronaddr.Address(address).String()
 }
 
-func Base58ToEthHex(input string) (string, error) {
+func SliceHexToEthAddress(input []string) []common.Address {
+	result := make([]common.Address, len(input))
+	for i, v := range input {
+		result[i] = common.HexToAddress(v)
+	}
+	return result
+}
+
+func Base58ToTronAddress(input string) tronaddr.Address {
 	address, err := tronaddr.Base58ToAddress(input)
 	if err != nil {
-		return "", fmt.Errorf("failed to decode base58 string: %w", err)
+		panic(fmt.Errorf("failed to decode base58 string: %w", err))
+	}
+	return address
+}
+
+func SliceBase58ToTronAddress(input []string) []tronaddr.Address {
+	result := make([]tronaddr.Address, len(input))
+	for i, v := range input {
+		addr := Base58ToTronAddress(v)
+		result[i] = addr
+	}
+	return result
+}
+
+func Base58ToEthHex(input string) string {
+	address, err := tronaddr.Base58ToAddress(input)
+	if err != nil {
+		panic(fmt.Errorf("failed to decode base58 string: %w", err))
 	}
 
 	// 去掉地址前缀
@@ -44,11 +72,11 @@ func Base58ToEthHex(input string) (string, error) {
 		address = address[1:]
 	}
 
-	return hex.EncodeToString(address), nil
+	return hex.EncodeToString(address)
 }
 
-func MustBase58ToEthAddress(address string) common.Address {
-	tronAddr, err := tronaddr.Base58ToAddress(address)
+func Base58ToEthAddress(input string) common.Address {
+	tronAddr, err := tronaddr.Base58ToAddress(input)
 	if err != nil {
 		panic(fmt.Errorf("failed to decode base58 address: %w", err))
 	}
@@ -59,10 +87,10 @@ func MustBase58ToEthAddress(address string) common.Address {
 	return common.BytesToAddress(tronAddr)
 }
 
-func SliceBase58ToEthAddress(addresses []string) []common.Address {
-	result := make([]common.Address, len(addresses))
-	for i, addr := range addresses {
-		result[i] = MustBase58ToEthAddress(addr)
+func SliceBase58ToEthAddress(input []string) []common.Address {
+	result := make([]common.Address, len(input))
+	for i, addr := range input {
+		result[i] = Base58ToEthAddress(addr)
 	}
 
 	return result
