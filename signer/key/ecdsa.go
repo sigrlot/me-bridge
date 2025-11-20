@@ -112,7 +112,7 @@ func (s *ECDSASigner) SignEthData(ctx context.Context, data []byte) ([]byte, err
 	hash := accounts.TextHash(data)
 	signature, err := crypto.Sign(hash, s.priKey)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("keysigner: failed to sign ethereum data: %w", err)
 	}
 	return signature, nil
 }

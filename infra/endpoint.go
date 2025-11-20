@@ -41,10 +41,13 @@ func NewEndpoint(clus Cluster, conf *config.EndpointConfig, builder ClientBuilde
 // Start 启动端点的集群监控
 func (e *Endpoint) Start() error {
 	e.logger.Info("Endpoint starting")
-	err := e.cluster.Start()
+
+	if err := e.cluster.Start(); err != nil {
+		return fmt.Errorf("failed to start cluster: %w", err)
+	}
 
 	e.logger.Info("Endpoint started")
-	return err
+	return nil
 }
 
 // Stop 关闭端点的监听器和执行器

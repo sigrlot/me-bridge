@@ -1,6 +1,7 @@
 package relayer
 
 import (
+	"fmt"
 	"math/big"
 
 	"github.com/st-chain/me-bridge/oracle/price"
@@ -36,7 +37,7 @@ func NewComplexFeeCalculator(priceOracle price.Oracle, fixedFee, percentage, min
 func (c *ComplexFeeCalculator) CalculateFee(token types.TokenType, amount *big.Float) (*big.Float, error) {
 	value, err := c.priceOracle.EstimateValue(token, amount)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to estimate value for fee calculation: %w", err)
 	}
 
 	// 计算百分比费用

@@ -1,6 +1,8 @@
 package model
 
 import (
+	"fmt"
+
 	"gorm.io/gorm"
 )
 
@@ -27,7 +29,7 @@ func CreateRelay(db *gorm.DB, relay *Relay) error {
 func GetRelayByID(db *gorm.DB, id uint) (*Relay, error) {
 	var relay Relay
 	if err := db.First(&relay, id).Error; err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to get relay by ID %d: %w", id, err)
 	}
 	return &relay, nil
 }
@@ -36,7 +38,7 @@ func GetRelayByID(db *gorm.DB, id uint) (*Relay, error) {
 func GetRelayByName(db *gorm.DB, name string) (*Relay, error) {
 	var relay Relay
 	if err := db.Where("name = ?", name).First(&relay).Error; err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to get relay by name %s: %w", name, err)
 	}
 	return &relay, nil
 }

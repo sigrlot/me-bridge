@@ -92,7 +92,7 @@ func (c *Client) SignData(ctx context.Context, data []byte) ([]byte, error) {
 	if err := c.call("SignData", map[string]interface{}{
 		"data": data,
 	}, &resp); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to call SignData IPC method: %w", err)
 	}
 
 	if resp.Error != "" {
@@ -153,7 +153,7 @@ func (c *Client) SignEthTx(ctx context.Context, tx *ethtypes.Transaction, chainI
 		"tx_data":  txData,
 		"chain_id": BigIntToString(chainID),
 	}, &resp); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to call SignEthTx IPC method: %w", err)
 	}
 
 	if resp.Error != "" {
@@ -175,7 +175,7 @@ func (c *Client) SignEthData(ctx context.Context, data []byte) ([]byte, error) {
 	if err := c.call("SignEthData", map[string]interface{}{
 		"data": data,
 	}, &resp); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to call SignEthData IPC method: %w", err)
 	}
 
 	if resp.Error != "" {
@@ -241,7 +241,7 @@ func (c *Client) SignTronTx(ctx context.Context, tx *core.Transaction) (*core.Tr
 	if err := c.call("SignTronTx", map[string]interface{}{
 		"tx_data": txData,
 	}, &resp); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to call SignTronTx IPC method: %w", err)
 	}
 
 	if resp.Error != "" {
@@ -263,7 +263,7 @@ func (c *Client) SignTronData(ctx context.Context, data []byte) ([]byte, error) 
 	if err := c.call("SignTronData", map[string]interface{}{
 		"data": data,
 	}, &resp); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to call SignTronData IPC method: %w", err)
 	}
 
 	if resp.Error != "" {
@@ -331,7 +331,7 @@ func (c *Client) SignCosmosTx(ctx context.Context, signDoc *cosmostx.SignDoc) ([
 	if err := c.call("SignCosmosTx", map[string]interface{}{
 		"sign_doc": signDocBytes,
 	}, &resp); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to call SignCosmosTx IPC method: %w", err)
 	}
 
 	if resp.Error != "" {
@@ -347,7 +347,7 @@ func (c *Client) SignCosmosData(ctx context.Context, data []byte) ([]byte, error
 	if err := c.call("SignCosmosData", map[string]interface{}{
 		"data": data,
 	}, &resp); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to call SignCosmosData IPC method: %w", err)
 	}
 
 	if resp.Error != "" {
@@ -415,7 +415,7 @@ func (c *Client) SignCosethTx(ctx context.Context, signDoc *cosmostx.SignDoc) ([
 	if err := c.call("SignCosethTx", map[string]interface{}{
 		"sign_doc": signDocBytes,
 	}, &resp); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to call SignCosethTx IPC method: %w", err)
 	}
 
 	if resp.Error != "" {
@@ -431,7 +431,7 @@ func (c *Client) SignCosethData(ctx context.Context, data []byte) ([]byte, error
 	if err := c.call("SignCosethData", map[string]interface{}{
 		"data": data,
 	}, &resp); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to call SignCosethData IPC method: %w", err)
 	}
 
 	if resp.Error != "" {

@@ -1,6 +1,7 @@
 package model
 
 import (
+	"fmt"
 	"time"
 
 	"gorm.io/gorm"
@@ -37,7 +38,7 @@ func CreateTx(db *gorm.DB, tx *Tx) error {
 func GetTxByID(db *gorm.DB, id uint) (*Tx, error) {
 	var tx Tx
 	if err := db.First(&tx, id).Error; err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to get transaction by ID %d: %w", id, err)
 	}
 	return &tx, nil
 }

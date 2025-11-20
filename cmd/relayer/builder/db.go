@@ -24,13 +24,13 @@ func NewDBFromConfig(conf *config.PostgresConfig) (*gorm.DB, error) {
 	)
 	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to connect to database: %w", err)
 	}
 
 	// 设置连接池参数
 	sqlDB, err := db.DB()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to get sql.DB from gorm DB: %w", err)
 	}
 
 	if conf.MaxOpenConns == 0 {

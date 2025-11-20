@@ -34,7 +34,7 @@ func NewFileStateStore(relayName string) *FileStateStore {
 // Load 从文件加载状态
 func (s *FileStateStore) Load() (*RelayStatus, error) {
 	if _, err := os.Stat(s.filePath); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to stat state file: %w", err)
 	}
 	data, err := os.ReadFile(s.filePath)
 	if err != nil {

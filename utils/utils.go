@@ -1,6 +1,7 @@
 package utils
 
 import (
+	"fmt"
 	"time"
 
 	"google.golang.org/grpc"
@@ -32,7 +33,7 @@ func NewGrpcClient(target string, timeout time.Duration) (*grpc.ClientConn, erro
 		),
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to connect to grpc target: %w", err)
 	}
 
 	return conn, nil

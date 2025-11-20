@@ -134,7 +134,7 @@ func (c *Client) updateState() error {
 	block, err := c.client.GetNowBlock2(ctx, &api.EmptyMessage{})
 	if err != nil {
 		c.logger.Warn("Failed to update latest height", map[string]any{"error": err.Error()})
-		return err
+		return fmt.Errorf("failed to get latest block: %w", err)
 	}
 
 	height := uint64(block.GetBlockHeader().GetRawData().GetNumber())
@@ -178,7 +178,7 @@ func (c *Client) GetBalance(addr tronaddr.Address) (*big.Int, error) {
 
 	account, err := c.client.GetAccount(ctx, &core.Account{Address: addr.Bytes()})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to get account: %w", err)
 	}
 
 	return big.NewInt(account.GetBalance()), nil
@@ -323,7 +323,7 @@ func (c *Client) WaitTransactionInfo(txHash string, timeout time.Duration) (*cor
 
 	hash, err := hex.DecodeString(txHash)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to decode transaction hash: %w", err)
 	}
 
 	for {

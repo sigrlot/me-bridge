@@ -85,7 +85,7 @@ func (s *Server) Start() error {
 func (s *Server) Stop() error {
 	close(s.quit)
 	if err := s.listener.Close(); err != nil {
-		return err
+		return fmt.Errorf("failed to close listener: %w", err)
 	}
 	s.wg.Wait()
 	return nil

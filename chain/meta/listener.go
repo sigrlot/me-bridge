@@ -3,7 +3,6 @@ package meta
 import (
 	"context"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"math/big"
 	"sync"
@@ -11,7 +10,6 @@ import (
 	"time"
 
 	comettypes "github.com/cometbft/cometbft/rpc/core/types"
-	bridgerr "github.com/st-chain/me-bridge/errors"
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/relayer"
 	"github.com/st-chain/me-bridge/utils"
@@ -259,14 +257,6 @@ func (l *EventListener) parseBlock(height int64) ([]relayer.Message, error) {
 		for _, event := range txResult.TxResult.Events {
 			msg, err := l.parseEvent(ctx, event, height, hex.EncodeToString(tx.Hash()))
 			if err != nil {
-				if errors.Is(err, bridgerr.ErrNotEnoughConfirmations) {
-					l.logger.Warn("Insufficient confirmations", map[string]any{
-						"event":  event.Type,
-						"height": fmt.Sprintf("%v", height),
-					})
-					continue
-				}
-
 				l.logger.Error("Failed to parse event", map[string]any{
 					"height": fmt.Sprintf("%v", height),
 					"type":   event.Type,
@@ -379,7 +369,7 @@ func (l *EventListener) parseRelayerSetConfirmEvent(ctx context.Context, event a
 			"nonce":   msg.NewRelayerNonce,
 			"error":   err.Error(),
 		})
-		return nil, err
+		return nil, fmt.Errorf("failed to get relayer set confirm by nonce: %w", err)
 	}
 
 	// 解析签名信息
@@ -418,16 +408,16 @@ func (l *EventListener) parseRelayerSetConfirmEvent(ctx context.Context, event a
 		msg.Ss = append(msg.Ss, s)
 	}
 
-	// 判断确认权重阈值
+	// 判断确认权重阈值，权重不足则忽略该事件
 	// TODO: 目前验证人不全的情况下，合约checkpoint逻辑过不了？
 	if ConfirmPowerSum.Cmp(l.currentRelayer.Quorum.Load()) < 0 {
-		l.logger.Error("not enough power confirmations for relayer set update", map[string]any{
+		l.logger.Info("Ignore RelayerSetConfirmEvent, not enough power confirmations ", map[string]any{
 			"network":      msg.RawEvent.Network,
-			"nonce":        msg.NewRelayerNonce,
+			"relayerNonce": msg.NewRelayerNonce,
 			"confirmPower": ConfirmPowerSum.String(),
 			"threshold":    l.currentRelayer.Quorum.Load().String(),
 		})
-		return nil, fmt.Errorf("%w: got %s, need %s", bridgerr.ErrNotEnoughConfirmations, ConfirmPowerSum.String(), l.currentRelayer.Quorum.Load().String())
+		return nil, nil
 	}
 
 	// 获取CurrentRelayer集合信息
@@ -442,7 +432,7 @@ func (l *EventListener) parseRelayerSetConfirmEvent(ctx context.Context, event a
 			"nonce":   msg.CurrentRelayerNonce,
 			"error":   err.Error(),
 		})
-		return nil, err
+		return nil, fmt.Errorf("failed to get relayer set confirm by nonce: %w", err)
 	}
 
 	// 从缓存中获取 power 信息
@@ -547,7 +537,7 @@ func (l *EventListener) parseOutgoingBatchConfirmEvent(ctx context.Context, even
 			"nonce":         rawEvent.BatchNonce,
 			"error":         err.Error(),
 		})
-		return nil, err
+		return nil, fmt.Errorf("failed to get batch info: %w", err)
 	}
 
 	// 设置batch交易信息
@@ -569,7 +559,7 @@ func (l *EventListener) parseOutgoingBatchConfirmEvent(ctx context.Context, even
 			"nonce":   rawEvent.BatchNonce,
 			"error":   err.Error(),
 		})
-		return nil, err
+		return nil, fmt.Errorf("failed to get relayer set request: %w", err)
 	}
 
 	// 解析relay集合权重
@@ -591,7 +581,7 @@ func (l *EventListener) parseOutgoingBatchConfirmEvent(ctx context.Context, even
 			"nonce":         rawEvent.BatchNonce,
 			"error":         err.Error(),
 		})
-		return nil, err
+		return nil, fmt.Errorf("failed to get batch confirms: %w", err)
 	}
 
 	// 解析relay确认信息
@@ -623,14 +613,14 @@ func (l *EventListener) parseOutgoingBatchConfirmEvent(ctx context.Context, even
 	// 判断确认权重阈值
 	quorum := l.currentRelayer.Quorum.Load()
 	if quorum != nil && confirmPowerSum.Cmp(quorum) < 0 {
-		l.logger.Error("not enough power confirmations for outgoing batch", map[string]any{
+		l.logger.Info("Ignore OutgoingBatchConfirmEvent, not enough power confirmations", map[string]any{
 			"network":       rawEvent.Network,
 			"tokenContract": rawEvent.TokenContract,
 			"batchNonce":    rawEvent.BatchNonce,
 			"confirmPower":  confirmPowerSum.String(),
 			"threshold":     quorum.String(),
 		})
-		return nil, fmt.Errorf("%w: got %s, need %s", bridgerr.ErrNotEnoughConfirmations, confirmPowerSum.String(), quorum.String())
+		return nil, nil
 	}
 
 	msg.CompositeNonce = [2]uint64{l.currentRelayer.Nonce.Load(), rawEvent.BatchNonce}
@@ -665,7 +655,7 @@ func (l *EventListener) updateRelayerCache() error {
 			"network": network,
 			"error":   err.Error(),
 		})
-		return err
+		return fmt.Errorf("failed to get relayer set request: %w", err)
 	}
 
 	powerSum := big.NewInt(0)
@@ -676,7 +666,7 @@ func (l *EventListener) updateRelayerCache() error {
 
 	quorum, err := utils.CalculateQuorum(powerSum)
 	if err != nil {
-		return err
+		return fmt.Errorf("failed to calculate relayer power quorum: %w", err)
 	}
 	l.currentRelayer.Quorum.Store(quorum)
 	l.currentRelayer.Nonce.Store(resp.RelayerSet.Nonce)

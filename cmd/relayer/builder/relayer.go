@@ -23,13 +23,13 @@ func NewRelayWithConfig(conf *config.RelayConfig) (*relayer.Relayer, error) {
 	// 创建源端点
 	source, err := NewEndpointWithConfig(bridgeInfo, conf.Source, errCh)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to create source endpoint: %w", err)
 	}
 
 	// 创建目标端点
 	target, err := NewEndpointWithConfig(bridgeInfo, conf.Target, errCh)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to create target endpoint: %w", err)
 	}
 
 	return relayer.NewRelayer(conf.Name, conf.Tokens, source, target), nil

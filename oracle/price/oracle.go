@@ -200,13 +200,13 @@ func (o *PriceOracle) updatePrice(ctx context.Context, token types.TokenType) (*
 	// 从所有交易所获取价格
 	pricePoints, err := o.fetchPricesFromExchanges(ctx, token)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to fetch prices from exchanges for token %s: %w", token, err)
 	}
 
 	// 应用过滤器
 	filteredPrices, err := o.filter.Filter(pricePoints)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to filter prices for token %s: %w", token, err)
 	}
 
 	// 计算加权中位数
@@ -452,7 +452,7 @@ func (o *PriceOracle) calculateConfidence(prices []PricePoint) float64 {
 func (o *PriceOracle) EstimateValue(token types.TokenType, amount *big.Float) (*big.Float, error) {
 	price, err := o.GetPrice(o.ctx, token)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to get price for token %s: %w", token, err)
 	}
 
 	// 计算估值：amount * price

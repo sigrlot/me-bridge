@@ -92,7 +92,7 @@ func NewBSCBuilderWithConfig(client infra.Node, oracle price.Oracle, conf *confi
 	}
 	feeCalculator, err := NewFeeCalculatorFromConfig(oracle, conf.FeeCalculator)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf("failed to create fee calculator: %w", err)
 	}
 	txTrackr := chain.NewTxTracker(conf.Network, BSCClient, time.Duration(conf.MaxTxWaitTime)*time.Second)
 
@@ -104,7 +104,7 @@ func NewBSCBuilderWithConfig(client infra.Node, oracle price.Oracle, conf *confi
 		txTrackr,
 	)
 
-	return listener, executor, err
+	return listener, executor, nil
 }
 
 // NewTronClientWithConfig 使用配置创建Tron客户端
@@ -137,7 +137,7 @@ func NewTronBuilderWithConfig(client infra.Node, oracle price.Oracle, conf *conf
 	// 创建执行器
 	signer, err := SignerFactory(conf.Type, conf.Signer)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf("failed to create signer: %w", err)
 	}
 	tronSigner, ok := signer.(sign.TronSigner)
 	if !ok {
@@ -146,7 +146,7 @@ func NewTronBuilderWithConfig(client infra.Node, oracle price.Oracle, conf *conf
 
 	feeCalculator, err := NewFeeCalculatorFromConfig(oracle, conf.FeeCalculator)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf("failed to create fee calculator: %w", err)
 	}
 
 	minBalance := big.NewInt(0)
@@ -167,7 +167,7 @@ func NewTronBuilderWithConfig(client infra.Node, oracle price.Oracle, conf *conf
 		txTrackr,
 	)
 
-	return listener, executor, err
+	return listener, executor, nil
 }
 
 // NewMetaClientWithConfig 使用配置创建Meta客户端
@@ -194,7 +194,7 @@ func NewMetaBuilderWithConfig(client infra.Node, oracle price.Oracle, conf *conf
 
 	signer, err := SignerFactory(conf.Type, conf.Signer)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf("failed to create signer: %w", err)
 	}
 	cosethSigner, ok := signer.(sign.CosethSigner)
 	if !ok {
@@ -209,7 +209,7 @@ func NewMetaBuilderWithConfig(client infra.Node, oracle price.Oracle, conf *conf
 
 	feeCalculator, err := NewFeeCalculatorFromConfig(oracle, conf.FeeCalculator)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf("failed to create fee calculator: %w", err)
 	}
 	txTrackr := chain.NewTxTracker(conf.Network, metaClient, time.Duration(conf.MaxTxWaitTime)*time.Second)
 

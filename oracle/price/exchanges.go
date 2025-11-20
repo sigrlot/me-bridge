@@ -73,18 +73,18 @@ func (e *BinanceExchange) GetPrice(ctx context.Context, token types.TokenType) (
 
 	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to create HTTP request for Binance price: %w", err)
 	}
 
 	resp, err := e.client.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to execute HTTP request to Binance API: %w", err)
 	}
 	defer resp.Body.Close()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to read response body from Binance API: %w", err)
 	}
 
 	var result struct {
@@ -93,7 +93,7 @@ func (e *BinanceExchange) GetPrice(ctx context.Context, token types.TokenType) (
 	}
 
 	if err := json.Unmarshal(body, &result); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to parse Binance API response: %w", err)
 	}
 
 	price, ok := new(big.Float).SetString(result.Price)
@@ -156,18 +156,18 @@ func (e *OKXExchange) GetPrice(ctx context.Context, token types.TokenType) (*Pri
 
 	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to create HTTP request for OKX price: %w", err)
 	}
 
 	resp, err := e.client.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to execute HTTP request to OKX API: %w", err)
 	}
 	defer resp.Body.Close()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to read response body from OKX API: %w", err)
 	}
 
 	var result struct {
@@ -187,7 +187,7 @@ func (e *OKXExchange) GetPrice(ctx context.Context, token types.TokenType) (*Pri
 	}
 
 	if err := json.Unmarshal(body, &result); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to parse OKX API response: %w", err)
 	}
 
 	if result.Code != "0" || len(result.Data) == 0 {
@@ -254,18 +254,18 @@ func (e *HuobiExchange) GetPrice(ctx context.Context, token types.TokenType) (*P
 
 	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to create HTTP request for Huobi price: %w", err)
 	}
 
 	resp, err := e.client.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to execute HTTP request to Huobi API: %w", err)
 	}
 	defer resp.Body.Close()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to read response body from Huobi API: %w", err)
 	}
 
 	var result struct {
@@ -280,7 +280,7 @@ func (e *HuobiExchange) GetPrice(ctx context.Context, token types.TokenType) (*P
 	}
 
 	if err := json.Unmarshal(body, &result); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to parse Huobi API response: %w", err)
 	}
 
 	if result.Status != "ok" {
@@ -357,24 +357,24 @@ func (e *UniswapExchange) GetPrice(ctx context.Context, token types.TokenType) (
 
 	jsonBody, err := json.Marshal(requestBody)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to marshal GraphQL query for Uniswap: %w", err)
 	}
 
 	req, err := http.NewRequestWithContext(ctx, "POST", e.baseURL, strings.NewReader(string(jsonBody)))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to create HTTP request for Uniswap price: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := e.client.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to execute HTTP request to Uniswap GraphQL API: %w", err)
 	}
 	defer resp.Body.Close()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to read response body from Uniswap GraphQL API: %w", err)
 	}
 
 	var result struct {
@@ -387,7 +387,7 @@ func (e *UniswapExchange) GetPrice(ctx context.Context, token types.TokenType) (
 	}
 
 	if err := json.Unmarshal(body, &result); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to parse Uniswap GraphQL response: %w", err)
 	}
 
 	if len(result.Data.Pools) == 0 {

@@ -7,7 +7,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/st-chain/me-bridge/errors"
 	"github.com/st-chain/me-bridge/log"
 )
 
@@ -100,7 +99,7 @@ func (c *BaseCluster) Start() error {
 				"node":  node.Name(),
 				"error": err.Error(),
 			})
-			return err
+			return fmt.Errorf("failed to initialize node %s: %w", node.Name(), err)
 		}
 	}
 
@@ -135,7 +134,7 @@ func (c *BaseCluster) Stop() error {
 				"node":  node.Name(),
 				"error": err.Error(),
 			})
-			return err
+			return fmt.Errorf("failed to close node %s: %w", node.Name(), err)
 		}
 	}
 
@@ -255,7 +254,7 @@ func (c *BaseCluster) recomputeBest() error {
 			c.logger.Error("error checking height lag", map[string]any{
 				"error": err.Error(),
 			})
-			return err
+			return fmt.Errorf("error checking height lag: %w", err)
 		}
 	}
 
@@ -280,8 +279,8 @@ func (c *BaseCluster) checkHeightLag(bestHeight uint64) error {
 		// 发送错误信号
 		// TODO: 自动替换请求路由的节点，无需发送错误信号
 		select {
-		case c.errCh <- fmt.Errorf("%w: node=%s, currentHeight=%d, bestHeight=%d, lag=%d",
-			errors.ErrNodeLagging, c.currentBest.Name(), c.currentBest.LatestHeight(), bestHeight, bestHeight-c.currentBest.LatestHeight()):
+		case c.errCh <- fmt.Errorf("node is lagging behind cluster: node=%s, currentHeight=%d, bestHeight=%d, lag=%d",
+			c.currentBest.Name(), c.currentBest.LatestHeight(), bestHeight, bestHeight-c.currentBest.LatestHeight()):
 		default:
 			c.logger.Error("error channel is full, skipping lag notification", map[string]any{
 				"node":          c.currentBest.Name(),

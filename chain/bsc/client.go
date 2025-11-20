@@ -88,7 +88,7 @@ func (c *Client) Init() error {
 	// 连接 BSC 节点
 	client, err := ethclient.Dial(c.rpcuri)
 	if err != nil {
-		return err
+		return fmt.Errorf("failed to dial client: %w", err)
 	}
 	c.client = client
 
@@ -145,7 +145,7 @@ func (c *Client) updateState() error {
 	header, err := c.client.HeaderByNumber(ctx, nil)
 	if err != nil {
 		c.logger.Warn("Failed to update latest height", map[string]any{"error": err.Error()})
-		return err
+		return fmt.Errorf("failed to update latest height: %w", err)
 	}
 	c.currentHeight.Store(header.Number.Uint64())
 
@@ -153,7 +153,7 @@ func (c *Client) updateState() error {
 	gasPrice, err := c.client.SuggestGasPrice(ctx)
 	if err != nil {
 		c.logger.Warn("Failed to update gas price", map[string]any{"error": err.Error()})
-		return err
+		return fmt.Errorf("failed to update gas price: %w", err)
 	}
 
 	// 应用 Gas Price 上限

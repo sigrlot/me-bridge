@@ -65,7 +65,7 @@ func StartAction(ctx *cli.Context) error {
 	// 初始化价格预言机
 	priceOracle, err := builder.NewPriceOracleFromConfig(serverConfig.Oracle)
 	if err != nil {
-		return err
+		return fmt.Errorf("failed to create price oracle: %w", err)
 	}
 	price.SetRootOracle(priceOracle)
 	log.Info("init root price oracle successfully", map[string]interface{}{
@@ -106,7 +106,7 @@ func StartAction(ctx *cli.Context) error {
 		log.Error("failed to stop relayer", map[string]interface{}{
 			"error": err.Error(),
 		})
-		return err
+		return fmt.Errorf("failed to stop relayer: %w", err)
 	}
 
 	log.Info("me-bridge relayer stopped successfully", nil)
