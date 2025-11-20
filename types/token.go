@@ -8,8 +8,6 @@ const (
 	TokenBNB  TokenType = "BNB"
 	TokenTRON TokenType = "TRX"
 	TokenMEC  TokenType = "MEC"
-	TokenUSDT TokenType = "USDT" // 仅用于测试 // TODO: 删除
-	TokenUSDC TokenType = "USDC" // 仅用于测试
 )
 
 // 代币精度
@@ -17,8 +15,6 @@ var TokenDecimals = map[TokenType]int64{
 	TokenBNB:  18,
 	TokenTRON: 6,
 	TokenMEC:  8,
-	TokenUSDT: 6, // 仅用于测试
-	TokenUSDC: 6, // 仅用于测试
 }
 
 // 网络的代币类型

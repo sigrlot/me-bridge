@@ -140,10 +140,10 @@ func (e *TransactionExecutor) executeRelaySetUpdateMsg(ctx context.Context, msg 
 	// 编码参数
 	data, err := method.Inputs.Pack(
 		address.SliceBase58ToEthAddress(msg.NewRelayers),
-		utils.ToBigInts(msg.NewPowers),
+		utils.SliceUint64ToBigInt(msg.NewPowers),
 		new(big.Int).SetUint64(msg.NewRelayerNonce),
 		address.SliceBase58ToEthAddress(msg.CurrentRelayers),
-		utils.ToBigInts(msg.CurrentPowers),
+		utils.SliceUint64ToBigInt(msg.CurrentPowers),
 		new(big.Int).SetUint64(msg.CurrentRelayerNonce),
 		msg.Vs,
 		msg.Rs,
@@ -209,15 +209,15 @@ func (e *TransactionExecutor) executeOutgoingBatchMsg(ctx context.Context, msg *
 
 	data, err := method.Inputs.Pack(
 		address.SliceBase58ToEthAddress(msg.Relayers),
-		utils.ToBigInts(msg.Powers),
+		utils.SliceUint64ToBigInt(msg.Powers),
 		msg.Vs,
 		msg.Rs,
 		msg.Ss,
-		utils.ToBigInts(msg.Amounts),
+		utils.SliceStringToBigInt(msg.Amounts),
 		address.SliceBase58ToEthAddress(msg.Receivers),
-		utils.ToBigInts(msg.Fees),
+		utils.SliceStringToBigInt(msg.Fees),
 		compositeNonce,
-		address.MustBase58ToEthAddress(msg.RawEvent.TokenContract),
+		address.Base58ToEthAddress(msg.RawEvent.TokenContract),
 		new(big.Int).SetUint64(msg.BatchTimeout),
 		common.BytesToAddress(e.signer.TronAddress().Bytes()),
 	)

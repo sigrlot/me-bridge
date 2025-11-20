@@ -2,6 +2,7 @@ package meta
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"math/big"
@@ -9,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	comettypes "github.com/cometbft/cometbft/rpc/core/types"
 	bridgerr "github.com/st-chain/me-bridge/errors"
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/relayer"
@@ -211,26 +213,51 @@ func (l *EventListener) parseBlock(height int64) ([]relayer.Message, error) {
 
 	msgs := []relayer.Message{}
 
-	block, err := l.client.rpcClient.Block(ctx, &height)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get block %d: %w", height, err)
+	// 获取区块，失败重试
+	var block *comettypes.ResultBlock
+	var err error
+	for i := range 3 {
+		block, err = l.client.rpcClient.Block(ctx, &height)
+		if err == nil {
+			break
+		}
+
+		// 记录重试日志
+		l.logger.Warn("Failed to fetch block, retrying...", map[string]any{
+			"height": fmt.Sprintf("%v", height),
+			"retry":  i + 1,
+			"error":  err.Error(),
+		})
+
+		time.Sleep(2 * time.Second) // 等待2秒后重试
 	}
 
 	// 解析区块中的所有交易
 	for _, tx := range block.Block.Data.Txs {
-		// 查询交易结果
-		txResult, err := l.client.rpcClient.Tx(ctx, tx.Hash(), true)
-		if err != nil {
-			l.logger.Error("Failed to fetch tx result", map[string]any{
+
+		// 查询交易，失败重试
+		var txResult *comettypes.ResultTx
+		var err error
+		for i := range 3 {
+			txResult, err = l.client.rpcClient.Tx(ctx, tx.Hash(), true)
+			if err == nil {
+				break
+			}
+
+			// 记录重试日志
+			l.logger.Warn("Failed to fetch transaction, retrying...", map[string]any{
 				"height": fmt.Sprintf("%v", height),
+				"txHash": fmt.Sprintf("%X", tx.Hash()),
+				"retry":  i + 1,
 				"error":  err.Error(),
 			})
-			continue
+
+			time.Sleep(2 * time.Second) // 等待2秒后重试
 		}
 
 		// 解析交易中的事件
 		for _, event := range txResult.TxResult.Events {
-			msg, err := l.parseEvent(ctx, height, event)
+			msg, err := l.parseEvent(ctx, event, height, hex.EncodeToString(tx.Hash()))
 			if err != nil {
 				if errors.Is(err, bridgerr.ErrNotEnoughConfirmations) {
 					l.logger.Warn("Insufficient confirmations", map[string]any{
@@ -266,27 +293,27 @@ func (l *EventListener) parseBlock(height int64) ([]relayer.Message, error) {
 }
 
 // parseEvent 解析事件并返回 relayer.Message
-func (l *EventListener) parseEvent(ctx context.Context, height int64, event abcitypes.Event) (msg relayer.Message, err error) {
+func (l *EventListener) parseEvent(ctx context.Context, event abcitypes.Event, height int64, txHash string) (msg relayer.Message, err error) {
 	switch event.Type {
 	case gravitypes.EventTypeRelayerSetUpdate:
 		// relay更新事件
-		return l.parseRelayerSetUpdateEvent(ctx, event)
+		return l.parseRelayerSetUpdateEvent(ctx, event, height, txHash)
 	case gravitypes.EventTypeRelayerSetConfirm:
 		// relay更新确认事件
-		return l.parseRelayerSetConfirmEvent(ctx, event)
+		return l.parseRelayerSetConfirmEvent(ctx, event, height, txHash)
 	case gravitypes.EventTypeOutgoingBatch:
 		// 批量转账事件
-		return l.parseOutgoingBatchEvent(ctx, event)
+		return l.parseOutgoingBatchEvent(ctx, event, height, txHash)
 	case gravitypes.EventTypeOutgoingBatchConfirm:
 		// 批量转账确认事件
-		return l.parseOutgoingBatchConfirmEvent(ctx, event)
+		return l.parseOutgoingBatchConfirmEvent(ctx, event, height, txHash)
 	}
 
 	return msg, nil
 }
 
 // parseRelayerSetUpdateEvent 解析relay集合更新事件
-func (l *EventListener) parseRelayerSetUpdateEvent(ctx context.Context, event abcitypes.Event) (*relayer.RelaySetConfirmMsg, error) {
+func (l *EventListener) parseRelayerSetUpdateEvent(ctx context.Context, event abcitypes.Event, height int64, txHash string) (*relayer.RelaySetConfirmMsg, error) {
 	msg := &relayer.RelaySetConfirmMsg{}
 
 	// 解析事件
@@ -295,9 +322,9 @@ func (l *EventListener) parseRelayerSetUpdateEvent(ctx context.Context, event ab
 		case sdk.AttributeKeyModule:
 			msg.Network = attr.Value
 		case gravitypes.AttributeKeyRelayerSetNonce:
-			msg.RelayerNonce = utils.MustStringToUint64(attr.Value)
+			msg.RelayerNonce = utils.StringToUint64(attr.Value)
 		case gravitypes.AttributeKeyRelayerSetLen:
-			msg.Len = utils.MustStringToUint64(attr.Value)
+			msg.Len = utils.StringToUint64(attr.Value)
 		}
 	}
 	if !msg.Verify() {
@@ -311,6 +338,8 @@ func (l *EventListener) parseRelayerSetUpdateEvent(ctx context.Context, event ab
 
 	// 记录日志
 	l.logger.Info("Parsed RelayerSetUpdateEvent", map[string]any{
+		"height":       height,
+		"txHash":       txHash,
 		"network":      msg.Network,
 		"relayerNonce": msg.RelayerNonce,
 		"len":          msg.Len,
@@ -320,7 +349,7 @@ func (l *EventListener) parseRelayerSetUpdateEvent(ctx context.Context, event ab
 }
 
 // parseRelayerSetConfirmEvent 解析relay集合确认事件
-func (l *EventListener) parseRelayerSetConfirmEvent(ctx context.Context, event abcitypes.Event) (*relayer.RelaySetUpdateMsg, error) {
+func (l *EventListener) parseRelayerSetConfirmEvent(ctx context.Context, event abcitypes.Event, height int64, txHash string) (*relayer.RelaySetUpdateMsg, error) {
 	ctx, cancel := context.WithTimeout(ctx, l.client.timeout)
 	defer cancel()
 
@@ -383,14 +412,7 @@ func (l *EventListener) parseRelayerSetConfirmEvent(ctx context.Context, event a
 		msg.NewRelayers = append(msg.NewRelayers, confirm.ExternalAddress)
 
 		// 解析签名
-		v, r, s, err := utils.SignatureToVRS(confirm.Signature)
-		if err != nil {
-			l.logger.Error("failed to parse signature", map[string]any{
-				"signature": confirm.Signature,
-				"error":     err.Error(),
-			})
-			continue
-		}
+		v, r, s := utils.SignatureToVRS(confirm.Signature)
 		msg.Vs = append(msg.Vs, v)
 		msg.Rs = append(msg.Rs, r)
 		msg.Ss = append(msg.Ss, s)
@@ -446,6 +468,8 @@ func (l *EventListener) parseRelayerSetConfirmEvent(ctx context.Context, event a
 	}
 
 	l.logger.Info("Parsed RelayerSetConfirmEvent", map[string]any{
+		"height":       height,
+		"txHash":       txHash,
 		"network":      msg.RawEvent.Network,
 		"relayerNonce": msg.NewRelayerNonce,
 		"len":          len(msg.NewRelayers),
@@ -455,7 +479,7 @@ func (l *EventListener) parseRelayerSetConfirmEvent(ctx context.Context, event a
 }
 
 // parseRelayerSetConfirmEvent 解析批量转账事件
-func (l *EventListener) parseOutgoingBatchEvent(ctx context.Context, event abcitypes.Event) (*relayer.BatchConfirmMsg, error) {
+func (l *EventListener) parseOutgoingBatchEvent(ctx context.Context, event abcitypes.Event, height int64, txHash string) (*relayer.BatchConfirmMsg, error) {
 	msg := &relayer.BatchConfirmMsg{}
 	for _, attr := range event.Attributes {
 		switch attr.Key {
@@ -464,20 +488,21 @@ func (l *EventListener) parseOutgoingBatchEvent(ctx context.Context, event abcit
 		case gravitypes.AttributeKeyTokenContract:
 			msg.TokenContract = attr.Value
 		case gravitypes.AttributeKeyOutgoingBatchNonce:
-			msg.BatchNonce = utils.MustStringToUint64(attr.Value)
+			msg.BatchNonce = utils.StringToUint64(attr.Value)
 		case gravitypes.AttributeKeyOutgoingTxIds:
 			msg.TxIds = attr.Value
 		case gravitypes.AttributeKeyOutgoingBatchTimeout:
-			msg.BatchTimeout = utils.MustStringToUint64(attr.Value)
+			msg.BatchTimeout = utils.StringToUint64(attr.Value)
 		}
 	}
 
-	msg.TokenContract = "TR3mAQTPjS3KUX54erC63w7CG2RGVRUCSX" // TODO： 删除
 	if !msg.Verify() {
 		return nil, fmt.Errorf("invalid OutgoingBatchConfirmMsg data")
 	}
 
 	l.logger.Info("Parsed OutgoingBatchEvent", map[string]any{
+		"height":       height,
+		"txHash":       txHash,
 		"batchNonce":   msg.BatchNonce,
 		"txIds":        msg.TxIds,
 		"batchTimeout": msg.BatchTimeout,
@@ -487,7 +512,7 @@ func (l *EventListener) parseOutgoingBatchEvent(ctx context.Context, event abcit
 }
 
 // parseOutgoingBatchConfirmEvent 解析批量转账确认事件
-func (l *EventListener) parseOutgoingBatchConfirmEvent(ctx context.Context, event abcitypes.Event) (*relayer.OutgoingBatchMsg, error) {
+func (l *EventListener) parseOutgoingBatchConfirmEvent(ctx context.Context, event abcitypes.Event, height int64, txHash string) (*relayer.OutgoingBatchMsg, error) {
 	ctx, cancel := context.WithTimeout(ctx, l.client.timeout)
 	defer cancel()
 
@@ -502,7 +527,7 @@ func (l *EventListener) parseOutgoingBatchConfirmEvent(ctx context.Context, even
 		case gravitypes.AttributeKeyTokenContract:
 			rawEvent.TokenContract = attr.Value
 		case gravitypes.AttributeKeyOutgoingBatchNonce:
-			rawEvent.BatchNonce = utils.MustStringToUint64(attr.Value)
+			rawEvent.BatchNonce = utils.StringToUint64(attr.Value)
 		case sdk.AttributeKeySender:
 			rawEvent.Sender = attr.Value
 		}
@@ -530,8 +555,8 @@ func (l *EventListener) parseOutgoingBatchConfirmEvent(ctx context.Context, even
 
 	for _, tx := range batchResp.Batch.Transactions {
 		msg.Receivers = append(msg.Receivers, tx.DestAddress)
-		msg.Amounts = append(msg.Amounts, tx.Token.Amount.Uint64())
-		msg.Fees = append(msg.Fees, tx.Fee.Amount.Uint64())
+		msg.Amounts = append(msg.Amounts, tx.Token.Amount.String())
+		msg.Fees = append(msg.Fees, tx.Fee.Amount.String())
 	}
 
 	// 获取relay集合信息
@@ -589,14 +614,7 @@ func (l *EventListener) parseOutgoingBatchConfirmEvent(ctx context.Context, even
 		msg.Relayers = append(msg.Relayers, confirm.ExternalAddress)
 		msg.Powers = append(msg.Powers, power)
 
-		v, r, s, err := utils.SignatureToVRS(confirm.Signature)
-		if err != nil {
-			l.logger.Error("failed to parse signature", map[string]any{
-				"signature": confirm.Signature,
-				"error":     err.Error(),
-			})
-			continue
-		}
+		v, r, s := utils.SignatureToVRS(confirm.Signature)
 		msg.Vs = append(msg.Vs, v)
 		msg.Rs = append(msg.Rs, r)
 		msg.Ss = append(msg.Ss, s)
@@ -622,6 +640,8 @@ func (l *EventListener) parseOutgoingBatchConfirmEvent(ctx context.Context, even
 	}
 
 	l.logger.Info("Parsed OutgoingBatchConfirmEvent", map[string]any{
+		"height":        height,
+		"txHash":        txHash,
 		"network":       rawEvent.Network,
 		"tokenContract": rawEvent.TokenContract,
 		"batchNonce":    rawEvent.BatchNonce,

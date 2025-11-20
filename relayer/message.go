@@ -195,9 +195,9 @@ type OutgoingBatchMsg struct {
 	Rs       [][32]byte `json:"r"`
 	Ss       [][32]byte `json:"s"`
 
-	Amounts   []uint64 `json:"amounts"` // TODO: 为什么使用UINT64？
+	Amounts   []string `json:"amounts"`
 	Receivers []string `json:"receivers"`
-	Fees      []uint64 `json:"fees"`
+	Fees      []string `json:"fees"`
 }
 
 func (m OutgoingBatchMsg) GetNonce() (NonceType, uint64) {

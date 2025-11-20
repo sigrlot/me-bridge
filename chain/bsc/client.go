@@ -23,6 +23,7 @@ var _ chain.Client = (*Client)(nil)
 
 // BSC 客户端
 type Client struct {
+	name     string
 	network  string
 	chainID  *big.Int
 	rpcuri   string
@@ -42,6 +43,7 @@ type Client struct {
 
 // 创建新的 BSC 客户端实例
 func NewClient(
+	name string,
 	network string,
 	chainID *big.Int,
 	rpc string,
@@ -54,13 +56,14 @@ func NewClient(
 	}
 
 	return &Client{
+		name:        name,
 		network:     network,
 		chainID:     chainID,
 		rpcuri:      rpc,
 		contract:    NewContract(contractAddr, BridgeABI),
 		timeout:     timeout,
 		maxGasPrice: maxGasPrice,
-		logger:      log.WithComponent("bsc-client"),
+		logger:      log.WithComponent(fmt.Sprintf("bsc-client(%s)", name)),
 	}
 }
 
@@ -68,7 +71,7 @@ func NewClient(
 func (c *Client) SetMaxGasPrice(maxGasPrice *big.Int) {
 	if maxGasPrice != nil && maxGasPrice.IsUint64() {
 		c.maxGasPrice = maxGasPrice.Uint64()
-		c.logger.Info("Max gas price set", map[string]any{
+		c.logger.Debug("Max gas price set", map[string]any{
 			"maxGasPrice": maxGasPrice.String(),
 		})
 	}
@@ -96,7 +99,7 @@ func (c *Client) Init() error {
 
 	go c.updateLoop()
 
-	c.logger.Info("BSC client initialized", map[string]any{
+	c.logger.Debug("BSC client initialized", map[string]any{
 		"name": c.Name(),
 	})
 
@@ -105,7 +108,7 @@ func (c *Client) Init() error {
 
 // Name 返回客户端名称
 func (c *Client) Name() string {
-	return "bsc"
+	return c.name
 }
 
 // updateLoop 启动更新循环
@@ -180,7 +183,7 @@ func (c *Client) Close() error {
 	// 注意：该close方法存在并发风险
 	c.client.Close()
 
-	c.logger.Info("BSC client closed", map[string]any{
+	c.logger.Debug("BSC client closed", map[string]any{
 		"name": c.Name(),
 	})
 	return nil

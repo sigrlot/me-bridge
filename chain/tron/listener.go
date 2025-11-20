@@ -203,25 +203,52 @@ func (l *EventListener) parseBlock(height int64) ([]relayer.Message, error) {
 
 	msgs := []relayer.Message{}
 
-	// 获取区块信息
-	block, err := l.client.client.GetBlockByNum2(ctx, &api.NumberMessage{Num: height})
-	if err != nil {
-		return nil, fmt.Errorf("failed to get block %d: %w", height, err)
+	// 获取区块，失败时重试
+	var block *api.BlockExtention
+	var err error
+	for i := range 3 {
+		block, err = l.client.client.GetBlockByNum2(ctx, &api.NumberMessage{Num: height})
+		if err == nil {
+			break
+		}
+
+		// 记录重试日志
+		l.logger.Warn("Failed to get block, retrying", map[string]any{
+			"height": fmt.Sprintf("%v", height),
+			"retry":  i + 1,
+			"error":  err.Error(),
+		})
+
+		time.Sleep(2 * time.Second) // 等待2秒后重试
 	}
 
 	blockHeight := uint64(height)
 
 	// 解析区块中的所有交易
 	for _, tx := range block.Transactions {
-		// 获取交易信息（包含日志）
-		txInfo, err := l.client.client.GetTransactionInfoById(ctx, &api.BytesMessage{Value: tx.GetTxid()})
-		if err != nil {
-			return nil, fmt.Errorf("failed to get transaction info for tx %x: %w", tx.GetTxid(), err)
+
+		// 获取交易，失败重试
+		var txInfo *core.TransactionInfo
+		var err error
+		for i := range 3 {
+			txInfo, err = l.client.client.GetTransactionInfoById(ctx, &api.BytesMessage{Value: tx.GetTxid()})
+			if err == nil {
+				break
+			}
+
+			l.logger.Warn("Failed to get transaction info, retrying", map[string]any{
+				"height": fmt.Sprintf("%v", height),
+				"txid":   fmt.Sprintf("%x", tx.GetTxid()),
+				"retry":  i + 1,
+				"error":  err.Error(),
+			})
+
+			time.Sleep(2 * time.Second) // 等待2秒后重试
 		}
 
 		// 解析交易日志
 		for _, txLog := range txInfo.Log {
-			msg, err := l.parseEventWithHeight(txLog, blockHeight, tx)
+			msg, err := l.parseEvent(txLog, blockHeight, tx)
 			if err != nil {
 				l.logger.Error("Failed to parse log", map[string]any{
 					"height": height,
@@ -248,8 +275,8 @@ func (l *EventListener) parseBlock(height int64) ([]relayer.Message, error) {
 	return msgs, nil
 }
 
-// parseEventWithHeight 解析事件日志为消息（带区块高度）
-func (l *EventListener) parseEventWithHeight(txLog *core.TransactionInfo_Log, blockHeight uint64, tx *api.TransactionExtention) (relayer.Message, error) {
+// parseEvent 解析事件日志为消息（带区块高度）
+func (l *EventListener) parseEvent(txLog *core.TransactionInfo_Log, blockHeight uint64, tx *api.TransactionExtention) (relayer.Message, error) {
 	// 检查合约地址
 	if !strings.EqualFold(address.BytesToTronBase58(txLog.Address), l.client.contract.Address) {
 		return nil, nil
@@ -278,7 +305,7 @@ func (l *EventListener) parseEventWithHeight(txLog *core.TransactionInfo_Log, bl
 }
 
 // parseAddBridgeTokenEvent 解析 AddBridgeTokenEvent 事件
-func (l *EventListener) parseAddBridgeTokenEvent(txLog *core.TransactionInfo_Log, blockHeight uint64, tx *api.TransactionExtention) (*relayer.AddBridgeTokenMsg, error) {
+func (l *EventListener) parseAddBridgeTokenEvent(txLog *core.TransactionInfo_Log, height uint64, tx *api.TransactionExtention) (*relayer.AddBridgeTokenMsg, error) {
 	if len(txLog.Topics) < 2 {
 		return nil, fmt.Errorf("invalid AddBridgeTokenEvent: not enough topics")
 	}
@@ -300,7 +327,7 @@ func (l *EventListener) parseAddBridgeTokenEvent(txLog *core.TransactionInfo_Log
 	msg := &relayer.AddBridgeTokenMsg{
 		Network:       l.client.Name(),
 		TokenContract: tokenContract,
-		BlockHeight:   blockHeight,
+		BlockHeight:   height,
 		Name:          name,
 		Symbol:        symbol,
 		Decimals:      decimals,
@@ -312,7 +339,7 @@ func (l *EventListener) parseAddBridgeTokenEvent(txLog *core.TransactionInfo_Log
 
 	// 记录日志
 	l.logger.Info("Parsed AddBridgeTokenEvent", map[string]any{
-		"height":        blockHeight,
+		"height":        height,
 		"txHash":        fmt.Sprintf("%x", tx.GetTxid()),
 		"eventNonce":    eventNonce,
 		"tokenContract": tokenContract,
@@ -324,7 +351,7 @@ func (l *EventListener) parseAddBridgeTokenEvent(txLog *core.TransactionInfo_Log
 }
 
 // parseSendToMeEvent 解析 SendToMeEvent 事件
-func (l *EventListener) parseSendToMeEvent(txLog *core.TransactionInfo_Log, blockHeight uint64, tx *api.TransactionExtention) (*relayer.SendToMeMsg, error) {
+func (l *EventListener) parseSendToMeEvent(txLog *core.TransactionInfo_Log, height uint64, tx *api.TransactionExtention) (*relayer.SendToMeMsg, error) {
 	if len(txLog.Topics) < 4 {
 		return nil, fmt.Errorf("invalid SendToMeEvent: not enough topics")
 	}
@@ -350,7 +377,7 @@ func (l *EventListener) parseSendToMeEvent(txLog *core.TransactionInfo_Log, bloc
 	msg := &relayer.SendToMeMsg{
 		Network:       l.client.Name(),
 		TokenContract: tokenContract,
-		BlockHeight:   blockHeight,
+		BlockHeight:   height,
 		Sender:        sender,
 		Receiver:      receiver,
 		Amount:        amount,
@@ -362,7 +389,7 @@ func (l *EventListener) parseSendToMeEvent(txLog *core.TransactionInfo_Log, bloc
 
 	// 记录日志
 	l.logger.Info("Parsed SendToMeEvent", map[string]any{
-		"height":        blockHeight,
+		"height":        height,
 		"txHash":        fmt.Sprintf("%x", tx.GetTxid()),
 		"eventNonce":    eventNonce,
 		"tokenContract": tokenContract,
@@ -375,7 +402,7 @@ func (l *EventListener) parseSendToMeEvent(txLog *core.TransactionInfo_Log, bloc
 }
 
 // parseRelayerSetUpdatedEvent 解析 RelayerSetUpdatedEvent 事件
-func (l *EventListener) parseRelayerSetUpdatedEvent(txLog *core.TransactionInfo_Log, blockHeight uint64, tx *api.TransactionExtention) (*relayer.RelayerSetUpdateClaimMsg, error) {
+func (l *EventListener) parseRelayerSetUpdatedEvent(txLog *core.TransactionInfo_Log, height uint64, tx *api.TransactionExtention) (*relayer.RelayerSetUpdateClaimMsg, error) {
 	if len(txLog.Topics) < 2 {
 		return nil, fmt.Errorf("invalid RelayerSetUpdatedEvent: not enough topics")
 	}
@@ -402,14 +429,14 @@ func (l *EventListener) parseRelayerSetUpdatedEvent(txLog *core.TransactionInfo_
 	msg := &relayer.RelayerSetUpdateClaimMsg{
 		BaseMsg: relayer.BaseMessage{
 			Network: l.client.Name(),
-			Height:  blockHeight,
+			Height:  height,
 			TxHash:  fmt.Sprintf("%x", tx.GetTxid()),
 		},
 		Network:         l.client.Name(),
 		EventNonce:      eventNonce,
 		RelayerSetNonce: relayerSetNonce,
 		Relayers:        members,
-		Powers:          utils.ToUint64s(powersRaw),
+		Powers:          utils.SliceBigIntToUint64(powersRaw),
 	}
 	if !msg.Verify() {
 		return nil, fmt.Errorf("invalid RelayerSetUpdateClaimMsg data")
@@ -417,7 +444,7 @@ func (l *EventListener) parseRelayerSetUpdatedEvent(txLog *core.TransactionInfo_
 
 	// 记录日志
 	l.logger.Info("Parsed RelayerSetUpdatedEvent", map[string]any{
-		"height":          blockHeight,
+		"height":          height,
 		"txHash":          fmt.Sprintf("%x", tx.GetTxid()),
 		"eventNonce":      eventNonce,
 		"relayerSetNonce": relayerSetNonce,
@@ -427,7 +454,7 @@ func (l *EventListener) parseRelayerSetUpdatedEvent(txLog *core.TransactionInfo_
 }
 
 // parseTransactionBatchExecutedEvent 解析 TransactionBatchExecutedEvent 事件
-func (l *EventListener) parseTransactionBatchExecutedEvent(txLog *core.TransactionInfo_Log, blockHeight uint64, tx *api.TransactionExtention) (*relayer.OutgoingBatchClaimMsg, error) {
+func (l *EventListener) parseTransactionBatchExecutedEvent(txLog *core.TransactionInfo_Log, height uint64, tx *api.TransactionExtention) (*relayer.OutgoingBatchClaimMsg, error) {
 	if len(txLog.Topics) < 3 {
 		return nil, fmt.Errorf("invalid TransactionBatchExecutedEvent: not enough topics")
 	}
@@ -448,11 +475,11 @@ func (l *EventListener) parseTransactionBatchExecutedEvent(txLog *core.Transacti
 	msg := &relayer.OutgoingBatchClaimMsg{
 		BaseMsg: relayer.BaseMessage{
 			Network: l.client.Name(),
-			Height:  blockHeight,
+			Height:  height,
 			TxHash:  fmt.Sprintf("%x", tx.GetTxid()),
 		},
 		Network:       l.client.Name(),
-		BlockHeight:   blockHeight,
+		BlockHeight:   height,
 		TokenContract: tokenContract,
 		EventNonce:    eventNonce,
 		BatchNonce:    batchNonce,
@@ -463,7 +490,7 @@ func (l *EventListener) parseTransactionBatchExecutedEvent(txLog *core.Transacti
 
 	// 记录日志
 	l.logger.Info("Parsed TransactionBatchExecutedEvent", map[string]any{
-		"height":        blockHeight,
+		"height":        height,
 		"txHash":        fmt.Sprintf("%x", tx.GetTxid()),
 		"eventNonce":    eventNonce,
 		"batchNonce":    batchNonce,

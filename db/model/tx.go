@@ -7,7 +7,6 @@ import (
 )
 
 // Tx 表示交易表
-// TODO: 添加监听器交易记录
 type Tx struct {
 	ID        uint   `gorm:"primaryKey"`
 	Network   string `gorm:"size:32;not null;index:idx_network_txhash,unique"` // 网络标识

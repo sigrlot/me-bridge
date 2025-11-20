@@ -52,6 +52,7 @@ func NewBSCClientWithConfig(endpointConf *config.EndpointConfig, conf *config.Cl
 	}
 
 	client := bsc.NewClient(
+		conf.Name,
 		endpointConf.Network,
 		chainID,
 		conf.RPCURL,
@@ -93,7 +94,7 @@ func NewBSCBuilderWithConfig(client infra.Node, oracle price.Oracle, conf *confi
 	if err != nil {
 		return nil, nil, err
 	}
-	txTrackr := chain.NewTxTracker(BSCClient, time.Duration(conf.MaxTxWaitTime)*time.Second)
+	txTrackr := chain.NewTxTracker(conf.Network, BSCClient, time.Duration(conf.MaxTxWaitTime)*time.Second)
 
 	executor := bsc.NewTransactionExecutor(
 		BSCClient,
@@ -107,16 +108,17 @@ func NewBSCBuilderWithConfig(client infra.Node, oracle price.Oracle, conf *confi
 }
 
 // NewTronClientWithConfig 使用配置创建Tron客户端
-func NewTronClientWithConfig(endpointConf *config.EndpointConfig, client *config.ClientConfig) (*tron.Client, error) {
+func NewTronClientWithConfig(endpointConf *config.EndpointConfig, conf *config.ClientConfig) (*tron.Client, error) {
 	chainId, ok := new(big.Int).SetString(endpointConf.ChainID, 10)
 	if !ok {
 		return nil, fmt.Errorf("invalid chain ID: %s", endpointConf.ChainID)
 	}
 
 	return tron.NewClient(
+		conf.Name,
 		endpointConf.Network,
 		chainId,
-		client.GRPCURL,
+		conf.GRPCURL,
 		endpointConf.ContractAddr,
 		time.Duration(endpointConf.Timeout)*time.Second,
 	), nil
@@ -155,7 +157,7 @@ func NewTronBuilderWithConfig(client infra.Node, oracle price.Oracle, conf *conf
 		}
 	}
 
-	txTrackr := chain.NewTxTracker(tronClient, time.Duration(conf.MaxTxWaitTime)*time.Second)
+	txTrackr := chain.NewTxTracker(conf.Network, tronClient, time.Duration(conf.MaxTxWaitTime)*time.Second)
 
 	executor := tron.NewTransactionExecutor(
 		tronClient,
@@ -172,6 +174,7 @@ func NewTronBuilderWithConfig(client infra.Node, oracle price.Oracle, conf *conf
 func NewMetaClientWithConfig(endpointConf *config.EndpointConfig, conf *config.ClientConfig, bridgeInfo *meta.BridgeInfo) (*meta.Client, error) {
 	return meta.NewClient(
 		bridgeInfo,
+		conf.Name,
 		endpointConf.Network,
 		endpointConf.ChainID,
 		conf.GRPCURL,
@@ -208,7 +211,7 @@ func NewMetaBuilderWithConfig(client infra.Node, oracle price.Oracle, conf *conf
 	if err != nil {
 		return nil, nil, err
 	}
-	txTrackr := chain.NewTxTracker(metaClient, time.Duration(conf.MaxTxWaitTime)*time.Second)
+	txTrackr := chain.NewTxTracker(conf.Network, metaClient, time.Duration(conf.MaxTxWaitTime)*time.Second)
 
 	executor := meta.NewTransactionExecutor(
 		metaClient,

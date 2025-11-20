@@ -34,7 +34,7 @@ func NewEndpoint(clus Cluster, conf *config.EndpointConfig, builder ClientBuilde
 		cluster: clus,
 		config:  conf,
 		builder: builder,
-		logger:  log.WithComponent(fmt.Sprintf("endpoint-%s", conf.Network)),
+		logger:  log.WithComponent(fmt.Sprintf("%s-endpoint", conf.Network)),
 	}
 }
 

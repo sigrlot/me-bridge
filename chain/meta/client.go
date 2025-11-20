@@ -38,6 +38,7 @@ var _ chain.Client = (*Client)(nil)
 
 type Client struct {
 	bridgeInfo    *BridgeInfo
+	name          string
 	network       string
 	chainID       string
 	rpcuri        string
@@ -63,6 +64,7 @@ type Client struct {
 // NewClient 创建 Meta 链客户端
 func NewClient(
 	bridgeInfo *BridgeInfo,
+	name,
 	network,
 	chainID,
 	grpcURI,
@@ -75,12 +77,13 @@ func NewClient(
 
 	client := &Client{
 		bridgeInfo: bridgeInfo,
+		name:       name,
 		network:    network,
 		chainID:    chainID,
 		rpcuri:     rpcURI,
 		grpcuri:    grpcURI,
 		timeout:    timeout,
-		logger:     log.WithComponent("meta-client"),
+		logger:     log.WithComponent(fmt.Sprintf("meta-client(%s)", name)),
 	}
 
 	return client
@@ -130,7 +133,7 @@ func (c *Client) Init() error {
 
 // Name 返回客户端名称
 func (c *Client) Name() string {
-	return "meta"
+	return c.name
 }
 
 // updateLoop 启动更新循环

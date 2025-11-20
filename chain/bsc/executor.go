@@ -14,6 +14,7 @@ import (
 	"github.com/st-chain/me-bridge/relayer"
 	sign "github.com/st-chain/me-bridge/signer"
 	"github.com/st-chain/me-bridge/utils"
+	"github.com/st-chain/me-bridge/utils/address"
 )
 
 // gasLimits 定义了不同交易类型的默认 Gas 限制
@@ -151,11 +152,11 @@ func (e *TransactionExecutor) executeRelaySetUpdateMsg(ctx context.Context, msg 
 
 	// 编码参数
 	data, err := method.Inputs.Pack(
-		utils.ToEthAddresses(msg.NewRelayers),
-		utils.ToBigInts(msg.NewPowers),
+		address.SliceHexToEthAddress(msg.NewRelayers),
+		utils.SliceUint64ToBigInt(msg.NewPowers),
 		new(big.Int).SetUint64(msg.NewRelayerNonce),
-		utils.ToEthAddresses(msg.CurrentRelayers),
-		utils.ToBigInts(msg.CurrentPowers),
+		address.SliceHexToEthAddress(msg.CurrentRelayers),
+		utils.SliceUint64ToBigInt(msg.CurrentPowers),
 		new(big.Int).SetUint64(msg.CurrentRelayerNonce),
 		msg.Vs,
 		msg.Rs,
@@ -165,7 +166,7 @@ func (e *TransactionExecutor) executeRelaySetUpdateMsg(ctx context.Context, msg 
 		return fmt.Errorf("failed to pack updateRelayerSet params: %w", err)
 	}
 
-	// 构建交易(预执行)
+	// 构建交易（预执行）
 	tx, err := e.client.BuildTx(
 		e.signer.EthAddress(),
 		common.HexToAddress(e.client.contract.Address),
@@ -221,14 +222,14 @@ func (e *TransactionExecutor) executeOutgoingBatchMsg(ctx context.Context, msg *
 	}
 
 	data, err := method.Inputs.Pack(
-		utils.ToEthAddresses(msg.Relayers),
-		utils.ToBigInts(msg.Powers),
+		address.SliceHexToEthAddress(msg.Relayers),
+		utils.SliceUint64ToBigInt(msg.Powers),
 		msg.Vs,
 		msg.Rs,
 		msg.Ss,
-		utils.ToBigInts(msg.Amounts),
-		utils.ToEthAddresses(msg.Receivers),
-		utils.ToBigInts(msg.Fees),
+		utils.SliceStringToBigInt(msg.Amounts),
+		address.SliceHexToEthAddress(msg.Receivers),
+		utils.SliceStringToBigInt(msg.Fees),
 		compositeNonce,
 		common.HexToAddress(msg.RawEvent.TokenContract),
 		new(big.Int).SetUint64(msg.BatchTimeout),

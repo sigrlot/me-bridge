@@ -16,6 +16,7 @@ type TxChecker interface {
 // TxTracker 交易跟踪器
 // TODO: 支持全量交易结果入库，可能影响性能
 type TxTracker struct {
+	network   string
 	trackedTx TrackedTx // 当前跟踪的交易
 	txChecker TxChecker
 	errCh     chan error
@@ -42,18 +43,19 @@ type TrackedTx struct {
 }
 
 // NewTxTracker 创建新的交易跟踪器
-func NewTxTracker(checker TxChecker, maxWaitingTime time.Duration) *TxTracker {
+func NewTxTracker(network string, checker TxChecker, maxWaitingTime time.Duration) *TxTracker {
 	if maxWaitingTime == 0 {
 		maxWaitingTime = 120 * time.Minute
 	}
 
 	return &TxTracker{
+		network:        network,
 		txChecker:      checker,
 		maxWaitingTime: maxWaitingTime,
 
 		resultCh: make(chan struct{}, 1),
 		stopCh:   make(chan struct{}),
-		logger:   log.WithComponent("tx-tracker"), // TODO: 添加链名称
+		logger:   log.WithComponent(fmt.Sprintf("%s-tx-tracker", network)),
 	}
 }
 

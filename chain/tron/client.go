@@ -27,6 +27,7 @@ var _ chain.Client = (*Client)(nil)
 
 // Client TRON 链客户端
 type Client struct {
+	name          string
 	network       string
 	chainID       *big.Int
 	currentHeight atomic.Uint64
@@ -46,6 +47,7 @@ type Client struct {
 
 // NewClient 创建新的 Tron 客户端实例
 func NewClient(
+	name string,
 	network string,
 	chainID *big.Int,
 	grpcURI string,
@@ -57,12 +59,13 @@ func NewClient(
 	}
 
 	return &Client{
+		name:     name,
 		network:  network,
 		chainID:  chainID,
 		grpcURI:  grpcURI,
 		contract: NewContract(contractAddr, DefaultContractABI),
 		timeout:  timeout,
-		logger:   log.WithComponent("tron-client"),
+		logger:   log.WithComponent(fmt.Sprintf("tron-client(%s)", name)),
 	}
 }
 
@@ -96,7 +99,7 @@ func (c *Client) Init() error {
 
 // Name 返回客户端名称
 func (c *Client) Name() string {
-	return "tron"
+	return c.name
 }
 
 // updateLoop 启动更新循环

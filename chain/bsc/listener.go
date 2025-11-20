@@ -219,9 +219,23 @@ func (l *EventListener) parseBlock(height uint64) ([]relayer.Message, error) {
 		Topics:    EventTopics,
 	}
 
-	rawLogs, err := l.client.client.FilterLogs(ctx, query)
-	if err != nil {
-		return nil, fmt.Errorf("filter logs failed at block %d with contract %s: %w", height, l.client.contract.Address, err)
+	// 获取区块日志，失败重试
+	var rawLogs []types.Log
+	var err error
+	for i := range 3 {
+		rawLogs, err = l.client.client.FilterLogs(ctx, query)
+		if err == nil {
+			break
+		}
+
+		// 记录重试日志
+		l.logger.Warn("FilterLogs failed, retrying", map[string]any{
+			"height": height,
+			"retry":  i + 1,
+			"error":  err.Error(),
+		})
+
+		time.Sleep(2 * time.Second) // 等待2秒后重试
 	}
 
 	if len(rawLogs) > 0 {
@@ -305,6 +319,8 @@ func (l *EventListener) parseAddBridgeTokenEvent(rawLog types.Log) (*relayer.Add
 	}
 
 	l.logger.Info("Parsed AddBridgeTokenEvent", map[string]any{
+		"height":     rawLog.BlockNumber,
+		"txHash":     rawLog.TxHash.Hex(),
 		"token":      msg.TokenContract,
 		"eventNonce": msg.EventNonce,
 		"name":       msg.Name,
@@ -361,6 +377,8 @@ func (l *EventListener) parseSendToMeEvent(rawLog types.Log) (*relayer.SendToMeM
 	}
 
 	l.logger.Info("Parsed SendToMeEvent", map[string]any{
+		"height":     rawLog.BlockNumber,
+		"txHash":     rawLog.TxHash.Hex(),
 		"token":      msg.TokenContract,
 		"eventNonce": msg.EventNonce,
 		"sender":     msg.Sender,
@@ -422,6 +440,8 @@ func (l *EventListener) parseRelayerSetUpdatedEvent(rawLog types.Log) (*relayer.
 	}
 
 	l.logger.Info("Parsed RelayerSetUpdatedEvent", map[string]any{
+		"height":          rawLog.BlockNumber,
+		"txHash":          rawLog.TxHash.Hex(),
 		"eventNonce":      msg.EventNonce,
 		"relayerSetNonce": relayerSetNonce,
 		"relayers":        relayers,
@@ -474,6 +494,8 @@ func (l *EventListener) parseTransactionBatchExecutedEvent(rawLog types.Log) (*r
 	}
 
 	l.logger.Info("Parsed TransactionBatchExecutedEvent", map[string]any{
+		"height":        rawLog.BlockNumber,
+		"txHash":        rawLog.TxHash.Hex(),
 		"tokenContract": tokenContract,
 		"eventNonce":    eventNonce,
 		"batchNonce":    batchNonce,

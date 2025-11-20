@@ -47,6 +47,7 @@ type Cluster interface {
 
 // BaseCluster 管理一组区块链节点，并提供最佳的当前节点
 type BaseCluster struct {
+	network     string
 	currentBest Node // TODO: 自动替换节点，实现服务级的自动节点路由
 	bests       []Node
 	nodes       []Node
@@ -62,7 +63,7 @@ type BaseCluster struct {
 }
 
 // NewBaseCluster 使用给定的节点和监控间隔创建新的集群
-func NewBaseCluster(nodes []Node, monitorInterval time.Duration, maxHeightLag uint64, errCh chan error) *BaseCluster {
+func NewBaseCluster(network string, nodes []Node, monitorInterval time.Duration, maxHeightLag uint64, errCh chan error) *BaseCluster {
 	if monitorInterval <= 0 {
 		monitorInterval = 30 * time.Second // 默认监控间隔 30 秒
 	}
@@ -71,11 +72,12 @@ func NewBaseCluster(nodes []Node, monitorInterval time.Duration, maxHeightLag ui
 	}
 
 	c := &BaseCluster{
+		network:         network,
 		nodes:           nodes,
 		monitorInterval: monitorInterval,
 		maxHeightLag:    maxHeightLag,
 		errCh:           errCh,
-		logger:          log.WithComponent("cluster"),
+		logger:          log.WithComponent(fmt.Sprintf("%s-cluster", network)),
 	}
 
 	return c
@@ -137,7 +139,7 @@ func (c *BaseCluster) Stop() error {
 		}
 	}
 
-	c.logger.Info("Cluster stopped")
+	c.logger.Debug("Cluster stopped")
 	return nil
 }
 
@@ -192,7 +194,7 @@ func (c *BaseCluster) monitorLoop() {
 				c.HandleError(c.ctx, err, nil)
 			}
 		case <-c.ctx.Done():
-			c.logger.Info("cluster monitor loop stopped", map[string]any{
+			c.logger.Debug("cluster monitor loop stopped", map[string]any{
 				"reason": c.ctx.Err(),
 			})
 			return

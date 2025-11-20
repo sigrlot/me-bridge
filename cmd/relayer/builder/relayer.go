@@ -60,7 +60,7 @@ func NewEndpointWithConfig(bridgeInfo *meta.BridgeInfo, conf *config.EndpointCon
 	}
 
 	// 创建集群，以保证客户端的可用性
-	cluster := infra.NewBaseCluster(clients, 30, conf.MaxHeightLag, errChan)
+	cluster := infra.NewBaseCluster(conf.Network, clients, 30, conf.MaxHeightLag, errChan)
 
 	return infra.NewEndpoint(cluster, conf, builder), nil
 }
