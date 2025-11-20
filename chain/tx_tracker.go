@@ -3,6 +3,7 @@ package chain
 import (
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/st-chain/me-bridge/log"
@@ -17,7 +18,7 @@ type TxChecker interface {
 // TODO: 支持全量交易结果入库，可能影响性能
 type TxTracker struct {
 	network   string
-	trackedTx TrackedTx // 当前跟踪的交易
+	trackedTx atomic.Pointer[TrackedTx] // 当前跟踪的交易
 	txChecker TxChecker
 	errCh     chan error
 	logger    *log.Logger
@@ -61,14 +62,11 @@ func NewTxTracker(network string, checker TxChecker, maxWaitingTime time.Duratio
 
 // Track 开始跟踪一个交易
 func (t *TxTracker) Track(txHash, address string, nonce uint64) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-
-	t.trackedTx = TrackedTx{
+	t.trackedTx.Store(&TrackedTx{
 		Hash:    txHash,
 		Nonce:   nonce,
 		Address: address,
-	}
+	})
 }
 
 // Start 启动交易跟踪器
@@ -112,16 +110,20 @@ func (t *TxTracker) monitorLoop() {
 
 // checkTransaction 检查交易状态,并将结果发送到相应的通道
 func (t *TxTracker) checkTransaction() {
+	if t.trackedTx.Load() == nil {
+		time.Sleep(1 * time.Second)
+		t.resultCh <- struct{}{}
+
+		return // 没有跟踪的交易
+	}
+
+	tx := t.trackedTx.Load()
 	t.logger.Debug("transaction tracking", map[string]any{
-		"txHash": t.trackedTx.Hash,
+		"txHash": tx.Hash,
 	})
 
-	t.mu.RLock()
-	tx := t.trackedTx
-	t.mu.RUnlock()
-
 	// 检查交易状态
-	err := t.txChecker.CheckTransaction(&tx, t.maxWaitingTime)
+	err := t.txChecker.CheckTransaction(tx, t.maxWaitingTime)
 	if err != nil {
 		t.errCh <- fmt.Errorf("get transaction %s receipt failed: %w", tx.Hash, err)
 	} else if !tx.Success {
@@ -135,5 +137,6 @@ func (t *TxTracker) checkTransaction() {
 		"error":   err.Error(),
 	})
 
+	t.trackedTx.Store(nil)
 	t.resultCh <- struct{}{}
 }

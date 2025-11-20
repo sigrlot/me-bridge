@@ -325,7 +325,7 @@ func (l *EventListener) parseAddBridgeTokenEvent(txLog *core.TransactionInfo_Log
 
 	// 构造消息
 	msg := &relayer.AddBridgeTokenMsg{
-		Network:       l.client.Name(),
+		Network:       l.client.network,
 		TokenContract: tokenContract,
 		BlockHeight:   height,
 		Name:          name,
@@ -375,7 +375,7 @@ func (l *EventListener) parseSendToMeEvent(txLog *core.TransactionInfo_Log, heig
 
 	// 构造消息
 	msg := &relayer.SendToMeMsg{
-		Network:       l.client.Name(),
+		Network:       l.client.network,
 		TokenContract: tokenContract,
 		BlockHeight:   height,
 		Sender:        sender,
@@ -428,11 +428,11 @@ func (l *EventListener) parseRelayerSetUpdatedEvent(txLog *core.TransactionInfo_
 	// 构造消息
 	msg := &relayer.RelayerSetUpdateClaimMsg{
 		BaseMsg: relayer.BaseMessage{
-			Network: l.client.Name(),
+			Network: l.client.network,
 			Height:  height,
 			TxHash:  fmt.Sprintf("%x", tx.GetTxid()),
 		},
-		Network:         l.client.Name(),
+		Network:         l.client.network,
 		EventNonce:      eventNonce,
 		RelayerSetNonce: relayerSetNonce,
 		Relayers:        members,
@@ -474,11 +474,11 @@ func (l *EventListener) parseTransactionBatchExecutedEvent(txLog *core.Transacti
 	// 构造消息
 	msg := &relayer.OutgoingBatchClaimMsg{
 		BaseMsg: relayer.BaseMessage{
-			Network: l.client.Name(),
+			Network: l.client.network,
 			Height:  height,
 			TxHash:  fmt.Sprintf("%x", tx.GetTxid()),
 		},
-		Network:       l.client.Name(),
+		Network:       l.client.network,
 		BlockHeight:   height,
 		TokenContract: tokenContract,
 		EventNonce:    eventNonce,

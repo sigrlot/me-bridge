@@ -99,10 +99,16 @@ func (c *Client) Init() error {
 	// 创建RPC客户端
 	rpcClient, err := rpcclient.New(c.rpcuri, "/websocket")
 	if err != nil {
+		c.logger.Error("Failed to create RPC client", map[string]any{
+			"error": err.Error(),
+		})
 		return fmt.Errorf("failed to create RPC client: %w", err)
 	}
 	err = rpcClient.Start()
 	if err != nil {
+		c.logger.Error("Failed to start RPC client", map[string]any{
+			"error": err.Error(),
+		})
 		return fmt.Errorf("failed to start RPC client: %w", err)
 	}
 	c.rpcClient = rpcClient

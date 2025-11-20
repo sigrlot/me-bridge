@@ -306,7 +306,7 @@ func (l *EventListener) parseAddBridgeTokenEvent(rawLog types.Log) (*relayer.Add
 	}
 
 	msg := &relayer.AddBridgeTokenMsg{
-		Network:       l.client.Name(),
+		Network:       l.client.network,
 		TokenContract: tokenContract,
 		BlockHeight:   rawLog.BlockNumber,
 		Name:          values[0].(string),
@@ -364,7 +364,7 @@ func (l *EventListener) parseSendToMeEvent(rawLog types.Log) (*relayer.SendToMeM
 	}
 
 	msg := &relayer.SendToMeMsg{
-		Network:       l.client.Name(),
+		Network:       l.client.network,
 		TokenContract: tokenContract,
 		BlockHeight:   rawLog.BlockNumber,
 		Sender:        sender,
@@ -424,11 +424,11 @@ func (l *EventListener) parseRelayerSetUpdatedEvent(rawLog types.Log) (*relayer.
 
 	msg := &relayer.RelayerSetUpdateClaimMsg{
 		BaseMsg: relayer.BaseMessage{
-			Network: l.client.Name(),
+			Network: l.client.network,
 			Height:  rawLog.BlockNumber,
 			TxHash:  rawLog.TxHash.Hex(),
 		},
-		Network:         l.client.Name(),
+		Network:         l.client.network,
 		EventNonce:      eventNonce,
 		RelayerSetNonce: relayerSetNonce,
 		Relayers:        relayers,
@@ -478,11 +478,11 @@ func (l *EventListener) parseTransactionBatchExecutedEvent(rawLog types.Log) (*r
 
 	msg := &relayer.OutgoingBatchClaimMsg{
 		BaseMsg: relayer.BaseMessage{
-			Network: l.client.Name(),
+			Network: l.client.network,
 			Height:  rawLog.BlockNumber,
 			TxHash:  rawLog.TxHash.Hex(),
 		},
-		Network:       l.client.Name(),
+		Network:       l.client.network,
 		BlockHeight:   rawLog.BlockNumber,
 		TokenContract: tokenContract,
 		EventNonce:    eventNonce,

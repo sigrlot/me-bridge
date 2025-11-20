@@ -1,10 +1,10 @@
 package errors
 
 import (
-	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
+	"strings"
 
 	gravitypes "github.com/st-chain/me-hub/x/gravity/types"
 )
@@ -17,7 +17,7 @@ func AssetEventNonceTooLow(err error) (bool, error) {
 		return false, nil
 	}
 
-	if !errors.Is(err, gravitypes.ErrNonContinuousEventNonce) {
+	if !strings.Contains(err.Error(), gravitypes.ErrNonContinuousEventNonce.Error()) {
 		return false, nil
 	}
 

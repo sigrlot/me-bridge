@@ -487,5 +487,7 @@ func (r *Relayer) handleError(ctx context.Context, err error, metadata map[strin
 	// }()
 
 	// 恢复策略2：直接 panic 以便外部监控处理
+	// fmt.Fprintf(os.Stderr, "ERROR: %v\n", err)
+	// os.Exit(1)
 	panic(fmt.Errorf("Relayer exception: %w", err))
 }
