@@ -7,26 +7,29 @@ api:
 # 中继器配置
 relays:
   name: "bsc-me"
-  gravity_id: "me-tron-bridge"
+  gravity_id: "me-bsc-bridge"
   tokens:
     - symbol: "usdt"
       decimal: 6
-      address: "TR3mAQTPjS3KUX54erC63w7CG2RGVRUCSX"
+      address: "0xB9cdEc4F2938Bd0447ffE65fDba30f987D77D85e"
 
   # 源链配置
   source:
     type: "source"
-    network: "tron"
-    chain_id: "2494104990"
-    contract_address: "TCd9yAQcL4HBp25wneYac7AH7zAbpH5iXy"
-    init_height: 59816102
+    network: "bsc"
+    chain_id: "97"
+    contract_address: "0xd32a3447B0960978C1C583ccE2687d95F05e65db"
+    init_height: 72488761
+    timeout: 30 # 连接超时
 
     # 解析配置
     parse_config:
       from_height: 0
       to_height: 0 # 0 表示持续监听
-      confirm_blocks: 3
+      confirm_blocks: 12
+      parse_interval: 500
       parse_mode: "execute" # "store_only" 或 "execute"
+      is_ignore_error: false
 
     # 节点监控配置
     max_height_lag: 30
@@ -37,7 +40,7 @@ relays:
     # 签名器配置
     signer:
       type: "local" # "local" 或 "ipc"
-      socket_path: "" # IPC 模式时使用
+      socket_path: "/var/run/signer/signer.sock" # IPC 模式时使用
 
     # 费用计算器配置（可选，nil 表示不收取跨链到该端点的费用）
     fee_calculator:
@@ -48,23 +51,35 @@ relays:
 
     # 客户端配置
     clients:
-      - name: "testnet"
-        grpc_url: "grpc.shasta.trongrid.io:50051"
-        rpc_url: "https://api.shasta.trongrid.io"
-    timeout: 600 # 连接超时
+      - name: "testnet-1"
+        grpc_url: "https://bsc-testnet-dataseed.bnbchain.org"
+        rpc_url: "https://bsc-testnet-dataseed.bnbchain.org"
+      - name: "testnet-2"
+        grpc_url: "https://bsc-testnet.bnbchain.org"
+        rpc_url: "https://bsc-testnet.bnbchain.org"
+      - name: "testnet-3"
+        grpc_url: "https://bsc-prebsc-dataseed.bnbchain.org"
+        rpc_url: "https://bsc-prebsc-dataseed.bnbchain.org"
+      - name: "testnet-4"
+        grpc_url: "https://bsc-testnet.infura.io/v3/b0524a759d124871aa62a4c47edec356"
+        rpc_url: "https://bsc-testnet.infura.io/v3/b0524a759d124871aa62a4c47edec356"
 
   # 目标链配置
   target:
     type: "target"
     network: "meta"
     chain_id: "me-chain"
-    init_height: 9679293
+    init_height: 9581055
+    token: "mec"
+    init_price: 0
+    timeout: 30
 
     # 解析配置
     parse_config:
       from_height: 0
       to_height: 0
       confirm_blocks: 3
+      parse_interval: 500
       parse_mode: "execute"
       is_ignore_error: false
 
@@ -76,13 +91,13 @@ relays:
 
     # 签名器配置
     signer:
-      type: "local" # 使用本地签名服务
+      type: "local" # "local" 或 "ipc"
       socket_path: "/var/run/signer/signer.sock" # IPC 模式时使用
 
     # 费用计算器配置（可选）
     fee_calculator:
       percentage_pay: "0"
-      fixed_fee: "0.01"
+      fixed_fee: "0.1"
       min_fee: "0"
       max_fee: "500000000"
 
@@ -94,12 +109,11 @@ relays:
       - name: "meta-uat"
         grpc_url: "118.175.0.230:9090"
         rpc_url: "http://118.175.0.230:26657"
-    timeout: 600
 
 # 价格预言机配置
 price_oracle:
   # 交易所配置列表
-  exchange_config:
+  exchanges:
     - name: "binance"
       weight: 1.2
     - name: "okx"
@@ -107,6 +121,13 @@ price_oracle:
     - name: "huobi"
       weight: 0.8
 
+  # 初始价格配置列表
+  price_datas:
+    - token: "BNB"
+      price: 900
+    - token: "TRX"
+      price: 0.5
+      
   update_interval: 60 # 更新间隔（秒），默认值：60
   price_age: 43200 # 价格有效期（秒），默认值：43200（12小时）
   min_sources: 0 # 最少数据源数量，默认值：0（不限制数据源数量）
