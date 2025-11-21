@@ -5,7 +5,7 @@ COPY . .
 RUN make build-signer
     
 # 运行阶段
-FROM ubuntu:22.04
+FROM alpine:3.19
 WORKDIR /app
 COPY --from=builder /build/bin/signer /app
 VOLUME ["/var/run/signer"]

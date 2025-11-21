@@ -5,8 +5,9 @@ COPY . .
 RUN make build-relayer
 
 # 运行阶段
-FROM ubuntu:22.04
+FROM alpine:3.19
 WORKDIR /app
 COPY --from=builder /build/bin/relayer /app
+RUN apk add --no-cache ca-certificates tzdata
 VOLUME ["/etc/relayer", "/var/log/relayer"]
 CMD ["./relayer", "start", "--config", "/etc/relayer/config.yaml"]
