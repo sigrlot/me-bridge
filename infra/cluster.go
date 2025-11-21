@@ -161,6 +161,9 @@ func (c *BaseCluster) RandomBest() Node {
 
 	idx := rand.Intn(len(c.bests))
 	c.currentBest = c.bests[idx]
+	c.logger.Debug("RandomBest selected node", map[string]any{
+		"node": c.currentBest.Name(),
+	})
 	return c.currentBest
 }
 
@@ -268,7 +271,7 @@ func (c *BaseCluster) checkHeightLag(bestHeight uint64) error {
 	}
 
 	if c.currentBest.LatestHeight()+c.maxHeightLag < bestHeight {
-		c.logger.Warn("current node is lagging behind", map[string]any{
+		c.logger.Warn("current node is lagging behind cluster", map[string]any{
 			"node":          c.currentBest.Name(),
 			"currentHeight": c.currentBest.LatestHeight(),
 			"bestHeight":    bestHeight,
@@ -276,11 +279,12 @@ func (c *BaseCluster) checkHeightLag(bestHeight uint64) error {
 			"maxLag":        c.maxHeightLag,
 		})
 
+		err := fmt.Errorf("node is lagging behind cluster: node=%s, currentHeight=%d, bestHeight=%d, lag=%d",
+			c.currentBest.Name(), c.currentBest.LatestHeight(), bestHeight, bestHeight-c.currentBest.LatestHeight())
 		// 发送错误信号
 		// TODO: 自动替换请求路由的节点，无需发送错误信号
 		select {
-		case c.errCh <- fmt.Errorf("node is lagging behind cluster: node=%s, currentHeight=%d, bestHeight=%d, lag=%d",
-			c.currentBest.Name(), c.currentBest.LatestHeight(), bestHeight, bestHeight-c.currentBest.LatestHeight()):
+		case c.errCh <- err:
 		default:
 			c.logger.Error("error channel is full, skipping lag notification", map[string]any{
 				"node":          c.currentBest.Name(),
@@ -290,6 +294,8 @@ func (c *BaseCluster) checkHeightLag(bestHeight uint64) error {
 				"maxLag":        c.maxHeightLag,
 			})
 		}
+
+		return err
 	}
 
 	return nil

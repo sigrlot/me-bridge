@@ -9,7 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	comettypes "github.com/cometbft/cometbft/rpc/core/types"
+	rpctypes "github.com/cometbft/cometbft/rpc/core/types"
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/relayer"
 	"github.com/st-chain/me-bridge/utils"
@@ -25,8 +25,9 @@ var EventQuery = "bonded_relayer or relayer_set_update" + " or " + "outgoing_bat
 // EventListener 实现 relayer.Listener 接口，监听 Meta 链上的跨链事件
 type EventListener struct {
 	client        *Client
-	confirmBlocks uint64 // 确认区块数
-	isIgnoreError bool   // 是否忽略事件解析过程中出现的错误，"true:忽略并继续运行", "false:失败并触发错误恢复机制"
+	confirmBlocks uint64        // 确认区块数
+	parseInterval time.Duration // 区块解析间隔（毫秒）
+	isIgnoreError bool          // 是否忽略事件解析过程中出现的错误，"true:忽略并继续运行", "false:失败并触发错误恢复机制"
 	status        *relayer.ListenerStatus
 
 	currentRelayer RelayerInfo
@@ -45,12 +46,13 @@ type RelayerInfo struct {
 }
 
 // NewEventListener 创建新的 Meta 事件监听器
-func NewEventListener(client *Client, confirmBlocks uint64, isIgnoreError bool) *EventListener {
+func NewEventListener(client *Client, confirmBlocks uint64, parseInterval uint64, isIgnoreError bool) *EventListener {
 	return &EventListener{
 		client:        client,
 		confirmBlocks: confirmBlocks,
+		parseInterval: time.Duration(parseInterval) * time.Millisecond,
 		isIgnoreError: isIgnoreError,
-		logger:        log.WithComponent(client.Name() + "-listener"),
+		logger:        log.WithComponent(fmt.Sprintf("meta-listener(%s)", client.Name())),
 	}
 }
 
@@ -104,7 +106,7 @@ func (l *EventListener) Subscribe(fromHeight uint64, msgChan chan<- relayer.Mess
 	}()
 
 	l.logger.Info("Meta EventListener started", map[string]any{
-		"fromHeight": fromHeight,
+		"fromHeight": fmt.Sprintf("%v", fromHeight),
 	})
 
 	return nil
@@ -141,6 +143,9 @@ func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 				default:
 				}
 
+				// 解析间隔时间
+				time.Sleep(l.parseInterval)
+
 				// 解析单个区块
 				msgs, err := l.parseBlock(int64(parseHeight))
 				if err != nil {
@@ -151,7 +156,7 @@ func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 						"error":  strerr,
 					})
 
-					// 错误忽略策略
+					// 错误策略
 					if l.isIgnoreError {
 						l.logger.Info("Ignoring error and continuing", map[string]any{
 							"height": fmt.Sprintf("%v", parseHeight),
@@ -212,29 +217,32 @@ func (l *EventListener) parseBlock(height int64) ([]relayer.Message, error) {
 	msgs := []relayer.Message{}
 
 	// 获取区块，失败重试
-	var block *comettypes.ResultBlock
+	var block *rpctypes.ResultBlock
 	var err error
 	for i := range 3 {
 		block, err = l.client.rpcClient.Block(ctx, &height)
-		if err == nil {
+		if err == nil && block.Block != nil {
 			break
 		}
 
 		// 记录重试日志
-		l.logger.Warn("Failed to fetch block, retrying...", map[string]any{
+		l.logger.Warn("Retry fetch block", map[string]any{
 			"height": fmt.Sprintf("%v", height),
 			"retry":  i + 1,
 			"error":  err.Error(),
 		})
 
-		time.Sleep(2 * time.Second) // 等待2秒后重试
+		time.Sleep(3 * time.Second) // 等待3秒后重试
+	}
+	if err != nil {
+		return nil, fmt.Errorf("fetch block failed: %w", err)
 	}
 
 	// 解析区块中的所有交易
 	for _, tx := range block.Block.Data.Txs {
 
 		// 查询交易，失败重试
-		var txResult *comettypes.ResultTx
+		var txResult *rpctypes.ResultTx
 		var err error
 		for i := range 3 {
 			txResult, err = l.client.rpcClient.Tx(ctx, tx.Hash(), true)
@@ -250,7 +258,7 @@ func (l *EventListener) parseBlock(height int64) ([]relayer.Message, error) {
 				"error":  err.Error(),
 			})
 
-			time.Sleep(2 * time.Second) // 等待2秒后重试
+			time.Sleep(3 * time.Second) // 等待3秒后重试
 		}
 
 		// 解析交易中的事件

@@ -52,7 +52,7 @@ func NewTransactionExecutor(
 		minBalance: minBalance,
 		feeCalc:    feeCalc,
 		txTracker:  txTracker,
-		logger:     log.WithComponent("tron-executor"),
+		logger:     log.WithComponent(fmt.Sprintf("tron-executor(%s)", client.Name())),
 	}
 }
 

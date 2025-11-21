@@ -41,6 +41,12 @@ type Oracle interface {
 
 	// EstimateValue 计算指定数量token的总价值（以USD计价）
 	EstimateValue(token types.TokenType, amount *big.Float) (*big.Float, error)
+
+	// Start 启动价格预言机服务
+	Start() error
+
+	// Stop 停止价格预言机服务
+	Stop() error
 }
 
 // PriceOracle 价格预言机
@@ -65,7 +71,7 @@ type PriceOracle struct {
 }
 
 // NewPriceOracle 创建新的价格预言机实例
-func NewPriceOracle(tokens []types.TokenType, exchanges []Exchange, filter *Filter, priceAge time.Duration, updateInterval time.Duration, updateDamping float64) *PriceOracle {
+func NewPriceOracle(tokens []types.TokenType, exchanges []Exchange, initPrice map[types.TokenType]*PriceData, filter *Filter, priceAge time.Duration, updateInterval time.Duration, updateDamping float64) *PriceOracle {
 	ctx, cancel := context.WithCancel(context.Background())
 
 	// 设置时间默认值
@@ -84,7 +90,7 @@ func NewPriceOracle(tokens []types.TokenType, exchanges []Exchange, filter *Filt
 		exchanges: exchanges,
 		filter:    filter,
 
-		priceCache:     make(map[types.TokenType]*PriceData),
+		priceCache:     initPrice,
 		priceAge:       priceAge,
 		updateInterval: updateInterval,
 		updateDamping:  updateDamping,
@@ -93,19 +99,31 @@ func NewPriceOracle(tokens []types.TokenType, exchanges []Exchange, filter *Filt
 }
 
 // Start 启动价格更新服务
-func (o *PriceOracle) Start(ctx context.Context) error {
+func (o *PriceOracle) Start() error {
 	o.logger.Info("start price oracle service")
+	o.ctx, o.cancel = context.WithTimeout(context.Background(), 30*time.Second)
 
 	// 立即获取一次价格
+	var wg sync.WaitGroup
+	ok := true
 	for _, token := range o.tokens {
+		wg.Add(1)
 		go func(t types.TokenType) {
-			if _, err := o.updatePrice(ctx, t); err != nil {
+			defer wg.Done()
+			if _, err := o.updatePrice(o.ctx, t); err != nil {
 				o.logger.Error("init price failed", map[string]any{
 					"token": t,
 					"error": err.Error(),
 				})
+				ok = false
 			}
 		}(token)
+	}
+	wg.Wait()
+
+	// 检查所有代币价格是否都初始化成功
+	if !ok {
+		return fmt.Errorf("failed to initialize prices for all tokens")
 	}
 
 	// 启动定期更新
@@ -135,7 +153,6 @@ func (o *PriceOracle) GetPrice(ctx context.Context, token types.TokenType) (*Pri
 	o.priceMutex.RUnlock()
 
 	// 如果缓存有效，直接返回
-	// cacheValidityPeriod为0时不限制有效期
 	if cached != nil && (o.priceAge == 0 || time.Since(cached.Timestamp) < o.priceAge) {
 		return cached, nil
 	}
@@ -200,6 +217,20 @@ func (o *PriceOracle) updatePrice(ctx context.Context, token types.TokenType) (*
 	// 从所有交易所获取价格
 	pricePoints, err := o.fetchPricesFromExchanges(ctx, token)
 	if err != nil {
+		o.priceMutex.RLock()
+		cached := o.priceCache[token]
+		o.priceMutex.RUnlock()
+
+		// 如果缓存有效，直接返回
+		if cached != nil && (o.priceAge == 0 || time.Since(cached.Timestamp) < o.priceAge) {
+			o.logger.Info("Update price useing the cache", map[string]any{
+				"token": token,
+				"price": fmt.Sprintf("%v", cached.Price),
+				"error": err.Error(),
+			})
+			return cached, nil
+		}
+
 		return nil, fmt.Errorf("failed to fetch prices from exchanges for token %s: %w", token, err)
 	}
 
@@ -256,7 +287,7 @@ func (o *PriceOracle) fetchPricesFromExchanges(ctx context.Context, token types.
 
 			// 检查交易所健康状态
 			if !ex.IsHealthy(ctx) {
-				o.logger.Warn("exchange unhealthy, skipping", map[string]any{
+				o.logger.Warn("skipping unhealthy exchange for token", map[string]any{
 					"exchange": ex.Name(),
 					"token":    token,
 				})
@@ -266,7 +297,7 @@ func (o *PriceOracle) fetchPricesFromExchanges(ctx context.Context, token types.
 			// 从交易所获取价格
 			point, err := ex.GetPrice(ctx, token)
 			if err != nil {
-				o.logger.Error("failed to get exchange price", map[string]any{
+				o.logger.Info("failed to get exchange price", map[string]any{
 					"exchange": ex.Name(),
 					"token":    token,
 					"error":    err.Error(),
@@ -461,5 +492,5 @@ func (o *PriceOracle) EstimateValue(token types.TokenType, amount *big.Float) (*
 }
 
 func DefaultPriceOracle() *PriceOracle {
-	return NewPriceOracle(types.DefaultTokens(), DefaultExchanges(), DefaultFilter(), 12*time.Hour, 5*time.Minute, 0.2)
+	return NewPriceOracle(types.DefaultTokens(), DefaultExchanges(), make(map[types.TokenType]*PriceData), DefaultFilter(), 12*time.Hour, 5*time.Minute, 0.2)
 }

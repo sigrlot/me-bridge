@@ -52,5 +52,5 @@ func ToSmallestAmount(token TokenType, amount *big.Float) *big.Int {
 
 // DefaultTokens 返回默认支持的代币列表
 func DefaultTokens() []TokenType {
-	return []TokenType{TokenTRON, TokenBNB, TokenMEC}
+	return []TokenType{TokenTRON, TokenBNB}
 }

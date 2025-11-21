@@ -127,8 +127,8 @@ func (r *Relayer) Start() error {
 
 	r.logger.Info("Relay started", map[string]any{
 		"name":         r.name,
-		"sourceHeight": sourceHeight,
-		"targetHeight": targetHeight,
+		"sourceHeight": fmt.Sprintf("%v", sourceHeight),
+		"targetHeight": fmt.Sprintf("%v", targetHeight),
 	})
 
 	return nil

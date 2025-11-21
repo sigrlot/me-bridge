@@ -31,8 +31,9 @@ var (
 // EventListener 实现 relayer.Listener 接口，监听 Tron 链上的跨链事件
 type EventListener struct {
 	client        *Client
-	confirmBlocks uint64 // 确认区块数
-	isIgnoreError bool   // 是否忽略事件解析过程中出现的错误，"true:忽略并继续运行", "false:失败并触发错误恢复机制"
+	confirmBlocks uint64        // 确认区块数
+	parseInterval time.Duration // 区块解析间隔（毫秒）
+	isIgnoreError bool          // 是否忽略事件解析过程中出现的错误，"true:忽略并继续运行", "false:失败并触发错误恢复机制"
 	status        *relayer.ListenerStatus
 
 	errCh  chan error
@@ -44,12 +45,13 @@ type EventListener struct {
 }
 
 // NewEventListener 创建新的 Tron 事件监听器
-func NewEventListener(client *Client, confirmBlocks uint64, isIgnoreError bool) *EventListener {
+func NewEventListener(client *Client, confirmBlocks uint64, parseInterval uint64, isIgnoreError bool) *EventListener {
 	return &EventListener{
 		client:        client,
 		confirmBlocks: confirmBlocks,
+		parseInterval: time.Duration(parseInterval) * time.Millisecond,
 		isIgnoreError: isIgnoreError,
-		logger:        log.WithComponent(client.Name() + "-listener"),
+		logger:        log.WithComponent(fmt.Sprintf("tron-listener(%s)", client.Name())),
 	}
 }
 
@@ -134,6 +136,9 @@ func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 				default:
 				}
 
+				// 解析间隔时间
+				time.Sleep(l.parseInterval)
+
 				// 解析单个区块
 				msgs, err := l.parseBlock(int64(parseHeight))
 				if err != nil {
@@ -213,13 +218,16 @@ func (l *EventListener) parseBlock(height int64) ([]relayer.Message, error) {
 		}
 
 		// 记录重试日志
-		l.logger.Warn("Failed to get block, retrying", map[string]any{
+		l.logger.Warn("Retry get block", map[string]any{
 			"height": fmt.Sprintf("%v", height),
 			"retry":  i + 1,
 			"error":  err.Error(),
 		})
 
-		time.Sleep(2 * time.Second) // 等待2秒后重试
+		time.Sleep(3 * time.Second) // 等待3秒后重试
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get block failed: %w", err)
 	}
 
 	blockHeight := uint64(height)
@@ -243,7 +251,7 @@ func (l *EventListener) parseBlock(height int64) ([]relayer.Message, error) {
 				"error":  err.Error(),
 			})
 
-			time.Sleep(2 * time.Second) // 等待2秒后重试
+			time.Sleep(3 * time.Second) // 等待3秒后重试
 		}
 
 		// 解析交易日志

@@ -3,6 +3,8 @@ package config
 import (
 	"errors"
 	"fmt"
+
+	"github.com/st-chain/me-bridge/types"
 )
 
 // ServerConfig 定义服务器总配置
@@ -177,6 +179,7 @@ type ParseConfig struct {
 	ToHeight      uint64 `yaml:"to_height" json:"to_height"`             // 结束监听高度，默认值：0（持续监听）  // 当前未使用
 	ConfirmBlocks uint32 `yaml:"confirm_blocks" json:"confirm_blocks"`   // 确认块数，默认值：0（交易需要等待一定区块后才会被认为具有确定性）
 	ParseMode     string `yaml:"parse_mode" json:"parse_mode"`           // 解析模式，支持 "store_only", "execute"  // 当前未使用
+	ParseInterval uint64 `yaml:"parse_interval" json:"parse_interval"`   // 解析间隔（毫秒），默认值：0
 	IsIgnoreError bool   `yaml:"is_ignore_error" json:"is_ignore_error"` // 是否忽略事件解析过程中出现的错误，"true:忽略并继续运行", "false:失败并触发错误恢复机制"
 }
 
@@ -245,12 +248,13 @@ func (c *FeeCalculatorConfig) Verify() error {
 
 // PriceOracleConfig 定义价格预言机配置
 type PriceOracleConfig struct {
-	Exchanges        []*ExchangeConfig `yaml:"exchange_config" json:"exchange_config"`     // 交易所配置列表
-	UpdateInterval   uint64            `yaml:"update_interval" json:"update_interval"`     // 更新间隔（秒），默认值：60
-	PriceAge         uint64            `yaml:"price_age" json:"price_age"`                 // 价格有效期（秒），默认值：43200（12小时）
-	MinSources       uint              `yaml:"min_sources" json:"min_sources"`             // 最少数据源数量，默认值：0（不限制数据源数量）
-	OutlierThreshold float64           `yaml:"outlier_threshold" json:"outlier_threshold"` // 离散性过滤偏差系数（0.1表示偏差10%），数据源必须>=3个才会生效，取值范围（0 ~ 1），默认值：0（不进行离散性过滤）
-	UpdateDamping    float64           `yaml:"update_damping" json:"update_damping"`       // 更新阻尼系数（0.1表示最大变化10%），取值范围（0 ~ 1），默认值：0（不进行阻尼限制）
+	Exchanges        []*ExchangeConfig  `yaml:"exchanges" json:"exchanges"`                 // 交易所配置列表
+	PriceDatas       []*PriceDataConfig `yaml:"price_datas" json:"price_datas"`             // 初始价格数据，网络正常情况下会被替换（仅用于测试环节，避免网络原因导致无法获取价格）
+	UpdateInterval   uint64             `yaml:"update_interval" json:"update_interval"`     // 更新间隔（秒），默认值：60
+	PriceAge         uint64             `yaml:"price_age" json:"price_age"`                 // 价格有效期（秒），默认值：43200（12小时）
+	MinSources       uint               `yaml:"min_sources" json:"min_sources"`             // 最少数据源数量，默认值：0（不限制数据源数量）
+	OutlierThreshold float64            `yaml:"outlier_threshold" json:"outlier_threshold"` // 离散性过滤偏差系数（0.1表示偏差10%），数据源必须>=3个才会生效，取值范围（0 ~ 1），默认值：0（不进行离散性过滤）
+	UpdateDamping    float64            `yaml:"update_damping" json:"update_damping"`       // 更新阻尼系数（0.1表示最大变化10%），取值范围（0 ~ 1），默认值：0（不进行阻尼限制）
 }
 
 func (c *PriceOracleConfig) Verify() error {
@@ -290,6 +294,21 @@ func (c *ExchangeConfig) Verify() error {
 	}
 	if c.Weight == 0 {
 		return errors.New("exchange weight must be greater than 0")
+	}
+	return nil
+}
+
+type PriceDataConfig struct {
+	Token types.TokenType `yaml:"token" json:"token"` // 代币符号，仅支持"BNB", "TRX"
+	Price float64         `yaml:"price" json:"price"` // USD 价格
+}
+
+func (c *PriceDataConfig) Verify() error {
+	if c.Token == "" {
+		return errors.New("token is empty")
+	}
+	if c.Price <= 0 {
+		return errors.New("price must be greater than 0")
 	}
 	return nil
 }

@@ -67,6 +67,9 @@ func StartAction(ctx *cli.Context) error {
 	if err != nil {
 		return fmt.Errorf("failed to create price oracle: %w", err)
 	}
+	if err := priceOracle.Start(); err != nil {
+		return fmt.Errorf("failed to start price oracle: %w", err)
+	}
 	price.SetRootOracle(priceOracle)
 	log.Info("init root price oracle successfully", map[string]interface{}{
 		"exchanges":       serverConfig.Oracle.Exchanges,

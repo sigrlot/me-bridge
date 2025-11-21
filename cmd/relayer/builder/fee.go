@@ -71,6 +71,16 @@ func NewPriceOracleFromConfig(conf *config.PriceOracleConfig) (price.Oracle, err
 		exchanges = append(exchanges, exchange)
 	}
 
+	// 创建初始价格数据
+	initPrice := make(map[types.TokenType]*price.PriceData)
+	for _, priceData := range conf.PriceDatas {
+		initPrice[priceData.Token] = &price.PriceData{
+			Token:     priceData.Token,
+			Price:     big.NewFloat(priceData.Price),
+			Timestamp: time.Now(),
+		}
+	}
+
 	// 创建价格数据过滤器
 	filter := price.NewFilter(conf.OutlierThreshold, int(conf.MinSources))
 
@@ -78,6 +88,7 @@ func NewPriceOracleFromConfig(conf *config.PriceOracleConfig) (price.Oracle, err
 	return price.NewPriceOracle(
 		tokens,
 		exchanges,
+		initPrice,
 		filter,
 		time.Duration(conf.PriceAge)*time.Second,
 		time.Duration(conf.UpdateInterval)*time.Second,

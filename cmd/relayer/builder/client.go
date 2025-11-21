@@ -72,7 +72,7 @@ func NewBSCBuilderWithConfig(client infra.Node, oracle price.Oracle, conf *confi
 	}
 
 	// 创建监听器
-	listener := bsc.NewEventListener(BSCClient, uint64(conf.Parse.ConfirmBlocks), conf.Parse.IsIgnoreError)
+	listener := bsc.NewEventListener(BSCClient, uint64(conf.Parse.ConfirmBlocks), conf.Parse.ParseInterval, conf.Parse.IsIgnoreError)
 
 	// 创建执行器
 	signer, err := SignerFactory(conf.Type, conf.Signer)
@@ -132,7 +132,7 @@ func NewTronBuilderWithConfig(client infra.Node, oracle price.Oracle, conf *conf
 	}
 
 	// 创建监听器
-	listener := tron.NewEventListener(tronClient, uint64(conf.Parse.ConfirmBlocks), conf.Parse.IsIgnoreError)
+	listener := tron.NewEventListener(tronClient, uint64(conf.Parse.ConfirmBlocks), conf.Parse.ParseInterval, conf.Parse.IsIgnoreError)
 
 	// 创建执行器
 	signer, err := SignerFactory(conf.Type, conf.Signer)
@@ -190,7 +190,7 @@ func NewMetaBuilderWithConfig(client infra.Node, oracle price.Oracle, conf *conf
 		return nil, nil, fmt.Errorf("invalid client type for Meta")
 	}
 
-	listener := meta.NewEventListener(metaClient, uint64(conf.Parse.ConfirmBlocks), conf.Parse.IsIgnoreError)
+	listener := meta.NewEventListener(metaClient, uint64(conf.Parse.ConfirmBlocks), conf.Parse.ParseInterval, conf.Parse.IsIgnoreError)
 
 	signer, err := SignerFactory(conf.Type, conf.Signer)
 	if err != nil {

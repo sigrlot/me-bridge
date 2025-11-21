@@ -76,7 +76,7 @@ func NewTransactionExecutor(
 		maxGasPrice: maxGasPrice,
 		feeCalc:     feeCalc,
 		txTracker:   txTracker,
-		logger:      log.WithComponent("meta-executor"),
+		logger:      log.WithComponent(fmt.Sprintf("meta-executor(%s)", client.Name())),
 	}
 }
 

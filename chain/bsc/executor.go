@@ -55,7 +55,7 @@ func NewTransactionExecutor(
 		minBalance: minBalance,
 		feeCalc:    feeCalc,
 		txTracker:  txTracker,
-		logger:     log.WithComponent("bsc-executor"),
+		logger:     log.WithComponent(fmt.Sprintf("bsc-executor(%s)", client.Name())),
 
 		ctx:    ctx,
 		cancel: cancel,
