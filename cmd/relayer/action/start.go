@@ -81,7 +81,7 @@ func StartAction(ctx *cli.Context) error {
 	if err != nil {
 		return fmt.Errorf("failed to create relayer: %w", err)
 	}
-	log.Info("starting me-bridge relayer...", map[string]interface{}{
+	log.Info("starting me-bridge relayer", map[string]interface{}{
 		"relayer_name": relayer.Name(),
 	})
 
