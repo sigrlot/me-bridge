@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	cosmostypes "github.com/cosmos/cosmos-sdk/types"
-	"github.com/cosmos/cosmos-sdk/types/bech32"
 	cosmostx "github.com/cosmos/cosmos-sdk/types/tx"
 	"github.com/cosmos/gogoproto/proto"
 	"github.com/ethereum/go-ethereum/accounts"
@@ -283,11 +282,7 @@ func TestECDSASigner_CosmosAddress(t *testing.T) {
 	addr := signer.CosmosAddress()
 	assert.NotNil(t, addr)
 	assert.Greater(t, len(addr), 0)
-
-	// 转换为 bech32 格式并验证
-	bech32Addr, err := bech32.ConvertAndEncode("me", addr)
-	require.NoError(t, err)
-	assert.Equal(t, testCosmosAddress, bech32Addr)
+	assert.Equal(t, testCosmosAddress, addr.String())
 }
 
 func TestECDSASigner_CosmosPubKey(t *testing.T) {
@@ -368,11 +363,7 @@ func TestECDSASigner_CosethAddress(t *testing.T) {
 	addr := signer.CosethAddress()
 	assert.NotNil(t, addr)
 	assert.Greater(t, len(addr), 0)
-
-	// 转换为 bech32 格式并验证
-	bech32Addr, err := bech32.ConvertAndEncode("me", addr)
-	require.NoError(t, err)
-	assert.Equal(t, testCosethAddress, bech32Addr)
+	assert.Equal(t, testCosethAddress, addr.String())
 }
 
 func TestECDSASigner_CosethPubKey(t *testing.T) {

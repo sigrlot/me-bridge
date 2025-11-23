@@ -34,6 +34,11 @@ var (
 	_ signer.CosethSigner = (*ECDSASigner)(nil)
 )
 
+func init() {
+	// 设置 meta 地址前缀
+	cosmostypes.GetConfig().SetBech32PrefixForAccount("me", "mepub")
+}
+
 // ECDSASigner 使用本地 ECDSA 私钥实现 signer.Signer 接口
 type ECDSASigner struct {
 	keyStr string
