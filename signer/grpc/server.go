@@ -19,17 +19,33 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+type (
+	ETHTxRestrictionFunc    func(*ethtypes.Transaction) bool // ETH交易限制函数
+	TronTxRestrictionFunc   func(*core.Transaction) bool     // Tron交易限制函数
+	CosmosTxRestrictionFunc func(*cosmostx.SignDoc) bool     // Cosmos交易限制函数
+	CosethTxRestrictionFunc func(*cosmostx.SignDoc) bool     // Coseth交易限制函数
+)
+
+// TxRestriction 交易限制配置
+type TxRestriction struct {
+	ETHTxRestrictionFunc    ETHTxRestrictionFunc
+	TronTxRestrictionFunc   TronTxRestrictionFunc
+	CosmosTxRestrictionFunc CosmosTxRestrictionFunc
+	CosethTxRestrictionFunc CosethTxRestrictionFunc
+}
+
 // Server gRPC 签名服务器
 type Server struct {
-	signer      sign.Signer   // 签名器实例，支持 ETHSigner, TronSigner, CosmosSigner, CosethSigner
-	msgVerifier sign.Verifier // 用于消息验证的验证器
-	server      *grpc.Server
-	listener    net.Listener
-	logger      log.Logger
+	signer        sign.Signer   // 签名器实例，支持 ETHSigner, TronSigner, CosmosSigner, CosethSigner
+	msgVerifier   sign.Verifier // 用于消息验证的验证器
+	txRestriction TxRestriction // 交易类型限制
+	server        *grpc.Server
+	listener      net.Listener
+	logger        log.Logger
 }
 
 // NewServer 创建新的 gRPC 服务器
-func NewServer(addr string, signer sign.Signer, msgVerifier sign.Verifier) (*Server, error) {
+func NewServer(addr string, signer sign.Signer, msgVerifier sign.Verifier, txRestrict TxRestriction) (*Server, error) {
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
 		return nil, err
@@ -37,18 +53,19 @@ func NewServer(addr string, signer sign.Signer, msgVerifier sign.Verifier) (*Ser
 
 	server := grpc.NewServer()
 	s := &Server{
-		signer:      signer,
-		msgVerifier: msgVerifier,
-		server:      server,
-		listener:    listener,
-		logger:      *log.WithComponent("gRPCServer"),
+		signer:        signer,
+		msgVerifier:   msgVerifier,
+		txRestriction: txRestrict,
+		server:        server,
+		listener:      listener,
+		logger:        *log.WithComponent("gRPCServer"),
 	}
 
 	// 注册服务
-	api.RegisterETHSignerServer(server, &ethSignerServer{signer: signer, verifier: msgVerifier})
-	api.RegisterTronSignerServer(server, &tronSignerServer{signer: signer, verifier: msgVerifier})
-	api.RegisterCosmosSignerServer(server, &cosmosSignerServer{signer: signer, verifier: msgVerifier})
-	api.RegisterCosethSignerServer(server, &cosethSignerServer{signer: signer, verifier: msgVerifier})
+	api.RegisterETHSignerServer(server, &ethSignerServer{signer: signer, verifier: msgVerifier, txRestriction: txRestrict.ETHTxRestrictionFunc})
+	api.RegisterTronSignerServer(server, &tronSignerServer{signer: signer, verifier: msgVerifier, txRestriction: txRestrict.TronTxRestrictionFunc})
+	api.RegisterCosmosSignerServer(server, &cosmosSignerServer{signer: signer, verifier: msgVerifier, txRestriction: txRestrict.CosmosTxRestrictionFunc})
+	api.RegisterCosethSignerServer(server, &cosethSignerServer{signer: signer, verifier: msgVerifier, txRestriction: txRestrict.CosethTxRestrictionFunc})
 
 	return s, nil
 }
@@ -66,8 +83,9 @@ func (s *Server) Stop() {
 
 // ethSignerServer ETH签名器服务实现
 type ethSignerServer struct {
-	signer   interface{}
-	verifier sign.Verifier
+	signer        interface{}
+	verifier      sign.Verifier
+	txRestriction ETHTxRestrictionFunc
 }
 
 func (s *ethSignerServer) SignEthTx(ctx context.Context, req *api.SignEthTxRequest) (*api.SignEthTxReply, error) {
@@ -95,6 +113,11 @@ func (s *ethSignerServer) SignEthTx(ctx context.Context, req *api.SignEthTxReque
 	var ethTx ethtypes.Transaction
 	if err := rlp.DecodeBytes(req.RawTx, &ethTx); err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "failed to decode transaction: %v", err)
+	}
+
+	// 检查交易类型限制
+	if s.txRestriction != nil && !s.txRestriction(&ethTx) {
+		return nil, status.Errorf(codes.PermissionDenied, "transaction is not allowed by restriction function")
 	}
 
 	// 签名交易
@@ -137,8 +160,9 @@ func (s *ethSignerServer) SignEthData(ctx context.Context, req *api.SignEthDataR
 
 // tronSignerServer Tron签名器服务实现
 type tronSignerServer struct {
-	signer   interface{}
-	verifier sign.Verifier
+	signer        interface{}
+	verifier      sign.Verifier
+	txRestriction TronTxRestrictionFunc
 }
 
 func (s *tronSignerServer) SignTronTx(ctx context.Context, req *api.SignTronTxRequest) (*api.SignTronTxReply, error) {
@@ -160,6 +184,11 @@ func (s *tronSignerServer) SignTronTx(ctx context.Context, req *api.SignTronTxRe
 	var tronTx core.Transaction
 	if err := proto.Unmarshal(req.RawTx, &tronTx); err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "failed to decode transaction: %v", err)
+	}
+
+	// 检查交易类型限制
+	if s.txRestriction != nil && !s.txRestriction(&tronTx) {
+		return nil, status.Errorf(codes.PermissionDenied, "transaction is not allowed by restriction function")
 	}
 
 	// 签名交易
@@ -202,8 +231,9 @@ func (s *tronSignerServer) SignTronData(ctx context.Context, req *api.SignTronDa
 
 // cosmosSignerServer Cosmos签名器服务实现
 type cosmosSignerServer struct {
-	signer   interface{}
-	verifier sign.Verifier
+	signer        interface{}
+	verifier      sign.Verifier
+	txRestriction CosmosTxRestrictionFunc
 }
 
 func (s *cosmosSignerServer) SignCosmosTx(ctx context.Context, req *api.SignCosmosTxRequest) (*api.SignCosmosTxReply, error) {
@@ -225,6 +255,11 @@ func (s *cosmosSignerServer) SignCosmosTx(ctx context.Context, req *api.SignCosm
 	var signDoc cosmostx.SignDoc
 	if err := gogoproto.Unmarshal(req.SignDoc, &signDoc); err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "failed to decode sign doc: %v", err)
+	}
+
+	// 检查交易类型限制
+	if s.txRestriction != nil && !s.txRestriction(&signDoc) {
+		return nil, status.Errorf(codes.PermissionDenied, "transaction is not allowed by restriction function")
 	}
 
 	// 签名
@@ -261,8 +296,9 @@ func (s *cosmosSignerServer) SignCosmosData(ctx context.Context, req *api.SignCo
 
 // cosethSignerServer Coseth签名器服务实现
 type cosethSignerServer struct {
-	signer   interface{}
-	verifier sign.Verifier
+	signer        interface{}
+	verifier      sign.Verifier
+	txRestriction CosethTxRestrictionFunc
 }
 
 func (s *cosethSignerServer) SignCosethTx(ctx context.Context, req *api.SignCosethTxRequest) (*api.SignCosethTxReply, error) {
@@ -284,6 +320,11 @@ func (s *cosethSignerServer) SignCosethTx(ctx context.Context, req *api.SignCose
 	var signDoc cosmostx.SignDoc
 	if err := gogoproto.Unmarshal(req.SignDoc, &signDoc); err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "failed to decode sign doc: %v", err)
+	}
+
+	// 检查交易类型限制
+	if s.txRestriction != nil && !s.txRestriction(&signDoc) {
+		return nil, status.Errorf(codes.PermissionDenied, "transaction is not allowed by restriction function")
 	}
 
 	// 签名

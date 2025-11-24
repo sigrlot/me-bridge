@@ -22,6 +22,11 @@ type Signer interface {
 	Close() error
 }
 
+type Verifier interface {
+	// VerifyData 使用签名器验证数据和签名的有效性
+	VerifyData(ctx context.Context, data []byte, signature []byte) (bool, error)
+}
+
 // ETHSigner 定义 ETH 体系区块链（Ethereum/BSC 等）的签名器
 type ETHSigner interface {
 	Signer

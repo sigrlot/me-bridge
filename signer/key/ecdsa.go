@@ -39,6 +39,31 @@ func init() {
 	cosmostypes.GetConfig().SetBech32PrefixForAccount("me", "mepub")
 }
 
+type ECDSAVerifier struct {
+	pubKey *ecdsa.PublicKey
+}
+
+func NewECDSAVerifier(pubKey *ecdsa.PublicKey) *ECDSAVerifier {
+	return &ECDSAVerifier{
+		pubKey: pubKey,
+	}
+}
+
+// VerifyData 使用 ECDSA 公钥验证数据和签名的有效性
+func (v *ECDSAVerifier) VerifyData(ctx context.Context, data []byte, signature []byte) (bool, error) {
+	if len(signature) != 64 {
+		return false, fmt.Errorf("invalid signature length: %d", len(signature))
+	}
+
+	hash := sha256.Sum256(data)
+
+	sig_r := new(big.Int).SetBytes(signature[:32])
+	sig_s := new(big.Int).SetBytes(signature[32:64])
+
+	valid := ecdsa.Verify(v.pubKey, hash[:], sig_r, sig_s)
+	return valid, nil
+}
+
 // ECDSASigner 使用本地 ECDSA 私钥实现 signer.Signer 接口
 type ECDSASigner struct {
 	keyStr string
@@ -83,6 +108,21 @@ func (s *ECDSASigner) SignData(ctx context.Context, data []byte) ([]byte, error)
 	sig_s.FillBytes(signature[32:64])
 
 	return signature, nil
+}
+
+// VerifyData 使用 ECDSA 公钥验证数据和签名的有效性
+func (s *ECDSASigner) VerifyData(ctx context.Context, data []byte, signature []byte) (bool, error) {
+	if len(signature) != 64 {
+		return false, fmt.Errorf("invalid signature length: %d", len(signature))
+	}
+
+	hash := sha256.Sum256(data)
+
+	sig_r := new(big.Int).SetBytes(signature[:32])
+	sig_s := new(big.Int).SetBytes(signature[32:64])
+
+	valid := ecdsa.Verify(s.pubKey, hash[:], sig_r, sig_s)
+	return valid, nil
 }
 
 func (s *ECDSASigner) Close() error {
