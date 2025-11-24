@@ -1,0 +1,82 @@
+syntax = "proto3";
+
+package signer;
+
+option go_package = "github.com/st-chain/me-bridge/signer/grpc/api;api";
+
+// ETH签名器
+service ETHSigner {
+  rpc SignEthTx(SignEthTxRequest) returns (SignEthTxReply);
+  rpc SignEthData(SignEthDataRequest) returns (SignEthDataReply);
+}
+
+message SignEthTxRequest {
+  bytes raw_tx = 1;
+  string chain_id = 2;
+}
+message SignEthTxReply {
+  bytes signed_tx = 1;
+}
+message SignEthDataRequest {
+  bytes data = 1;
+}
+message SignEthDataReply {
+  bytes signature = 1;
+}
+
+// Tron签名器
+service TronSigner {
+  rpc SignTronTx(SignTronTxRequest) returns (SignTronTxReply);
+  rpc SignTronData(SignTronDataRequest) returns (SignTronDataReply);
+}
+
+message SignTronTxRequest {
+  bytes raw_tx = 1;
+}
+message SignTronTxReply {
+  bytes signed_tx = 1;
+}
+message SignTronDataRequest {
+  bytes data = 1;
+}
+message SignTronDataReply {
+  bytes signature = 1;
+}
+
+// Cosmos签名器
+service CosmosSigner {
+  rpc SignCosmosTx(SignCosmosTxRequest) returns (SignCosmosTxReply);
+  rpc SignCosmosData(SignCosmosDataRequest) returns (SignCosmosDataReply);
+}
+
+message SignCosmosTxRequest {
+  bytes sign_doc = 1;
+}
+message SignCosmosTxReply {
+  bytes signature = 1;
+}
+message SignCosmosDataRequest {
+  bytes data = 1;
+}
+message SignCosmosDataReply {
+  bytes signature = 1;
+}
+
+// Coseth签名器
+service CosethSigner {
+  rpc SignCosethTx(SignCosethTxRequest) returns (SignCosethTxReply);
+  rpc SignCosethData(SignCosethDataRequest) returns (SignCosethDataReply);
+}
+
+message SignCosethTxRequest {
+  bytes sign_doc = 1;
+}
+message SignCosethTxReply {
+  bytes signature = 1;
+}
+message SignCosethDataRequest {
+  bytes data = 1;
+}
+message SignCosethDataReply {
+  bytes signature = 1;
+}
