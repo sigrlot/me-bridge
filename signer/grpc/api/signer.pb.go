@@ -25,6 +25,7 @@ type SignEthTxRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	RawTx         []byte                 `protobuf:"bytes,1,opt,name=raw_tx,json=rawTx,proto3" json:"raw_tx,omitempty"`
 	ChainId       string                 `protobuf:"bytes,2,opt,name=chain_id,json=chainId,proto3" json:"chain_id,omitempty"`
+	Signature     []byte                 `protobuf:"bytes,3,opt,name=signature,proto3" json:"signature,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -71,6 +72,13 @@ func (x *SignEthTxRequest) GetChainId() string {
 		return x.ChainId
 	}
 	return ""
+}
+
+func (x *SignEthTxRequest) GetSignature() []byte {
+	if x != nil {
+		return x.Signature
+	}
+	return nil
 }
 
 type SignEthTxReply struct {
@@ -120,6 +128,7 @@ func (x *SignEthTxReply) GetSignedTx() []byte {
 type SignEthDataRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Data          []byte                 `protobuf:"bytes,1,opt,name=data,proto3" json:"data,omitempty"`
+	Signature     []byte                 `protobuf:"bytes,2,opt,name=signature,proto3" json:"signature,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -157,6 +166,13 @@ func (*SignEthDataRequest) Descriptor() ([]byte, []int) {
 func (x *SignEthDataRequest) GetData() []byte {
 	if x != nil {
 		return x.Data
+	}
+	return nil
+}
+
+func (x *SignEthDataRequest) GetSignature() []byte {
+	if x != nil {
+		return x.Signature
 	}
 	return nil
 }
@@ -208,6 +224,7 @@ func (x *SignEthDataReply) GetSignature() []byte {
 type SignTronTxRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	RawTx         []byte                 `protobuf:"bytes,1,opt,name=raw_tx,json=rawTx,proto3" json:"raw_tx,omitempty"`
+	Signature     []byte                 `protobuf:"bytes,2,opt,name=signature,proto3" json:"signature,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -245,6 +262,13 @@ func (*SignTronTxRequest) Descriptor() ([]byte, []int) {
 func (x *SignTronTxRequest) GetRawTx() []byte {
 	if x != nil {
 		return x.RawTx
+	}
+	return nil
+}
+
+func (x *SignTronTxRequest) GetSignature() []byte {
+	if x != nil {
+		return x.Signature
 	}
 	return nil
 }
@@ -296,6 +320,7 @@ func (x *SignTronTxReply) GetSignedTx() []byte {
 type SignTronDataRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Data          []byte                 `protobuf:"bytes,1,opt,name=data,proto3" json:"data,omitempty"`
+	Signature     []byte                 `protobuf:"bytes,2,opt,name=signature,proto3" json:"signature,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -333,6 +358,13 @@ func (*SignTronDataRequest) Descriptor() ([]byte, []int) {
 func (x *SignTronDataRequest) GetData() []byte {
 	if x != nil {
 		return x.Data
+	}
+	return nil
+}
+
+func (x *SignTronDataRequest) GetSignature() []byte {
+	if x != nil {
+		return x.Signature
 	}
 	return nil
 }
@@ -384,6 +416,7 @@ func (x *SignTronDataReply) GetSignature() []byte {
 type SignCosmosTxRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	SignDoc       []byte                 `protobuf:"bytes,1,opt,name=sign_doc,json=signDoc,proto3" json:"sign_doc,omitempty"`
+	Signature     []byte                 `protobuf:"bytes,2,opt,name=signature,proto3" json:"signature,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -421,6 +454,13 @@ func (*SignCosmosTxRequest) Descriptor() ([]byte, []int) {
 func (x *SignCosmosTxRequest) GetSignDoc() []byte {
 	if x != nil {
 		return x.SignDoc
+	}
+	return nil
+}
+
+func (x *SignCosmosTxRequest) GetSignature() []byte {
+	if x != nil {
+		return x.Signature
 	}
 	return nil
 }
@@ -472,6 +512,7 @@ func (x *SignCosmosTxReply) GetSignature() []byte {
 type SignCosmosDataRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Data          []byte                 `protobuf:"bytes,1,opt,name=data,proto3" json:"data,omitempty"`
+	Signature     []byte                 `protobuf:"bytes,2,opt,name=signature,proto3" json:"signature,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -509,6 +550,13 @@ func (*SignCosmosDataRequest) Descriptor() ([]byte, []int) {
 func (x *SignCosmosDataRequest) GetData() []byte {
 	if x != nil {
 		return x.Data
+	}
+	return nil
+}
+
+func (x *SignCosmosDataRequest) GetSignature() []byte {
+	if x != nil {
+		return x.Signature
 	}
 	return nil
 }
@@ -560,6 +608,7 @@ func (x *SignCosmosDataReply) GetSignature() []byte {
 type SignCosethTxRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	SignDoc       []byte                 `protobuf:"bytes,1,opt,name=sign_doc,json=signDoc,proto3" json:"sign_doc,omitempty"`
+	Signature     []byte                 `protobuf:"bytes,2,opt,name=signature,proto3" json:"signature,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -597,6 +646,13 @@ func (*SignCosethTxRequest) Descriptor() ([]byte, []int) {
 func (x *SignCosethTxRequest) GetSignDoc() []byte {
 	if x != nil {
 		return x.SignDoc
+	}
+	return nil
+}
+
+func (x *SignCosethTxRequest) GetSignature() []byte {
+	if x != nil {
+		return x.Signature
 	}
 	return nil
 }
@@ -648,6 +704,7 @@ func (x *SignCosethTxReply) GetSignature() []byte {
 type SignCosethDataRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Data          []byte                 `protobuf:"bytes,1,opt,name=data,proto3" json:"data,omitempty"`
+	Signature     []byte                 `protobuf:"bytes,2,opt,name=signature,proto3" json:"signature,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -685,6 +742,13 @@ func (*SignCosethDataRequest) Descriptor() ([]byte, []int) {
 func (x *SignCosethDataRequest) GetData() []byte {
 	if x != nil {
 		return x.Data
+	}
+	return nil
+}
+
+func (x *SignCosethDataRequest) GetSignature() []byte {
+	if x != nil {
+		return x.Signature
 	}
 	return nil
 }
@@ -737,38 +801,46 @@ var File_signer_proto protoreflect.FileDescriptor
 
 const file_signer_proto_rawDesc = "" +
 	"\n" +
-	"\fsigner.proto\x12\x06signer\"D\n" +
+	"\fsigner.proto\x12\x06signer\"b\n" +
 	"\x10SignEthTxRequest\x12\x15\n" +
 	"\x06raw_tx\x18\x01 \x01(\fR\x05rawTx\x12\x19\n" +
-	"\bchain_id\x18\x02 \x01(\tR\achainId\"-\n" +
+	"\bchain_id\x18\x02 \x01(\tR\achainId\x12\x1c\n" +
+	"\tsignature\x18\x03 \x01(\fR\tsignature\"-\n" +
 	"\x0eSignEthTxReply\x12\x1b\n" +
-	"\tsigned_tx\x18\x01 \x01(\fR\bsignedTx\"(\n" +
+	"\tsigned_tx\x18\x01 \x01(\fR\bsignedTx\"F\n" +
 	"\x12SignEthDataRequest\x12\x12\n" +
-	"\x04data\x18\x01 \x01(\fR\x04data\"0\n" +
+	"\x04data\x18\x01 \x01(\fR\x04data\x12\x1c\n" +
+	"\tsignature\x18\x02 \x01(\fR\tsignature\"0\n" +
 	"\x10SignEthDataReply\x12\x1c\n" +
-	"\tsignature\x18\x01 \x01(\fR\tsignature\"*\n" +
+	"\tsignature\x18\x01 \x01(\fR\tsignature\"H\n" +
 	"\x11SignTronTxRequest\x12\x15\n" +
-	"\x06raw_tx\x18\x01 \x01(\fR\x05rawTx\".\n" +
+	"\x06raw_tx\x18\x01 \x01(\fR\x05rawTx\x12\x1c\n" +
+	"\tsignature\x18\x02 \x01(\fR\tsignature\".\n" +
 	"\x0fSignTronTxReply\x12\x1b\n" +
-	"\tsigned_tx\x18\x01 \x01(\fR\bsignedTx\")\n" +
+	"\tsigned_tx\x18\x01 \x01(\fR\bsignedTx\"G\n" +
 	"\x13SignTronDataRequest\x12\x12\n" +
-	"\x04data\x18\x01 \x01(\fR\x04data\"1\n" +
+	"\x04data\x18\x01 \x01(\fR\x04data\x12\x1c\n" +
+	"\tsignature\x18\x02 \x01(\fR\tsignature\"1\n" +
 	"\x11SignTronDataReply\x12\x1c\n" +
-	"\tsignature\x18\x01 \x01(\fR\tsignature\"0\n" +
+	"\tsignature\x18\x01 \x01(\fR\tsignature\"N\n" +
 	"\x13SignCosmosTxRequest\x12\x19\n" +
-	"\bsign_doc\x18\x01 \x01(\fR\asignDoc\"1\n" +
+	"\bsign_doc\x18\x01 \x01(\fR\asignDoc\x12\x1c\n" +
+	"\tsignature\x18\x02 \x01(\fR\tsignature\"1\n" +
 	"\x11SignCosmosTxReply\x12\x1c\n" +
-	"\tsignature\x18\x01 \x01(\fR\tsignature\"+\n" +
+	"\tsignature\x18\x01 \x01(\fR\tsignature\"I\n" +
 	"\x15SignCosmosDataRequest\x12\x12\n" +
-	"\x04data\x18\x01 \x01(\fR\x04data\"3\n" +
+	"\x04data\x18\x01 \x01(\fR\x04data\x12\x1c\n" +
+	"\tsignature\x18\x02 \x01(\fR\tsignature\"3\n" +
 	"\x13SignCosmosDataReply\x12\x1c\n" +
-	"\tsignature\x18\x01 \x01(\fR\tsignature\"0\n" +
+	"\tsignature\x18\x01 \x01(\fR\tsignature\"N\n" +
 	"\x13SignCosethTxRequest\x12\x19\n" +
-	"\bsign_doc\x18\x01 \x01(\fR\asignDoc\"1\n" +
+	"\bsign_doc\x18\x01 \x01(\fR\asignDoc\x12\x1c\n" +
+	"\tsignature\x18\x02 \x01(\fR\tsignature\"1\n" +
 	"\x11SignCosethTxReply\x12\x1c\n" +
-	"\tsignature\x18\x01 \x01(\fR\tsignature\"+\n" +
+	"\tsignature\x18\x01 \x01(\fR\tsignature\"I\n" +
 	"\x15SignCosethDataRequest\x12\x12\n" +
-	"\x04data\x18\x01 \x01(\fR\x04data\"3\n" +
+	"\x04data\x18\x01 \x01(\fR\x04data\x12\x1c\n" +
+	"\tsignature\x18\x02 \x01(\fR\tsignature\"3\n" +
 	"\x13SignCosethDataReply\x12\x1c\n" +
 	"\tsignature\x18\x01 \x01(\fR\tsignature2\x8f\x01\n" +
 	"\tETHSigner\x12=\n" +

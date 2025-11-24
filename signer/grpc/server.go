@@ -11,7 +11,7 @@ import (
 	"github.com/fbsobreira/gotron-sdk/pkg/proto/core"
 	gogoproto "github.com/gogo/protobuf/proto"
 	"github.com/st-chain/me-bridge/log"
-	"github.com/st-chain/me-bridge/signer"
+	sign "github.com/st-chain/me-bridge/signer"
 	"github.com/st-chain/me-bridge/signer/grpc/api"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -21,14 +21,15 @@ import (
 
 // Server gRPC 签名服务器
 type Server struct {
-	signer   interface{} // 签名器实例，支持 ETHSigner, TronSigner, CosmosSigner, CosethSigner
-	server   *grpc.Server
-	listener net.Listener
-	logger   log.Logger
+	signer      sign.Signer   // 签名器实例，支持 ETHSigner, TronSigner, CosmosSigner, CosethSigner
+	msgVerifier sign.Verifier // 用于消息验证的验证器
+	server      *grpc.Server
+	listener    net.Listener
+	logger      log.Logger
 }
 
 // NewServer 创建新的 gRPC 服务器
-func NewServer(addr string, signerInstance interface{}) (*Server, error) {
+func NewServer(addr string, signer sign.Signer, msgVerifier sign.Verifier) (*Server, error) {
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
 		return nil, err
@@ -36,17 +37,18 @@ func NewServer(addr string, signerInstance interface{}) (*Server, error) {
 
 	server := grpc.NewServer()
 	s := &Server{
-		signer:   signerInstance,
-		server:   server,
-		listener: listener,
-		logger:   *log.WithComponent("gRPCServer"),
+		signer:      signer,
+		msgVerifier: msgVerifier,
+		server:      server,
+		listener:    listener,
+		logger:      *log.WithComponent("gRPCServer"),
 	}
 
 	// 注册服务
-	api.RegisterETHSignerServer(server, &ethSignerServer{signer: signerInstance})
-	api.RegisterTronSignerServer(server, &tronSignerServer{signer: signerInstance})
-	api.RegisterCosmosSignerServer(server, &cosmosSignerServer{signer: signerInstance})
-	api.RegisterCosethSignerServer(server, &cosethSignerServer{signer: signerInstance})
+	api.RegisterETHSignerServer(server, &ethSignerServer{signer: signer, verifier: msgVerifier})
+	api.RegisterTronSignerServer(server, &tronSignerServer{signer: signer, verifier: msgVerifier})
+	api.RegisterCosmosSignerServer(server, &cosmosSignerServer{signer: signer, verifier: msgVerifier})
+	api.RegisterCosethSignerServer(server, &cosethSignerServer{signer: signer, verifier: msgVerifier})
 
 	return s, nil
 }
@@ -64,11 +66,22 @@ func (s *Server) Stop() {
 
 // ethSignerServer ETH签名器服务实现
 type ethSignerServer struct {
-	signer interface{}
+	signer   interface{}
+	verifier sign.Verifier
 }
 
 func (s *ethSignerServer) SignEthTx(ctx context.Context, req *api.SignEthTxRequest) (*api.SignEthTxReply, error) {
-	ethSigner, ok := s.signer.(signer.ETHSigner)
+	// 验证请求签名
+	requestData := append(req.RawTx, []byte(req.ChainId)...)
+	valid, verifyErr := s.verifier.VerifyData(ctx, requestData, req.Signature)
+	if verifyErr != nil {
+		return nil, status.Errorf(codes.Unauthenticated, "failed to verify request signature: %v", verifyErr)
+	}
+	if !valid {
+		return nil, status.Errorf(codes.Unauthenticated, "invalid request signature")
+	}
+
+	ethSigner, ok := s.signer.(sign.ETHSigner)
 	if !ok {
 		return nil, status.Errorf(codes.Unavailable, "signer does not implement ETHSigner interface")
 	}
@@ -100,7 +113,16 @@ func (s *ethSignerServer) SignEthTx(ctx context.Context, req *api.SignEthTxReque
 }
 
 func (s *ethSignerServer) SignEthData(ctx context.Context, req *api.SignEthDataRequest) (*api.SignEthDataReply, error) {
-	ethSigner, ok := s.signer.(signer.ETHSigner)
+	// 验证请求签名
+	valid, err := s.verifier.VerifyData(ctx, req.Data, req.Signature)
+	if err != nil {
+		return nil, status.Errorf(codes.Unauthenticated, "failed to verify request signature: %v", err)
+	}
+	if !valid {
+		return nil, status.Errorf(codes.Unauthenticated, "invalid request signature")
+	}
+
+	ethSigner, ok := s.signer.(sign.ETHSigner)
 	if !ok {
 		return nil, status.Errorf(codes.Unavailable, "signer does not implement ETHSigner interface")
 	}
@@ -115,11 +137,21 @@ func (s *ethSignerServer) SignEthData(ctx context.Context, req *api.SignEthDataR
 
 // tronSignerServer Tron签名器服务实现
 type tronSignerServer struct {
-	signer interface{}
+	signer   interface{}
+	verifier sign.Verifier
 }
 
 func (s *tronSignerServer) SignTronTx(ctx context.Context, req *api.SignTronTxRequest) (*api.SignTronTxReply, error) {
-	tronSigner, ok := s.signer.(signer.TronSigner)
+	// 验证请求签名
+	valid, verifyErr := s.verifier.VerifyData(ctx, req.RawTx, req.Signature)
+	if verifyErr != nil {
+		return nil, status.Errorf(codes.Unauthenticated, "failed to verify request signature: %v", verifyErr)
+	}
+	if !valid {
+		return nil, status.Errorf(codes.Unauthenticated, "invalid request signature")
+	}
+
+	tronSigner, ok := s.signer.(sign.TronSigner)
 	if !ok {
 		return nil, status.Errorf(codes.Unavailable, "signer does not implement TronSigner interface")
 	}
@@ -146,7 +178,16 @@ func (s *tronSignerServer) SignTronTx(ctx context.Context, req *api.SignTronTxRe
 }
 
 func (s *tronSignerServer) SignTronData(ctx context.Context, req *api.SignTronDataRequest) (*api.SignTronDataReply, error) {
-	tronSigner, ok := s.signer.(signer.TronSigner)
+	// 验证请求签名
+	valid, verifyErr := s.verifier.VerifyData(ctx, req.Data, req.Signature)
+	if verifyErr != nil {
+		return nil, status.Errorf(codes.Unauthenticated, "failed to verify request signature: %v", verifyErr)
+	}
+	if !valid {
+		return nil, status.Errorf(codes.Unauthenticated, "invalid request signature")
+	}
+
+	tronSigner, ok := s.signer.(sign.TronSigner)
 	if !ok {
 		return nil, status.Errorf(codes.Unavailable, "signer does not implement TronSigner interface")
 	}
@@ -161,11 +202,21 @@ func (s *tronSignerServer) SignTronData(ctx context.Context, req *api.SignTronDa
 
 // cosmosSignerServer Cosmos签名器服务实现
 type cosmosSignerServer struct {
-	signer interface{}
+	signer   interface{}
+	verifier sign.Verifier
 }
 
 func (s *cosmosSignerServer) SignCosmosTx(ctx context.Context, req *api.SignCosmosTxRequest) (*api.SignCosmosTxReply, error) {
-	cosmosSigner, ok := s.signer.(signer.CosmosSigner)
+	// 验证请求签名
+	valid, verifyErr := s.verifier.VerifyData(ctx, req.SignDoc, req.Signature)
+	if verifyErr != nil {
+		return nil, status.Errorf(codes.Unauthenticated, "failed to verify request signature: %v", verifyErr)
+	}
+	if !valid {
+		return nil, status.Errorf(codes.Unauthenticated, "invalid request signature")
+	}
+
+	cosmosSigner, ok := s.signer.(sign.CosmosSigner)
 	if !ok {
 		return nil, status.Errorf(codes.Unavailable, "signer does not implement CosmosSigner interface")
 	}
@@ -186,7 +237,16 @@ func (s *cosmosSignerServer) SignCosmosTx(ctx context.Context, req *api.SignCosm
 }
 
 func (s *cosmosSignerServer) SignCosmosData(ctx context.Context, req *api.SignCosmosDataRequest) (*api.SignCosmosDataReply, error) {
-	cosmosSigner, ok := s.signer.(signer.CosmosSigner)
+	// 验证请求签名
+	valid, verifyErr := s.verifier.VerifyData(ctx, req.Data, req.Signature)
+	if verifyErr != nil {
+		return nil, status.Errorf(codes.Unauthenticated, "failed to verify request signature: %v", verifyErr)
+	}
+	if !valid {
+		return nil, status.Errorf(codes.Unauthenticated, "invalid request signature")
+	}
+
+	cosmosSigner, ok := s.signer.(sign.CosmosSigner)
 	if !ok {
 		return nil, status.Errorf(codes.Unavailable, "signer does not implement CosmosSigner interface")
 	}
@@ -201,11 +261,21 @@ func (s *cosmosSignerServer) SignCosmosData(ctx context.Context, req *api.SignCo
 
 // cosethSignerServer Coseth签名器服务实现
 type cosethSignerServer struct {
-	signer interface{}
+	signer   interface{}
+	verifier sign.Verifier
 }
 
 func (s *cosethSignerServer) SignCosethTx(ctx context.Context, req *api.SignCosethTxRequest) (*api.SignCosethTxReply, error) {
-	cosethSigner, ok := s.signer.(signer.CosethSigner)
+	// 验证请求签名
+	valid, verifyErr := s.verifier.VerifyData(ctx, req.SignDoc, req.Signature)
+	if verifyErr != nil {
+		return nil, status.Errorf(codes.Unauthenticated, "failed to verify request signature: %v", verifyErr)
+	}
+	if !valid {
+		return nil, status.Errorf(codes.Unauthenticated, "invalid request signature")
+	}
+
+	cosethSigner, ok := s.signer.(sign.CosethSigner)
 	if !ok {
 		return nil, status.Errorf(codes.Unavailable, "signer does not implement CosethSigner interface")
 	}
@@ -226,7 +296,16 @@ func (s *cosethSignerServer) SignCosethTx(ctx context.Context, req *api.SignCose
 }
 
 func (s *cosethSignerServer) SignCosethData(ctx context.Context, req *api.SignCosethDataRequest) (*api.SignCosethDataReply, error) {
-	cosethSigner, ok := s.signer.(signer.CosethSigner)
+	// 验证请求签名
+	valid, verifyErr := s.verifier.VerifyData(ctx, req.Data, req.Signature)
+	if verifyErr != nil {
+		return nil, status.Errorf(codes.Unauthenticated, "failed to verify request signature: %v", verifyErr)
+	}
+	if !valid {
+		return nil, status.Errorf(codes.Unauthenticated, "invalid request signature")
+	}
+
+	cosethSigner, ok := s.signer.(sign.CosethSigner)
 	if !ok {
 		return nil, status.Errorf(codes.Unavailable, "signer does not implement CosethSigner interface")
 	}

@@ -16,7 +16,7 @@ import (
 	"github.com/fbsobreira/gotron-sdk/pkg/proto/core"
 	gogoproto "github.com/gogo/protobuf/proto"
 	"github.com/st-chain/me-bridge/log"
-	"github.com/st-chain/me-bridge/signer"
+	sign "github.com/st-chain/me-bridge/signer"
 	"github.com/st-chain/me-bridge/signer/grpc/api"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -24,17 +24,18 @@ import (
 )
 
 var (
-	_ signer.Signer       = (*Client)(nil)
-	_ signer.ETHSigner    = (*Client)(nil)
-	_ signer.TronSigner   = (*Client)(nil)
-	_ signer.CosmosSigner = (*Client)(nil)
-	_ signer.CosethSigner = (*Client)(nil)
+	_ sign.Signer       = (*Client)(nil)
+	_ sign.ETHSigner    = (*Client)(nil)
+	_ sign.TronSigner   = (*Client)(nil)
+	_ sign.CosmosSigner = (*Client)(nil)
+	_ sign.CosethSigner = (*Client)(nil)
 )
 
 // Client gRPC 签名客户端
 type Client struct {
-	conn   *grpc.ClientConn
-	logger log.Logger
+	conn      *grpc.ClientConn
+	msgSigner sign.Signer // 用于消息验证的签名器
+	logger    log.Logger
 
 	ethClient    api.ETHSignerClient
 	tronClient   api.TronSignerClient
@@ -43,15 +44,17 @@ type Client struct {
 }
 
 // NewClient 创建新的 gRPC 客户端
-func NewClient(addr string) (*Client, error) {
+func NewClient(addr string, msgSigner sign.Signer) (*Client, error) {
 	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
 		return nil, err
 	}
 
 	return &Client{
-		conn:         conn,
-		logger:       *log.WithComponent("gRPCClient"),
+		conn:      conn,
+		msgSigner: msgSigner,
+		logger:    *log.WithComponent("signer-client"),
+
 		ethClient:    api.NewETHSignerClient(conn),
 		tronClient:   api.NewTronSignerClient(conn),
 		cosmosClient: api.NewCosmosSignerClient(conn),
@@ -103,9 +106,19 @@ func (c *Client) SignEthTx(ctx context.Context, tx *ethtypes.Transaction, chainI
 		return nil, err
 	}
 
+	chainIDStr := chainID.String()
+
+	// 对请求数据进行签名
+	requestData := append(txData, []byte(chainIDStr)...)
+	signature, err := c.msgSigner.SignData(ctx, requestData)
+	if err != nil {
+		return nil, err
+	}
+
 	req := &api.SignEthTxRequest{
-		RawTx:   txData,
-		ChainId: chainID.String(),
+		RawTx:     txData,
+		ChainId:   chainIDStr,
+		Signature: signature,
 	}
 
 	resp, err := c.ethClient.SignEthTx(ctx, req)
@@ -124,7 +137,16 @@ func (c *Client) SignEthTx(ctx context.Context, tx *ethtypes.Transaction, chainI
 
 // SignEthData 使用远程签名器对以太坊数据进行签名
 func (c *Client) SignEthData(ctx context.Context, data []byte) ([]byte, error) {
-	req := &api.SignEthDataRequest{Data: data}
+	// 对请求数据进行签名
+	signature, err := c.msgSigner.SignData(ctx, data)
+	if err != nil {
+		return nil, err
+	}
+
+	req := &api.SignEthDataRequest{
+		Data:      data,
+		Signature: signature,
+	}
 	resp, err := c.ethClient.SignEthData(ctx, req)
 	if err != nil {
 		return nil, err
@@ -154,7 +176,16 @@ func (c *Client) SignTronTx(ctx context.Context, tx *core.Transaction) (*core.Tr
 		return nil, err
 	}
 
-	req := &api.SignTronTxRequest{RawTx: txData}
+	// 对请求数据进行签名
+	signature, err := c.msgSigner.SignData(ctx, txData)
+	if err != nil {
+		return nil, err
+	}
+
+	req := &api.SignTronTxRequest{
+		RawTx:     txData,
+		Signature: signature,
+	}
 	resp, err := c.tronClient.SignTronTx(ctx, req)
 	if err != nil {
 		return nil, err
@@ -171,7 +202,16 @@ func (c *Client) SignTronTx(ctx context.Context, tx *core.Transaction) (*core.Tr
 
 // SignTronData 使用远程签名器对 Tron 数据进行签名
 func (c *Client) SignTronData(ctx context.Context, data []byte) ([]byte, error) {
-	req := &api.SignTronDataRequest{Data: data}
+	// 对请求数据进行签名
+	signature, err := c.msgSigner.SignData(ctx, data)
+	if err != nil {
+		return nil, err
+	}
+
+	req := &api.SignTronDataRequest{
+		Data:      data,
+		Signature: signature,
+	}
 	resp, err := c.tronClient.SignTronData(ctx, req)
 	if err != nil {
 		return nil, err
@@ -201,7 +241,16 @@ func (c *Client) SignCosmosTx(ctx context.Context, signDoc *cosmostx.SignDoc) ([
 		return nil, err
 	}
 
-	req := &api.SignCosmosTxRequest{SignDoc: docBytes}
+	// 对请求数据进行签名
+	signature, err := c.msgSigner.SignData(ctx, docBytes)
+	if err != nil {
+		return nil, err
+	}
+
+	req := &api.SignCosmosTxRequest{
+		SignDoc:   docBytes,
+		Signature: signature,
+	}
 	resp, err := c.cosmosClient.SignCosmosTx(ctx, req)
 	if err != nil {
 		return nil, err
@@ -212,7 +261,16 @@ func (c *Client) SignCosmosTx(ctx context.Context, signDoc *cosmostx.SignDoc) ([
 
 // SignCosmosData 使用远程签名器对 Cosmos 数据进行签名
 func (c *Client) SignCosmosData(ctx context.Context, data []byte) ([]byte, error) {
-	req := &api.SignCosmosDataRequest{Data: data}
+	// 对请求数据进行签名
+	signature, err := c.msgSigner.SignData(ctx, data)
+	if err != nil {
+		return nil, err
+	}
+
+	req := &api.SignCosmosDataRequest{
+		Data:      data,
+		Signature: signature,
+	}
 	resp, err := c.cosmosClient.SignCosmosData(ctx, req)
 	if err != nil {
 		return nil, err
@@ -242,7 +300,16 @@ func (c *Client) SignCosethTx(ctx context.Context, signDoc *cosmostx.SignDoc) ([
 		return nil, err
 	}
 
-	req := &api.SignCosethTxRequest{SignDoc: docBytes}
+	// 对请求数据进行签名
+	signature, err := c.msgSigner.SignData(ctx, docBytes)
+	if err != nil {
+		return nil, err
+	}
+
+	req := &api.SignCosethTxRequest{
+		SignDoc:   docBytes,
+		Signature: signature,
+	}
 	resp, err := c.cosethClient.SignCosethTx(ctx, req)
 	if err != nil {
 		return nil, err
@@ -253,7 +320,16 @@ func (c *Client) SignCosethTx(ctx context.Context, signDoc *cosmostx.SignDoc) ([
 
 // SignCosethData 使用远程签名器对 Coseth 数据进行签名
 func (c *Client) SignCosethData(ctx context.Context, data []byte) ([]byte, error) {
-	req := &api.SignCosethDataRequest{Data: data}
+	// 对请求数据进行签名
+	signature, err := c.msgSigner.SignData(ctx, data)
+	if err != nil {
+		return nil, err
+	}
+
+	req := &api.SignCosethDataRequest{
+		Data:      data,
+		Signature: signature,
+	}
 	resp, err := c.cosethClient.SignCosethData(ctx, req)
 	if err != nil {
 		return nil, err

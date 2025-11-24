@@ -13,12 +13,14 @@ service ETHSigner {
 message SignEthTxRequest {
   bytes raw_tx = 1;
   string chain_id = 2;
+  bytes signature = 3;
 }
 message SignEthTxReply {
   bytes signed_tx = 1;
 }
 message SignEthDataRequest {
   bytes data = 1;
+  bytes signature = 2;
 }
 message SignEthDataReply {
   bytes signature = 1;
@@ -32,12 +34,14 @@ service TronSigner {
 
 message SignTronTxRequest {
   bytes raw_tx = 1;
+  bytes signature = 2;
 }
 message SignTronTxReply {
   bytes signed_tx = 1;
 }
 message SignTronDataRequest {
   bytes data = 1;
+  bytes signature = 2;
 }
 message SignTronDataReply {
   bytes signature = 1;
@@ -51,12 +55,14 @@ service CosmosSigner {
 
 message SignCosmosTxRequest {
   bytes sign_doc = 1;
+  bytes signature = 2;
 }
 message SignCosmosTxReply {
   bytes signature = 1;
 }
 message SignCosmosDataRequest {
   bytes data = 1;
+  bytes signature = 2;
 }
 message SignCosmosDataReply {
   bytes signature = 1;
@@ -70,12 +76,14 @@ service CosethSigner {
 
 message SignCosethTxRequest {
   bytes sign_doc = 1;
+  bytes signature = 2;
 }
 message SignCosethTxReply {
   bytes signature = 1;
 }
 message SignCosethDataRequest {
   bytes data = 1;
+  bytes signature = 2;
 }
 message SignCosethDataReply {
   bytes signature = 1;
