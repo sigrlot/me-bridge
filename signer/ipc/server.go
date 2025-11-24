@@ -15,6 +15,7 @@ import (
 	ethtypes "github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/rlp"
 	troncore "github.com/fbsobreira/gotron-sdk/pkg/proto/core"
+	gogoproto "github.com/gogo/protobuf/proto"
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/signer"
 	"google.golang.org/protobuf/proto"
@@ -385,9 +386,9 @@ func (s *Server) handleSignCosmosTx(ctx context.Context, params map[string]inter
 		return &SignCosmosTxResponse{Error: "signer does not implement CosmosSigner interface"}
 	}
 
-	// 解码 SignDoc (JSON 格式)
+	// 解码 SignDoc (gogo protobuf 格式)
 	var signDoc cosmostx.SignDoc
-	if err := json.Unmarshal(signDocBytes, &signDoc); err != nil {
+	if err := gogoproto.Unmarshal(signDocBytes, &signDoc); err != nil {
 		return &SignCosmosTxResponse{Error: fmt.Sprintf("failed to decode sign doc: %v", err)}
 	}
 
@@ -432,9 +433,9 @@ func (s *Server) handleSignCosethTx(ctx context.Context, params map[string]inter
 		return &SignCosethTxResponse{Error: "signer does not implement CosethSigner interface"}
 	}
 
-	// 解码 SignDoc (JSON 格式)
+	// 解码 SignDoc (gogo protobuf 格式)
 	var signDoc cosmostx.SignDoc
-	if err := json.Unmarshal(signDocBytes, &signDoc); err != nil {
+	if err := gogoproto.Unmarshal(signDocBytes, &signDoc); err != nil {
 		return &SignCosethTxResponse{Error: fmt.Sprintf("failed to decode sign doc: %v", err)}
 	}
 

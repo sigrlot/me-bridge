@@ -18,6 +18,7 @@ import (
 	"github.com/evmos/ethermint/crypto/ethsecp256k1"
 	"github.com/fbsobreira/gotron-sdk/pkg/address"
 	"github.com/fbsobreira/gotron-sdk/pkg/proto/core"
+	gogoproto "github.com/gogo/protobuf/proto"
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/signer"
 	"google.golang.org/protobuf/proto"
@@ -322,8 +323,8 @@ func (c *Client) CosmosPubKey() cryptotypes.PubKey {
 
 // SignCosmosTx 使用远程签名器对 Cosmos 交易进行签名
 func (c *Client) SignCosmosTx(ctx context.Context, signDoc *cosmostx.SignDoc) ([]byte, error) {
-	// 将 SignDoc 编码为 JSON
-	signDocBytes, err := json.Marshal(signDoc)
+	// 将 SignDoc 编码为 gogo protobuf
+	signDocBytes, err := gogoproto.Marshal(signDoc)
 	if err != nil {
 		return nil, fmt.Errorf("failed to encode sign doc: %w", err)
 	}
@@ -405,8 +406,8 @@ func (c *Client) CosethPubKey() cryptotypes.PubKey {
 
 // SignCosethTx 使用远程签名器对 Coseth 交易进行签名
 func (c *Client) SignCosethTx(ctx context.Context, signDoc *cosmostx.SignDoc) ([]byte, error) {
-	// 将 SignDoc 编码为 JSON
-	signDocBytes, err := json.Marshal(signDoc)
+	// 将 SignDoc 编码为 gogo protobuf
+	signDocBytes, err := gogoproto.Marshal(signDoc)
 	if err != nil {
 		return nil, fmt.Errorf("failed to encode sign doc: %w", err)
 	}
