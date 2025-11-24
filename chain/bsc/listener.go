@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math/big"
+	"reflect"
 	"sync"
 	"time"
 
@@ -262,7 +263,11 @@ func (l *EventListener) parseBlock(height uint64) ([]relayer.Message, error) {
 			})
 			return nil, fmt.Errorf("parse event failed: %w", err)
 		}
-		msgs = append(msgs, msg)
+
+		// 如果解析成功且消息不为空，添加到消息列表
+		if msg != nil && !reflect.ValueOf(msg).IsNil() {
+			msgs = append(msgs, msg)
+		}
 	}
 
 	return msgs, nil

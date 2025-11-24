@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math/big"
+	"reflect"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -274,7 +275,7 @@ func (l *EventListener) parseBlock(height int64) ([]relayer.Message, error) {
 			}
 
 			// 如果解析成功且消息不为空，添加到消息列表
-			if msg != nil {
+			if msg != nil && !reflect.ValueOf(msg).IsNil() {
 				msgs = append(msgs, msg)
 			}
 		}
