@@ -26,6 +26,7 @@ var (
 
 	// 模块错误
 	ErrBatchNotProfitable      = "new batch would not be more profitable" // 批次不够盈利
+	ErrNoBatchTxSelected       = "no batch tx selected"                   // 没有选中交易
 	ErrNonContinuousEventNonce = "non continuous event nonce"             // 事件 nonce 不连续
 	ErrRelayerAlreadyConfirmed = "relayer already confirmed"              // confirme 已存在
 )
