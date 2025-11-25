@@ -118,6 +118,7 @@ func NewTronClientWithConfig(endpointConf *config.EndpointConfig, conf *config.C
 		conf.Name,
 		endpointConf.Network,
 		chainId,
+		conf.RPCURL,
 		conf.GRPCURL,
 		endpointConf.ContractAddr,
 		time.Duration(endpointConf.Timeout)*time.Second,

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ethereum/go-ethereum/accounts/abi"
+	"github.com/ethereum/go-ethereum/ethclient"
 	tronaddr "github.com/fbsobreira/gotron-sdk/pkg/address"
 	"github.com/fbsobreira/gotron-sdk/pkg/proto/api"
 	"github.com/fbsobreira/gotron-sdk/pkg/proto/core"
@@ -30,11 +31,14 @@ type Client struct {
 	name          string
 	network       string
 	chainID       *big.Int
+	rpcuri        string
+	grpcuri       string
 	currentHeight atomic.Uint64
 
-	grpcURI  string
-	grpcConn *grpc.ClientConn
-	client   api.WalletClient
+	grpcConn   *grpc.ClientConn
+	grpcClient api.WalletClient
+	rpcClient  *ethclient.Client // 用于事件订阅(兼容以太坊事件过滤接口)
+
 	contract *Contract
 	timeout  time.Duration
 
@@ -50,7 +54,8 @@ func NewClient(
 	name string,
 	network string,
 	chainID *big.Int,
-	grpcURI string,
+	rpcuri string,
+	grpcuri string,
 	contractAddr string,
 	timeout time.Duration,
 ) *Client {
@@ -62,7 +67,8 @@ func NewClient(
 		name:     name,
 		network:  network,
 		chainID:  chainID,
-		grpcURI:  grpcURI,
+		rpcuri:   rpcuri,
+		grpcuri:  grpcuri,
 		contract: NewContract(contractAddr, DefaultContractABI),
 		timeout:  timeout,
 		logger:   log.WithComponent(fmt.Sprintf("tron-client(%s)", name)),
@@ -76,13 +82,20 @@ func (c *Client) Init() error {
 	})
 	c.ctx, c.cancel = context.WithCancel(context.Background())
 
-	// 连接 Tron 节点
-	grpcConn, err := utils.NewGrpcClient(c.grpcURI, c.timeout)
+	// 创建rpc客户端
+	client, err := ethclient.Dial(c.rpcuri)
+	if err != nil {
+		return fmt.Errorf("failed to dial client: %w", err)
+	}
+	c.rpcClient = client
+
+	// 创建grpc客户端
+	grpcConn, err := utils.NewGrpcClient(c.grpcuri, c.timeout)
 	if err != nil {
 		return fmt.Errorf("failed to dial tron node: %w", err)
 	}
 	c.grpcConn = grpcConn
-	c.client = api.NewWalletClient(grpcConn)
+	c.grpcClient = api.NewWalletClient(grpcConn)
 
 	// 启动监控循环
 	if err := c.updateState(); err != nil {
@@ -131,7 +144,7 @@ func (c *Client) updateState() error {
 	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
 	defer cancel()
 
-	block, err := c.client.GetNowBlock2(ctx, &api.EmptyMessage{})
+	block, err := c.grpcClient.GetNowBlock2(ctx, &api.EmptyMessage{})
 	if err != nil {
 		c.logger.Warn("Failed to update latest height", map[string]any{"error": err.Error()})
 		return fmt.Errorf("failed to get latest block: %w", err)
@@ -176,7 +189,7 @@ func (c *Client) GetBalance(addr tronaddr.Address) (*big.Int, error) {
 	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
 	defer cancel()
 
-	account, err := c.client.GetAccount(ctx, &core.Account{Address: addr.Bytes()})
+	account, err := c.grpcClient.GetAccount(ctx, &core.Account{Address: addr.Bytes()})
 	if err != nil {
 		return nil, fmt.Errorf("failed to get account: %w", err)
 	}
@@ -189,7 +202,7 @@ func (c *Client) GetAccountResource(addr tronaddr.Address) (*api.AccountResource
 	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
 	defer cancel()
 
-	return c.client.GetAccountResource(ctx, &core.Account{Address: addr.Bytes()})
+	return c.grpcClient.GetAccountResource(ctx, &core.Account{Address: addr.Bytes()})
 }
 
 // TriggerConstantContract 触发常量合约
@@ -206,7 +219,7 @@ func (c *Client) TriggerConstantContract(
 		ContractAddress: contract.Bytes(),
 		Data:            data,
 	}
-	return c.client.TriggerConstantContract(ctx, tx)
+	return c.grpcClient.TriggerConstantContract(ctx, tx)
 }
 
 // TriggerContract 触发合约
@@ -223,7 +236,7 @@ func (c *Client) TriggerContract(
 		ContractAddress: contract.Bytes(),
 		Data:            data,
 	}
-	return c.client.TriggerContract(ctx, tx)
+	return c.grpcClient.TriggerContract(ctx, tx)
 }
 
 // BuildTx 构建未签名的交易
@@ -294,7 +307,7 @@ func (c *Client) SendTx(txExt *api.TransactionExtention, sign signer.TronSigner)
 	}
 
 	// 广播交易
-	result, err := c.client.BroadcastTransaction(ctx, signedTx)
+	result, err := c.grpcClient.BroadcastTransaction(ctx, signedTx)
 	if err != nil {
 		return "", fmt.Errorf("failed to broadcast transaction: %w", err)
 	}
@@ -328,7 +341,7 @@ func (c *Client) WaitTransactionInfo(txHash string, timeout time.Duration) (*cor
 
 	for {
 		// 查询交易信息
-		transactionInfo, err := c.client.GetTransactionInfoById(ctx, &api.BytesMessage{Value: hash})
+		transactionInfo, err := c.grpcClient.GetTransactionInfoById(ctx, &api.BytesMessage{Value: hash})
 		if err == nil && transactionInfo.Receipt != nil {
 			return transactionInfo, nil
 		}
