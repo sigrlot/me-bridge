@@ -56,7 +56,7 @@ func NewEventListener(client *Client, confirmBlocks uint64, parseInterval uint64
 
 	// 创建缓存文件
 	// homeDir, _ := os.UserHomeDir()
-	cachePath := filepath.Join(".relayer", "bsc-cache.json")
+	cachePath := filepath.Join(".relayer", "meta-cache.json")
 	dir := filepath.Dir(cachePath)
 	os.MkdirAll(dir, 0o755)
 	if _, err := os.Stat(cachePath); os.IsNotExist(err) {
