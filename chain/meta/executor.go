@@ -532,7 +532,7 @@ func (e *TransactionExecutor) executeCreateBatchMsg(ctx context.Context, msg *re
 		MinimumFee: cosmostypes.NewIntFromBigInt(types.ToSmallestAmount(token, minFee)),
 		FeeReceive: feeReceive,
 		ChainName:  msg.Network,
-		BaseFee:    cosmostypes.NewInt(1),
+		BaseFee:    cosmostypes.NewIntFromBigInt(types.ToSmallestAmount(token, big.NewFloat(5))),
 	}
 
 	// 构建交易
@@ -551,7 +551,16 @@ func (e *TransactionExecutor) executeCreateBatchMsg(ctx context.Context, msg *re
 	if err != nil {
 		// 没有可创建的盈利批次，跳过执行
 		if strings.Contains(err.Error(), briderr.ErrBatchNotProfitable) {
-			e.logger.Warn("No profitable batch to build in target", map[string]any{
+			e.logger.Warn("No profitable batch to build in target, skipping execute CreateBatchMsg", map[string]any{
+				"network": msg.Network,
+				"denom":   msg.Token,
+				"sender":  e.signer.CosethAddress().String(),
+			})
+			return nil
+		}
+		// 没有选中交易
+		if strings.Contains(err.Error(), briderr.ErrNoBatchTxSelected) {
+			e.logger.Warn("No batch tx selected, skipping execute CreateBatchMsg", map[string]any{
 				"network": msg.Network,
 				"denom":   msg.Token,
 				"sender":  e.signer.CosethAddress().String(),
