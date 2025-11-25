@@ -62,8 +62,10 @@ func (r *Relayer) Start() error {
 	r.logger.Info("Relayer starting")
 
 	r.ctx, r.cancel = context.WithCancel(context.Background())
-	r.sourceQueue = make(chan Message, 1024)
-	r.targetQueue = make(chan Message, 1024)
+	// r.sourceQueue = make(chan Message, 1024)
+	// r.targetQueue = make(chan Message, 1024)
+	r.sourceQueue = make(chan Message)
+	r.targetQueue = make(chan Message)
 	r.errCh = make(chan error, 128)
 
 	// 初始化状态管理器

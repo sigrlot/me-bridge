@@ -2,8 +2,11 @@ package tron
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math/big"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -36,6 +39,7 @@ type EventListener struct {
 	parseInterval time.Duration // 区块解析间隔（毫秒）
 	isIgnoreError bool          // 是否忽略事件解析过程中出现的错误，"true:忽略并继续运行", "false:失败并触发错误恢复机制"
 	status        *relayer.ListenerStatus
+	cachePath     string // 块高缓存文件路径
 
 	errCh  chan error
 	logger *log.Logger
@@ -47,12 +51,27 @@ type EventListener struct {
 
 // NewEventListener 创建新的 Tron 事件监听器
 func NewEventListener(client *Client, confirmBlocks uint64, parseInterval uint64, isIgnoreError bool) *EventListener {
+	logger := log.WithComponent(fmt.Sprintf("tron-listener(%s)", client.Name()))
+
+	// 创建缓存文件
+	// homeDir, _ := os.UserHomeDir()
+	cachePath := filepath.Join(".relayer", "tron-cache.json")
+	dir := filepath.Dir(cachePath)
+	os.MkdirAll(dir, 0o755)
+	if _, err := os.Stat(cachePath); os.IsNotExist(err) {
+		os.WriteFile(cachePath, []byte{}, 0o644)
+		logger.Info("Created cache file", map[string]any{
+			"path": cachePath,
+		})
+	}
+
 	return &EventListener{
 		client:        client,
 		confirmBlocks: confirmBlocks,
 		parseInterval: time.Duration(parseInterval) * time.Millisecond,
 		isIgnoreError: isIgnoreError,
-		logger:        log.WithComponent(fmt.Sprintf("tron-listener(%s)", client.Name())),
+		cachePath:     cachePath,
+		logger:        logger,
 	}
 }
 
@@ -86,6 +105,17 @@ func (l *EventListener) Status() relayer.ListenerStatus {
 
 // Subscribe 开始监听事件
 func (l *EventListener) Subscribe(fromHeight uint64, msgChan chan<- relayer.Message) error {
+	// 从文件加载上次存储的状态
+	data, err := os.ReadFile(l.cachePath)
+	if err == nil {
+		var state map[string]uint64
+		if err := json.Unmarshal(data, &state); err == nil {
+			if height, ok := state["height"]; ok {
+				fromHeight = max(height, fromHeight) // 取相对较新块高
+			}
+		}
+	}
+
 	// 更新状态
 	l.status.Height.Store(fromHeight)
 	l.status.IsRunning.Store(true)
@@ -193,6 +223,10 @@ func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 				// 更新解析高度
 				parseHeight++
 				l.status.Height.Store(parseHeight)
+				// 存储区块高度
+				state := map[string]uint64{"height": parseHeight}
+				data, _ := json.Marshal(state)
+				os.WriteFile(l.cachePath, data, 0o644) // 忽略错误
 			}
 		}
 	}
