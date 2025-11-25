@@ -22,6 +22,14 @@ func BytesToTronBase58(input []byte) string {
 	return tronaddr.Address(input).String()
 }
 
+func SliceBytesToTronBase58(input [][]byte) []string {
+	result := make([]string, len(input))
+	for i, v := range input {
+		result[i] = BytesToTronBase58(v)
+	}
+	return result
+}
+
 func HexToTronBase58(input string) string {
 	address, err := hex.DecodeString(input)
 	if err != nil {

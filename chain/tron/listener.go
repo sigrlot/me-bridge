@@ -19,6 +19,8 @@ import (
 
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/relayer"
+	"github.com/st-chain/me-bridge/utils"
+	"github.com/st-chain/me-bridge/utils/address"
 )
 
 // Tron 事件签名
@@ -235,7 +237,7 @@ func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 				}
 
 				// 更新解析高度
-				fromHeight = toHeight+1
+				fromHeight = toHeight + 1
 				l.status.Height.Store(fromHeight)
 				// 存储区块高度
 				state := map[string]uint64{"height": fromHeight}
@@ -352,7 +354,7 @@ func (l *EventListener) parseAddBridgeTokenEvent(rawLog types.Log) (*relayer.Add
 		return nil, fmt.Errorf("invalid AddBridgeTokenEvent: not enough topics")
 	}
 
-	tokenContract := common.BytesToAddress(rawLog.Topics[1].Bytes()).Hex()
+	tokenContract := address.BytesToTronBase58(rawLog.Topics[1].Bytes())
 	event := l.client.contract.ABI.Events["AddBridgeTokenEvent"]
 	values, err := event.Inputs.NonIndexed().Unpack(rawLog.Data)
 	if err != nil {
@@ -406,9 +408,9 @@ func (l *EventListener) parseSendToMeEvent(rawLog types.Log) (*relayer.SendToMeM
 		return nil, fmt.Errorf("failed to unpack SendToMeEvent data: %w", err)
 	}
 
-	tokenContract := common.BytesToAddress(rawLog.Topics[1].Bytes()).Hex()
-	sender := common.BytesToAddress(rawLog.Topics[2].Bytes()).Hex()
-	receiverAddr := common.BytesToAddress(rawLog.Topics[3].Bytes())
+	tokenContract := address.BytesToTronBase58(rawLog.Topics[1].Bytes())
+	sender := address.BytesToTronBase58(rawLog.Topics[2].Bytes())
+	receiverAddr := common.BytesToAddress(rawLog.Topics[3].Bytes()) // 使用以太坊地址转换为Meta地址
 	amount := values[0].(*big.Int)
 	eventNonce := values[1].(*big.Int)
 
@@ -466,15 +468,10 @@ func (l *EventListener) parseRelayerSetUpdatedEvent(rawLog types.Log) (*relayer.
 	}
 
 	eventNonce := values[0].(*big.Int).Uint64()
-	RawRelayers := values[1].([]common.Address)
+	RawRelayers := values[1].([][]byte)
+	relayers := address.SliceBytesToTronBase58(RawRelayers)
 	Rawpowers := values[2].([]*big.Int)
-
-	relayers := make([]string, len(RawRelayers))
-	powers := make([]uint64, len(Rawpowers))
-	for i, addr := range RawRelayers {
-		relayers[i] = addr.Hex()
-		powers[i] = Rawpowers[i].Uint64()
-	}
+	powers := utils.SliceBigIntToUint64(Rawpowers)
 
 	msg := &relayer.RelayerSetUpdateClaimMsg{
 		BaseMsg: relayer.BaseMessage{
@@ -520,7 +517,7 @@ func (l *EventListener) parseTransactionBatchExecutedEvent(rawLog types.Log) (*r
 	}
 
 	batchNonce := new(big.Int).SetBytes(rawLog.Topics[1].Bytes()).Uint64()
-	tokenContract := common.BytesToAddress(rawLog.Topics[2].Bytes()).Hex()
+	tokenContract := address.BytesToTronBase58(rawLog.Topics[2].Bytes())
 
 	event := l.client.contract.ABI.Events["TransactionBatchExecutedEvent"]
 	values, err := event.Inputs.NonIndexed().Unpack(rawLog.Data)
