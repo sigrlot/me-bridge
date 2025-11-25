@@ -146,6 +146,8 @@ func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 	ticker := time.NewTicker(3 * time.Second) // BSC 出块时间约 3 秒
 	defer ticker.Stop()
 
+	// 解析批次大小
+	heightBatch := uint64(100)
 	for {
 		select {
 		case <-l.ctx.Done():
@@ -156,16 +158,16 @@ func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 			return
 
 		case <-ticker.C:
-			latestHeight := l.client.LatestHeight()
-			parseHeight := l.status.Height.Load()
+			latestHeight := l.client.LatestHeight() - l.confirmBlocks
+			fromHeight := l.status.Height.Load()
 
 			// 解析所有待处理区块
-			for parseHeight <= latestHeight-l.confirmBlocks {
+			for fromHeight <= latestHeight {
 				// 避免循环阻塞
 				select {
 				case <-l.ctx.Done():
 					l.logger.Info("parseLoop stopped", map[string]any{
-						"height": parseHeight,
+						"height": fmt.Sprintf("%v", fromHeight),
 						"reason": l.ctx.Err(),
 					})
 					return
@@ -176,20 +178,23 @@ func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 				time.Sleep(l.parseInterval)
 
 				// 解析单个区块
-				msgs, err := l.parseBlock(parseHeight)
+				toHeight := min(fromHeight+heightBatch, latestHeight)
+				msgs, err := l.parseBlock(fromHeight, toHeight)
 				if err != nil {
 					strerr := err.Error()
 
 					l.logger.Error("Failed to parse block", map[string]any{
-						"height": fmt.Sprintf("%v", parseHeight),
-						"error":  strerr,
+						"fromHeight": fmt.Sprintf("%v", fromHeight),
+						"toHeight":   fmt.Sprintf("%v", toHeight),
+						"error":      strerr,
 					})
 
 					// 错误忽略策略
 					if l.isIgnoreError {
 						l.logger.Info("Ignoring error and continuing", map[string]any{
-							"height": fmt.Sprintf("%v", parseHeight),
-							"error":  strerr,
+							"fromHeight": fmt.Sprintf("%v", fromHeight),
+							"toHeight":   fmt.Sprintf("%v", toHeight),
+							"error":      strerr,
 						})
 						continue
 					}
@@ -198,13 +203,15 @@ func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 					select {
 					case l.errCh <- err:
 						l.logger.Info("Sent error to error channel", map[string]any{
-							"height": fmt.Sprintf("%v", parseHeight),
-							"error":  strerr,
+							"fromHeight": fmt.Sprintf("%v", fromHeight),
+							"toHeight":   fmt.Sprintf("%v", toHeight),
+							"error":      strerr,
 						})
 					default:
 						l.logger.Info("Error channel full, error not sent", map[string]any{
-							"height": fmt.Sprintf("%v", parseHeight),
-							"error":  strerr,
+							"fromHeight": fmt.Sprintf("%v", fromHeight),
+							"toHeight":   fmt.Sprintf("%v", toHeight),
+							"error":      strerr,
 						})
 					}
 					return
@@ -216,10 +223,11 @@ func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 					case msgChan <- msg:
 						nonceType, nonce := msg.GetNonce()
 						l.logger.Debug("Message sent", map[string]any{
-							"msgType":   fmt.Sprintf("%T", msg),
-							"nonceType": nonceType,
-							"nonce":     nonce,
-							"height":    fmt.Sprintf("%v", parseHeight),
+							"msgType":    fmt.Sprintf("%T", msg),
+							"nonceType":  nonceType,
+							"nonce":      nonce,
+							"fromHeight": fmt.Sprintf("%v", fromHeight),
+							"toHeight":   fmt.Sprintf("%v", toHeight),
 						})
 					case <-l.ctx.Done():
 						return
@@ -227,10 +235,10 @@ func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 				}
 
 				// 更新解析高度
-				parseHeight++
-				l.status.Height.Store(parseHeight)
+				fromHeight = toHeight + 1
+				l.status.Height.Store(fromHeight)
 				// 存储区块高度
-				state := map[string]uint64{"height": parseHeight}
+				state := map[string]uint64{"height": fromHeight}
 				data, _ := json.Marshal(state)
 				os.WriteFile(l.cachePath, data, 0o644) // 忽略错误
 			}
@@ -239,9 +247,10 @@ func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 }
 
 // parseBlock 解析单个区块
-func (l *EventListener) parseBlock(height uint64) ([]relayer.Message, error) {
+func (l *EventListener) parseBlock(fromHeight, toHeight uint64) ([]relayer.Message, error) {
 	l.logger.Info("Parsing block", map[string]any{
-		"height": fmt.Sprintf("%v", height),
+		"fromHeight": fmt.Sprintf("%v", fromHeight),
+		"toHeight":   fmt.Sprintf("%v", toHeight),
 	})
 
 	ctx, cancel := context.WithTimeout(l.ctx, l.client.timeout)
@@ -249,10 +258,9 @@ func (l *EventListener) parseBlock(height uint64) ([]relayer.Message, error) {
 
 	msgs := []relayer.Message{}
 
-	block := new(big.Int).SetUint64(height)
 	query := ethereum.FilterQuery{
-		FromBlock: block,
-		ToBlock:   block,
+		FromBlock: new(big.Int).SetUint64(fromHeight),
+		ToBlock:   new(big.Int).SetUint64(toHeight),
 		Addresses: []common.Address{common.HexToAddress(l.client.contract.Address)},
 		Topics:    EventTopics,
 	}
@@ -268,9 +276,10 @@ func (l *EventListener) parseBlock(height uint64) ([]relayer.Message, error) {
 
 		// 记录重试日志
 		l.logger.Warn("Retry filterLogs", map[string]any{
-			"height": fmt.Sprintf("%v", height),
-			"retry":  i + 1,
-			"error":  err.Error(),
+			"fromHeight": fmt.Sprintf("%v", fromHeight),
+			"toHeight":   fmt.Sprintf("%v", toHeight),
+			"retry":      i + 1,
+			"error":      err.Error(),
 		})
 
 		time.Sleep(3 * time.Second) // 等待3秒后重试
@@ -281,8 +290,9 @@ func (l *EventListener) parseBlock(height uint64) ([]relayer.Message, error) {
 
 	if len(rawLogs) > 0 {
 		l.logger.Info("Found events", map[string]any{
-			"height": fmt.Sprintf("%v", height),
-			"count":  len(rawLogs),
+			"fromHeight": fmt.Sprintf("%v", fromHeight),
+			"toHeight":   fmt.Sprintf("%v", toHeight),
+			"count":      len(rawLogs),
 		})
 	}
 
