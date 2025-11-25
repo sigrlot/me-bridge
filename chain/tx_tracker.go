@@ -123,8 +123,10 @@ func (t *TxTracker) checkTransaction() {
 	})
 
 	// 检查交易状态
+	var errMsg string
 	err := t.txChecker.CheckTransaction(tx, t.maxWaitingTime)
 	if err != nil {
+		errMsg = err.Error()
 		t.errCh <- fmt.Errorf("get transaction %s receipt failed: %w", tx.Hash, err)
 	} else if !tx.Success {
 		t.errCh <- fmt.Errorf("transaction %s failed", tx.Hash)
@@ -134,7 +136,7 @@ func (t *TxTracker) checkTransaction() {
 	t.logger.Info("transaction tracked", map[string]any{
 		"txHash":  tx.Hash,
 		"success": tx.Success,
-		"error":   err.Error(),
+		"error":   errMsg,
 	})
 
 	t.trackedTx.Store(nil)
