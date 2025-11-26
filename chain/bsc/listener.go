@@ -234,13 +234,13 @@ func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 					}
 				}
 
-				// 更新解析高度
-				fromHeight = toHeight + 1
-				l.status.Height.Store(fromHeight)
-				// 存储区块高度
+				// 存储具有确定性的区块高度（上一批区块）
 				state := map[string]uint64{"height": fromHeight}
 				data, _ := json.Marshal(state)
 				os.WriteFile(l.cachePath, data, 0o644) // 忽略错误
+				// 更新解析高度
+				fromHeight = toHeight + 1
+				l.status.Height.Store(fromHeight)
 			}
 		}
 	}
