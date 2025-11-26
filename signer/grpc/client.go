@@ -3,6 +3,7 @@ package grpc
 import (
 	"context"
 	"math/big"
+	"time"
 
 	"github.com/cosmos/cosmos-sdk/crypto/keys/secp256k1"
 	cryptotypes "github.com/cosmos/cosmos-sdk/crypto/types"
@@ -18,8 +19,8 @@ import (
 	"github.com/st-chain/me-bridge/log"
 	sign "github.com/st-chain/me-bridge/signer"
 	"github.com/st-chain/me-bridge/signer/grpc/api"
+	"github.com/st-chain/me-bridge/utils"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -36,6 +37,7 @@ type Client struct {
 	conn      *grpc.ClientConn
 	msgSigner sign.Signer // 用于消息验证的签名器
 	logger    log.Logger
+	cache     map[string][]byte // 缓存地址和公钥
 
 	ethClient    api.ETHSignerClient
 	tronClient   api.TronSignerClient
@@ -45,7 +47,7 @@ type Client struct {
 
 // NewClient 创建新的 gRPC 客户端
 func NewClient(addr string, msgSigner sign.Signer) (*Client, error) {
-	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := utils.NewGrpcClient(addr, 30*time.Second)
 	if err != nil {
 		return nil, err
 	}
@@ -54,6 +56,7 @@ func NewClient(addr string, msgSigner sign.Signer) (*Client, error) {
 		conn:      conn,
 		msgSigner: msgSigner,
 		logger:    *log.WithComponent("signer-client"),
+		cache:     make(map[string][]byte),
 
 		ethClient:    api.NewETHSignerClient(conn),
 		tronClient:   api.NewTronSignerClient(conn),
@@ -72,30 +75,44 @@ func (c *Client) Close() error {
 
 /* 实现 Signer 接口 */
 
-// SignData 使用远程签名器对数据进行签名
+// SignData 使用签名器对数据进行签名
+// 注意：仅用于消息验证
 func (c *Client) SignData(ctx context.Context, data []byte) ([]byte, error) {
-	// SignData 不是特定于某个签名器的，我们可以使用ETH作为默认
-	req := &api.SignEthDataRequest{Data: data}
-	resp, err := c.ethClient.SignEthData(ctx, req)
-	if err != nil {
-		return nil, err
-	}
-	return resp.Signature, nil
+	return c.msgSigner.SignData(ctx, data)
 }
 
 /* 实现 ETHSigner 接口 */
 
 // EthAddress 获取以太坊地址
 func (c *Client) EthAddress() common.Address {
-	// gRPC 不直接提供地址获取，需要通过其他方式或假设
-	// 这里返回零地址，实际使用时可能需要扩展协议
-	return common.Address{}
+	if val, ok := c.cache["eth_address"]; ok {
+		return common.BytesToAddress(val)
+	}
+
+	ctx := context.Background()
+	resp, err := c.ethClient.EthAddress(ctx, &api.EthAddressRequest{})
+	if err != nil {
+		c.logger.Error("failed to get ETH address", map[string]any{"error": err})
+		return common.Address{}
+	}
+	c.cache["eth_address"] = resp.Address
+	return common.BytesToAddress(resp.Address)
 }
 
 // EthPublicKey 获取以太坊公钥
 func (c *Client) EthPublicKey() []byte {
-	// 类似地址，需要扩展协议
-	return nil
+	if val, ok := c.cache["eth_public_key"]; ok {
+		return val
+	}
+
+	ctx := context.Background()
+	resp, err := c.ethClient.EthPublicKey(ctx, &api.EthPublicKeyRequest{})
+	if err != nil {
+		c.logger.Error("failed to get ETH public key", map[string]any{"error": err})
+		return nil
+	}
+	c.cache["eth_public_key"] = resp.PublicKey
+	return resp.PublicKey
 }
 
 // SignEthTx 使用远程签名器对以太坊交易进行签名
@@ -158,14 +175,34 @@ func (c *Client) SignEthData(ctx context.Context, data []byte) ([]byte, error) {
 
 // TronAddress 获取 Tron 地址
 func (c *Client) TronAddress() address.Address {
-	// 需要扩展协议
-	return address.Address{}
+	if val, ok := c.cache["tron_address"]; ok {
+		return address.Address(val)
+	}
+
+	ctx := context.Background()
+	resp, err := c.tronClient.TronAddress(ctx, &api.TronAddressRequest{})
+	if err != nil {
+		c.logger.Error("failed to get Tron address", map[string]any{"error": err})
+		return address.Address{}
+	}
+	c.cache["tron_address"] = resp.Address
+	return address.Address(resp.Address)
 }
 
 // TronPublicKey 获取 Tron 公钥
 func (c *Client) TronPublicKey() []byte {
-	// 需要扩展协议
-	return nil
+	if val, ok := c.cache["tron_public_key"]; ok {
+		return val
+	}
+
+	ctx := context.Background()
+	resp, err := c.tronClient.TronPublicKey(ctx, &api.TronPublicKeyRequest{})
+	if err != nil {
+		c.logger.Error("failed to get Tron public key", map[string]any{"error": err})
+		return nil
+	}
+	c.cache["tron_public_key"] = resp.PublicKey
+	return resp.PublicKey
 }
 
 // SignTronTx 使用远程签名器对 Tron 交易进行签名
@@ -223,14 +260,34 @@ func (c *Client) SignTronData(ctx context.Context, data []byte) ([]byte, error) 
 
 // CosmosAddress 获取 Cosmos 地址
 func (c *Client) CosmosAddress() cosmostypes.AccAddress {
-	// 需要扩展协议
-	return nil
+	if val, ok := c.cache["cosmos_address"]; ok {
+		return val
+	}
+
+	ctx := context.Background()
+	resp, err := c.cosmosClient.CosmosAddress(ctx, &api.CosmosAddressRequest{})
+	if err != nil {
+		c.logger.Error("failed to get Cosmos address", map[string]any{"error": err})
+		return nil
+	}
+	c.cache["cosmos_address"] = resp.Address
+	return resp.Address
 }
 
 // CosmosPubKey 获取 Cosmos 公钥
 func (c *Client) CosmosPubKey() cryptotypes.PubKey {
-	// 需要扩展协议，返回默认secp256k1
-	return &secp256k1.PubKey{}
+	if val, ok := c.cache["cosmos_public_key"]; ok {
+		return &secp256k1.PubKey{Key: val}
+	}
+
+	ctx := context.Background()
+	resp, err := c.cosmosClient.CosmosPublicKey(ctx, &api.CosmosPublicKeyRequest{})
+	if err != nil {
+		c.logger.Error("failed to get Cosmos public key", map[string]any{"error": err})
+		return &secp256k1.PubKey{}
+	}
+	c.cache["cosmos_public_key"] = resp.PublicKey
+	return &secp256k1.PubKey{Key: resp.PublicKey}
 }
 
 // SignCosmosTx 使用远程签名器对 Cosmos 交易进行签名
@@ -282,14 +339,34 @@ func (c *Client) SignCosmosData(ctx context.Context, data []byte) ([]byte, error
 
 // CosethAddress 获取 Coseth 地址
 func (c *Client) CosethAddress() cosmostypes.AccAddress {
-	// 需要扩展协议
-	return nil
+	if val, ok := c.cache["coseth_address"]; ok {
+		return val
+	}
+
+	ctx := context.Background()
+	resp, err := c.cosethClient.CosethAddress(ctx, &api.CosethAddressRequest{})
+	if err != nil {
+		c.logger.Error("failed to get Coseth address", map[string]any{"error": err})
+		return nil
+	}
+	c.cache["coseth_address"] = resp.Address
+	return resp.Address
 }
 
 // CosethPubKey 获取 Coseth 公钥
 func (c *Client) CosethPubKey() cryptotypes.PubKey {
-	// 需要扩展协议，返回默认ethsecp256k1
-	return &ethsecp256k1.PubKey{}
+	if val, ok := c.cache["coseth_public_key"]; ok {
+		return &ethsecp256k1.PubKey{Key: val}
+	}
+
+	ctx := context.Background()
+	resp, err := c.cosethClient.CosethPublicKey(ctx, &api.CosethPublicKeyRequest{})
+	if err != nil {
+		c.logger.Error("failed to get Coseth public key", map[string]any{"error": err})
+		return &ethsecp256k1.PubKey{}
+	}
+	c.cache["coseth_public_key"] = resp.PublicKey
+	return &ethsecp256k1.PubKey{Key: resp.PublicKey}
 }
 
 // SignCosethTx 使用远程签名器对 Coseth 交易进行签名

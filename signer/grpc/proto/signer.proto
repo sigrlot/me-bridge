@@ -6,10 +6,21 @@ option go_package = "github.com/st-chain/me-bridge/signer/grpc/api;api";
 
 // ETH签名器
 service ETHSigner {
+  rpc EthAddress(EthAddressRequest) returns (EthAddressReply);
+  rpc EthPublicKey(EthPublicKeyRequest) returns (EthPublicKeyReply);
   rpc SignEthTx(SignEthTxRequest) returns (SignEthTxReply);
   rpc SignEthData(SignEthDataRequest) returns (SignEthDataReply);
 }
 
+
+message EthAddressRequest {}
+message EthAddressReply {
+  bytes address = 1;
+}
+message EthPublicKeyRequest {}
+message EthPublicKeyReply {
+  bytes public_key = 1;
+}
 message SignEthTxRequest {
   bytes raw_tx = 1;
   string chain_id = 2;
@@ -28,10 +39,20 @@ message SignEthDataReply {
 
 // Tron签名器
 service TronSigner {
+  rpc TronAddress(TronAddressRequest) returns (TronAddressReply);
+  rpc TronPublicKey(TronPublicKeyRequest) returns (TronPublicKeyReply);
   rpc SignTronTx(SignTronTxRequest) returns (SignTronTxReply);
   rpc SignTronData(SignTronDataRequest) returns (SignTronDataReply);
 }
 
+message TronAddressRequest {}
+message TronAddressReply {
+  bytes address = 1;
+}
+message TronPublicKeyRequest {}
+message TronPublicKeyReply {
+  bytes public_key = 1;
+}
 message SignTronTxRequest {
   bytes raw_tx = 1;
   bytes signature = 2;
@@ -49,10 +70,20 @@ message SignTronDataReply {
 
 // Cosmos签名器
 service CosmosSigner {
+  rpc CosmosAddress(CosmosAddressRequest) returns (CosmosAddressReply);
+  rpc CosmosPublicKey(CosmosPublicKeyRequest) returns (CosmosPublicKeyReply);
   rpc SignCosmosTx(SignCosmosTxRequest) returns (SignCosmosTxReply);
   rpc SignCosmosData(SignCosmosDataRequest) returns (SignCosmosDataReply);
 }
 
+message CosmosAddressRequest {}
+message CosmosAddressReply {
+  bytes address = 1;
+}
+message CosmosPublicKeyRequest {}
+message CosmosPublicKeyReply {
+  bytes public_key = 1;
+}
 message SignCosmosTxRequest {
   bytes sign_doc = 1;
   bytes signature = 2;
@@ -68,12 +99,23 @@ message SignCosmosDataReply {
   bytes signature = 1;
 }
 
+
 // Coseth签名器
 service CosethSigner {
+  rpc CosethAddress(CosethAddressRequest) returns (CosethAddressReply);
+  rpc CosethPublicKey(CosethPublicKeyRequest) returns (CosethPublicKeyReply);
   rpc SignCosethTx(SignCosethTxRequest) returns (SignCosethTxReply);
   rpc SignCosethData(SignCosethDataRequest) returns (SignCosethDataReply);
 }
 
+message CosethAddressRequest {}
+message CosethAddressReply {
+  bytes address = 1;
+}
+message CosethPublicKeyRequest {}
+message CosethPublicKeyReply {
+  bytes public_key = 1;
+}
 message SignCosethTxRequest {
   bytes sign_doc = 1;
   bytes signature = 2;
@@ -88,3 +130,4 @@ message SignCosethDataRequest {
 message SignCosethDataReply {
   bytes signature = 1;
 }
+
