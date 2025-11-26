@@ -117,7 +117,7 @@ func (l *EventListener) Subscribe(fromHeight uint64, msgChan chan<- relayer.Mess
 		if err := json.Unmarshal(data, &state); err == nil {
 			if height, ok := state["height"]; ok {
 				l.logger.Info("Loaded cached height", map[string]any{
-					"height": height,
+					"height": fmt.Sprintf("%v", height),
 				})
 				fromHeight = max(height, fromHeight) // 取相对较新块高
 			}
@@ -181,7 +181,7 @@ func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 				time.Sleep(l.parseInterval)
 
 				// 解析单个区块
-				toHeight := min(fromHeight+heightBatch, latestHeight)
+				toHeight := min(fromHeight+heightBatch-1, latestHeight)
 				msgs, err := l.parseBlock(fromHeight, toHeight)
 				if err != nil {
 					strerr := err.Error()
@@ -241,9 +241,8 @@ func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 				state := map[string]uint64{"height": fromHeight}
 				data, _ := json.Marshal(state)
 				os.WriteFile(l.cachePath, data, 0o644) // 忽略错误
-				l.logger.Debug("Cached height to file", map[string]any{
-					"height": fromHeight,
-					"path":   l.cachePath,
+				l.logger.Trace("Cached height to file", map[string]any{
+					"height": fmt.Sprintf("%v", fromHeight),
 				})
 				// 更新解析高度
 				fromHeight = toHeight + 1

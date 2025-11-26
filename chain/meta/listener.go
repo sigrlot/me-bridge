@@ -118,6 +118,9 @@ func (l *EventListener) Subscribe(fromHeight uint64, msgChan chan<- relayer.Mess
 		var state map[string]uint64
 		if err := json.Unmarshal(data, &state); err == nil {
 			if height, ok := state["height"]; ok {
+				l.logger.Info("Loaded cached height", map[string]any{
+					"height": fmt.Sprintf("%v", height),
+				})
 				fromHeight = max(height, fromHeight) // 取相对较新块高
 			}
 		}
@@ -167,7 +170,7 @@ func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 				select {
 				case <-l.ctx.Done():
 					l.logger.Info("parseLoop stopped", map[string]any{
-						"height": parseHeight,
+						"height": fmt.Sprintf("%v", parseHeight),
 						"reason": l.ctx.Err(),
 					})
 					return
@@ -228,13 +231,17 @@ func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 					}
 				}
 
-				// 更新解析高度
-				parseHeight++
-				l.status.Height.Store(parseHeight)
 				// 存储区块高度
 				state := map[string]uint64{"height": parseHeight}
 				data, _ := json.Marshal(state)
 				os.WriteFile(l.cachePath, data, 0o644) // 忽略错误
+				l.logger.Trace("Cached height to file", map[string]any{
+					"height": fmt.Sprintf("%v", parseHeight),
+				})
+				// 更新解析高度
+				parseHeight++
+				l.status.Height.Store(parseHeight)
+
 			}
 		}
 	}
