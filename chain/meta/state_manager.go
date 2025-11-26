@@ -9,6 +9,7 @@ import (
 
 type BridgeInfo struct {
 	GravityId      string
+	RelayerAddress string
 	RemoteNetwork  string
 	RemoteChainID  string
 	RemoteContract string
@@ -19,12 +20,17 @@ func (c *Client) GetStartPoints() (height, remoteHeight uint64, err error) {
 	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
 	defer cancel()
 
-	resp, err := c.gravity.LastObservedBlockHeight(ctx, &gravitypes.QueryLastObservedBlockHeightRequest{
+	observedResp, err := c.gravity.LastObservedBlockHeight(ctx, &gravitypes.QueryLastObservedBlockHeightRequest{
 		ChainName: c.bridgeInfo.RemoteNetwork,
+	})
+
+	blockHeightResp, err := c.gravity.LastEventBlockHeightByAddr(ctx, &gravitypes.QueryLastEventBlockHeightByAddrRequest{
+		ChainName:      c.bridgeInfo.RemoteNetwork,
+		RelayerAddress: c.bridgeInfo.RelayerAddress,
 	})
 	if err != nil {
 		return 0, 0, fmt.Errorf("failed to get start points: %w", err)
 	}
 
-	return resp.BlockHeight, resp.ExternalBlockHeight, nil
+	return observedResp.BlockHeight, blockHeightResp.BlockHeight, nil
 }

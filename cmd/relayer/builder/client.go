@@ -16,8 +16,8 @@ import (
 	sign "github.com/st-chain/me-bridge/signer"
 )
 
-// ClientFactor 使用网络配置和客户端配置创建客户端
-func ClientFactor(endpointConf *config.EndpointConfig, conf *config.ClientConfig, bridgeInfo *meta.BridgeInfo) (infra.Node, error) {
+// ClientFactory 使用网络配置和客户端配置创建客户端
+func ClientFactory(endpointConf *config.EndpointConfig, conf *config.ClientConfig, bridgeInfo *meta.BridgeInfo) (infra.Node, error) {
 	switch endpointConf.Network {
 	case "bsc":
 		return NewBSCClientWithConfig(endpointConf, conf)
@@ -30,8 +30,8 @@ func ClientFactor(endpointConf *config.EndpointConfig, conf *config.ClientConfig
 	}
 }
 
-// ClientBuilderFactor 获取指定网络的客户端构建器
-func ClientBuilderFactor(network string) (infra.ClientBuilder, error) {
+// ClientBuilderFactory 获取指定网络的客户端构建器
+func ClientBuilderFactory(network string) (infra.ClientBuilder, error) {
 	switch network {
 	case "bsc":
 		return NewBSCBuilderWithConfig, nil
