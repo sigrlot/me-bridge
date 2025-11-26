@@ -21,6 +21,166 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type EthAddressRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EthAddressRequest) Reset() {
+	*x = EthAddressRequest{}
+	mi := &file_signer_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EthAddressRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EthAddressRequest) ProtoMessage() {}
+
+func (x *EthAddressRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_signer_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EthAddressRequest.ProtoReflect.Descriptor instead.
+func (*EthAddressRequest) Descriptor() ([]byte, []int) {
+	return file_signer_proto_rawDescGZIP(), []int{0}
+}
+
+type EthAddressReply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Address       []byte                 `protobuf:"bytes,1,opt,name=address,proto3" json:"address,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EthAddressReply) Reset() {
+	*x = EthAddressReply{}
+	mi := &file_signer_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EthAddressReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EthAddressReply) ProtoMessage() {}
+
+func (x *EthAddressReply) ProtoReflect() protoreflect.Message {
+	mi := &file_signer_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EthAddressReply.ProtoReflect.Descriptor instead.
+func (*EthAddressReply) Descriptor() ([]byte, []int) {
+	return file_signer_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *EthAddressReply) GetAddress() []byte {
+	if x != nil {
+		return x.Address
+	}
+	return nil
+}
+
+type EthPublicKeyRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EthPublicKeyRequest) Reset() {
+	*x = EthPublicKeyRequest{}
+	mi := &file_signer_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EthPublicKeyRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EthPublicKeyRequest) ProtoMessage() {}
+
+func (x *EthPublicKeyRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_signer_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EthPublicKeyRequest.ProtoReflect.Descriptor instead.
+func (*EthPublicKeyRequest) Descriptor() ([]byte, []int) {
+	return file_signer_proto_rawDescGZIP(), []int{2}
+}
+
+type EthPublicKeyReply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	PublicKey     []byte                 `protobuf:"bytes,1,opt,name=public_key,json=publicKey,proto3" json:"public_key,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EthPublicKeyReply) Reset() {
+	*x = EthPublicKeyReply{}
+	mi := &file_signer_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EthPublicKeyReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EthPublicKeyReply) ProtoMessage() {}
+
+func (x *EthPublicKeyReply) ProtoReflect() protoreflect.Message {
+	mi := &file_signer_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EthPublicKeyReply.ProtoReflect.Descriptor instead.
+func (*EthPublicKeyReply) Descriptor() ([]byte, []int) {
+	return file_signer_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *EthPublicKeyReply) GetPublicKey() []byte {
+	if x != nil {
+		return x.PublicKey
+	}
+	return nil
+}
+
 type SignEthTxRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	RawTx         []byte                 `protobuf:"bytes,1,opt,name=raw_tx,json=rawTx,proto3" json:"raw_tx,omitempty"`
@@ -32,7 +192,7 @@ type SignEthTxRequest struct {
 
 func (x *SignEthTxRequest) Reset() {
 	*x = SignEthTxRequest{}
-	mi := &file_signer_proto_msgTypes[0]
+	mi := &file_signer_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -44,7 +204,7 @@ func (x *SignEthTxRequest) String() string {
 func (*SignEthTxRequest) ProtoMessage() {}
 
 func (x *SignEthTxRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_signer_proto_msgTypes[0]
+	mi := &file_signer_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -57,7 +217,7 @@ func (x *SignEthTxRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignEthTxRequest.ProtoReflect.Descriptor instead.
 func (*SignEthTxRequest) Descriptor() ([]byte, []int) {
-	return file_signer_proto_rawDescGZIP(), []int{0}
+	return file_signer_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *SignEthTxRequest) GetRawTx() []byte {
@@ -90,7 +250,7 @@ type SignEthTxReply struct {
 
 func (x *SignEthTxReply) Reset() {
 	*x = SignEthTxReply{}
-	mi := &file_signer_proto_msgTypes[1]
+	mi := &file_signer_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -102,7 +262,7 @@ func (x *SignEthTxReply) String() string {
 func (*SignEthTxReply) ProtoMessage() {}
 
 func (x *SignEthTxReply) ProtoReflect() protoreflect.Message {
-	mi := &file_signer_proto_msgTypes[1]
+	mi := &file_signer_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -115,7 +275,7 @@ func (x *SignEthTxReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignEthTxReply.ProtoReflect.Descriptor instead.
 func (*SignEthTxReply) Descriptor() ([]byte, []int) {
-	return file_signer_proto_rawDescGZIP(), []int{1}
+	return file_signer_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *SignEthTxReply) GetSignedTx() []byte {
@@ -135,7 +295,7 @@ type SignEthDataRequest struct {
 
 func (x *SignEthDataRequest) Reset() {
 	*x = SignEthDataRequest{}
-	mi := &file_signer_proto_msgTypes[2]
+	mi := &file_signer_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -147,7 +307,7 @@ func (x *SignEthDataRequest) String() string {
 func (*SignEthDataRequest) ProtoMessage() {}
 
 func (x *SignEthDataRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_signer_proto_msgTypes[2]
+	mi := &file_signer_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -160,7 +320,7 @@ func (x *SignEthDataRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignEthDataRequest.ProtoReflect.Descriptor instead.
 func (*SignEthDataRequest) Descriptor() ([]byte, []int) {
-	return file_signer_proto_rawDescGZIP(), []int{2}
+	return file_signer_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *SignEthDataRequest) GetData() []byte {
@@ -186,7 +346,7 @@ type SignEthDataReply struct {
 
 func (x *SignEthDataReply) Reset() {
 	*x = SignEthDataReply{}
-	mi := &file_signer_proto_msgTypes[3]
+	mi := &file_signer_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -198,7 +358,7 @@ func (x *SignEthDataReply) String() string {
 func (*SignEthDataReply) ProtoMessage() {}
 
 func (x *SignEthDataReply) ProtoReflect() protoreflect.Message {
-	mi := &file_signer_proto_msgTypes[3]
+	mi := &file_signer_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -211,12 +371,172 @@ func (x *SignEthDataReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignEthDataReply.ProtoReflect.Descriptor instead.
 func (*SignEthDataReply) Descriptor() ([]byte, []int) {
-	return file_signer_proto_rawDescGZIP(), []int{3}
+	return file_signer_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *SignEthDataReply) GetSignature() []byte {
 	if x != nil {
 		return x.Signature
+	}
+	return nil
+}
+
+type TronAddressRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TronAddressRequest) Reset() {
+	*x = TronAddressRequest{}
+	mi := &file_signer_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TronAddressRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TronAddressRequest) ProtoMessage() {}
+
+func (x *TronAddressRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_signer_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TronAddressRequest.ProtoReflect.Descriptor instead.
+func (*TronAddressRequest) Descriptor() ([]byte, []int) {
+	return file_signer_proto_rawDescGZIP(), []int{8}
+}
+
+type TronAddressReply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Address       []byte                 `protobuf:"bytes,1,opt,name=address,proto3" json:"address,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TronAddressReply) Reset() {
+	*x = TronAddressReply{}
+	mi := &file_signer_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TronAddressReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TronAddressReply) ProtoMessage() {}
+
+func (x *TronAddressReply) ProtoReflect() protoreflect.Message {
+	mi := &file_signer_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TronAddressReply.ProtoReflect.Descriptor instead.
+func (*TronAddressReply) Descriptor() ([]byte, []int) {
+	return file_signer_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *TronAddressReply) GetAddress() []byte {
+	if x != nil {
+		return x.Address
+	}
+	return nil
+}
+
+type TronPublicKeyRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TronPublicKeyRequest) Reset() {
+	*x = TronPublicKeyRequest{}
+	mi := &file_signer_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TronPublicKeyRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TronPublicKeyRequest) ProtoMessage() {}
+
+func (x *TronPublicKeyRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_signer_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TronPublicKeyRequest.ProtoReflect.Descriptor instead.
+func (*TronPublicKeyRequest) Descriptor() ([]byte, []int) {
+	return file_signer_proto_rawDescGZIP(), []int{10}
+}
+
+type TronPublicKeyReply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	PublicKey     []byte                 `protobuf:"bytes,1,opt,name=public_key,json=publicKey,proto3" json:"public_key,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TronPublicKeyReply) Reset() {
+	*x = TronPublicKeyReply{}
+	mi := &file_signer_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TronPublicKeyReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TronPublicKeyReply) ProtoMessage() {}
+
+func (x *TronPublicKeyReply) ProtoReflect() protoreflect.Message {
+	mi := &file_signer_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TronPublicKeyReply.ProtoReflect.Descriptor instead.
+func (*TronPublicKeyReply) Descriptor() ([]byte, []int) {
+	return file_signer_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *TronPublicKeyReply) GetPublicKey() []byte {
+	if x != nil {
+		return x.PublicKey
 	}
 	return nil
 }
@@ -231,7 +551,7 @@ type SignTronTxRequest struct {
 
 func (x *SignTronTxRequest) Reset() {
 	*x = SignTronTxRequest{}
-	mi := &file_signer_proto_msgTypes[4]
+	mi := &file_signer_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -243,7 +563,7 @@ func (x *SignTronTxRequest) String() string {
 func (*SignTronTxRequest) ProtoMessage() {}
 
 func (x *SignTronTxRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_signer_proto_msgTypes[4]
+	mi := &file_signer_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -256,7 +576,7 @@ func (x *SignTronTxRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignTronTxRequest.ProtoReflect.Descriptor instead.
 func (*SignTronTxRequest) Descriptor() ([]byte, []int) {
-	return file_signer_proto_rawDescGZIP(), []int{4}
+	return file_signer_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *SignTronTxRequest) GetRawTx() []byte {
@@ -282,7 +602,7 @@ type SignTronTxReply struct {
 
 func (x *SignTronTxReply) Reset() {
 	*x = SignTronTxReply{}
-	mi := &file_signer_proto_msgTypes[5]
+	mi := &file_signer_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -294,7 +614,7 @@ func (x *SignTronTxReply) String() string {
 func (*SignTronTxReply) ProtoMessage() {}
 
 func (x *SignTronTxReply) ProtoReflect() protoreflect.Message {
-	mi := &file_signer_proto_msgTypes[5]
+	mi := &file_signer_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -307,7 +627,7 @@ func (x *SignTronTxReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignTronTxReply.ProtoReflect.Descriptor instead.
 func (*SignTronTxReply) Descriptor() ([]byte, []int) {
-	return file_signer_proto_rawDescGZIP(), []int{5}
+	return file_signer_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *SignTronTxReply) GetSignedTx() []byte {
@@ -327,7 +647,7 @@ type SignTronDataRequest struct {
 
 func (x *SignTronDataRequest) Reset() {
 	*x = SignTronDataRequest{}
-	mi := &file_signer_proto_msgTypes[6]
+	mi := &file_signer_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -339,7 +659,7 @@ func (x *SignTronDataRequest) String() string {
 func (*SignTronDataRequest) ProtoMessage() {}
 
 func (x *SignTronDataRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_signer_proto_msgTypes[6]
+	mi := &file_signer_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -352,7 +672,7 @@ func (x *SignTronDataRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignTronDataRequest.ProtoReflect.Descriptor instead.
 func (*SignTronDataRequest) Descriptor() ([]byte, []int) {
-	return file_signer_proto_rawDescGZIP(), []int{6}
+	return file_signer_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *SignTronDataRequest) GetData() []byte {
@@ -378,7 +698,7 @@ type SignTronDataReply struct {
 
 func (x *SignTronDataReply) Reset() {
 	*x = SignTronDataReply{}
-	mi := &file_signer_proto_msgTypes[7]
+	mi := &file_signer_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -390,7 +710,7 @@ func (x *SignTronDataReply) String() string {
 func (*SignTronDataReply) ProtoMessage() {}
 
 func (x *SignTronDataReply) ProtoReflect() protoreflect.Message {
-	mi := &file_signer_proto_msgTypes[7]
+	mi := &file_signer_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -403,12 +723,172 @@ func (x *SignTronDataReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignTronDataReply.ProtoReflect.Descriptor instead.
 func (*SignTronDataReply) Descriptor() ([]byte, []int) {
-	return file_signer_proto_rawDescGZIP(), []int{7}
+	return file_signer_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *SignTronDataReply) GetSignature() []byte {
 	if x != nil {
 		return x.Signature
+	}
+	return nil
+}
+
+type CosmosAddressRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CosmosAddressRequest) Reset() {
+	*x = CosmosAddressRequest{}
+	mi := &file_signer_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CosmosAddressRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CosmosAddressRequest) ProtoMessage() {}
+
+func (x *CosmosAddressRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_signer_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CosmosAddressRequest.ProtoReflect.Descriptor instead.
+func (*CosmosAddressRequest) Descriptor() ([]byte, []int) {
+	return file_signer_proto_rawDescGZIP(), []int{16}
+}
+
+type CosmosAddressReply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Address       []byte                 `protobuf:"bytes,1,opt,name=address,proto3" json:"address,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CosmosAddressReply) Reset() {
+	*x = CosmosAddressReply{}
+	mi := &file_signer_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CosmosAddressReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CosmosAddressReply) ProtoMessage() {}
+
+func (x *CosmosAddressReply) ProtoReflect() protoreflect.Message {
+	mi := &file_signer_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CosmosAddressReply.ProtoReflect.Descriptor instead.
+func (*CosmosAddressReply) Descriptor() ([]byte, []int) {
+	return file_signer_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *CosmosAddressReply) GetAddress() []byte {
+	if x != nil {
+		return x.Address
+	}
+	return nil
+}
+
+type CosmosPublicKeyRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CosmosPublicKeyRequest) Reset() {
+	*x = CosmosPublicKeyRequest{}
+	mi := &file_signer_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CosmosPublicKeyRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CosmosPublicKeyRequest) ProtoMessage() {}
+
+func (x *CosmosPublicKeyRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_signer_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CosmosPublicKeyRequest.ProtoReflect.Descriptor instead.
+func (*CosmosPublicKeyRequest) Descriptor() ([]byte, []int) {
+	return file_signer_proto_rawDescGZIP(), []int{18}
+}
+
+type CosmosPublicKeyReply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	PublicKey     []byte                 `protobuf:"bytes,1,opt,name=public_key,json=publicKey,proto3" json:"public_key,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CosmosPublicKeyReply) Reset() {
+	*x = CosmosPublicKeyReply{}
+	mi := &file_signer_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CosmosPublicKeyReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CosmosPublicKeyReply) ProtoMessage() {}
+
+func (x *CosmosPublicKeyReply) ProtoReflect() protoreflect.Message {
+	mi := &file_signer_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CosmosPublicKeyReply.ProtoReflect.Descriptor instead.
+func (*CosmosPublicKeyReply) Descriptor() ([]byte, []int) {
+	return file_signer_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *CosmosPublicKeyReply) GetPublicKey() []byte {
+	if x != nil {
+		return x.PublicKey
 	}
 	return nil
 }
@@ -423,7 +903,7 @@ type SignCosmosTxRequest struct {
 
 func (x *SignCosmosTxRequest) Reset() {
 	*x = SignCosmosTxRequest{}
-	mi := &file_signer_proto_msgTypes[8]
+	mi := &file_signer_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -435,7 +915,7 @@ func (x *SignCosmosTxRequest) String() string {
 func (*SignCosmosTxRequest) ProtoMessage() {}
 
 func (x *SignCosmosTxRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_signer_proto_msgTypes[8]
+	mi := &file_signer_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -448,7 +928,7 @@ func (x *SignCosmosTxRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignCosmosTxRequest.ProtoReflect.Descriptor instead.
 func (*SignCosmosTxRequest) Descriptor() ([]byte, []int) {
-	return file_signer_proto_rawDescGZIP(), []int{8}
+	return file_signer_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *SignCosmosTxRequest) GetSignDoc() []byte {
@@ -474,7 +954,7 @@ type SignCosmosTxReply struct {
 
 func (x *SignCosmosTxReply) Reset() {
 	*x = SignCosmosTxReply{}
-	mi := &file_signer_proto_msgTypes[9]
+	mi := &file_signer_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -486,7 +966,7 @@ func (x *SignCosmosTxReply) String() string {
 func (*SignCosmosTxReply) ProtoMessage() {}
 
 func (x *SignCosmosTxReply) ProtoReflect() protoreflect.Message {
-	mi := &file_signer_proto_msgTypes[9]
+	mi := &file_signer_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -499,7 +979,7 @@ func (x *SignCosmosTxReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignCosmosTxReply.ProtoReflect.Descriptor instead.
 func (*SignCosmosTxReply) Descriptor() ([]byte, []int) {
-	return file_signer_proto_rawDescGZIP(), []int{9}
+	return file_signer_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *SignCosmosTxReply) GetSignature() []byte {
@@ -519,7 +999,7 @@ type SignCosmosDataRequest struct {
 
 func (x *SignCosmosDataRequest) Reset() {
 	*x = SignCosmosDataRequest{}
-	mi := &file_signer_proto_msgTypes[10]
+	mi := &file_signer_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -531,7 +1011,7 @@ func (x *SignCosmosDataRequest) String() string {
 func (*SignCosmosDataRequest) ProtoMessage() {}
 
 func (x *SignCosmosDataRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_signer_proto_msgTypes[10]
+	mi := &file_signer_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -544,7 +1024,7 @@ func (x *SignCosmosDataRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignCosmosDataRequest.ProtoReflect.Descriptor instead.
 func (*SignCosmosDataRequest) Descriptor() ([]byte, []int) {
-	return file_signer_proto_rawDescGZIP(), []int{10}
+	return file_signer_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *SignCosmosDataRequest) GetData() []byte {
@@ -570,7 +1050,7 @@ type SignCosmosDataReply struct {
 
 func (x *SignCosmosDataReply) Reset() {
 	*x = SignCosmosDataReply{}
-	mi := &file_signer_proto_msgTypes[11]
+	mi := &file_signer_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -582,7 +1062,7 @@ func (x *SignCosmosDataReply) String() string {
 func (*SignCosmosDataReply) ProtoMessage() {}
 
 func (x *SignCosmosDataReply) ProtoReflect() protoreflect.Message {
-	mi := &file_signer_proto_msgTypes[11]
+	mi := &file_signer_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -595,12 +1075,172 @@ func (x *SignCosmosDataReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignCosmosDataReply.ProtoReflect.Descriptor instead.
 func (*SignCosmosDataReply) Descriptor() ([]byte, []int) {
-	return file_signer_proto_rawDescGZIP(), []int{11}
+	return file_signer_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *SignCosmosDataReply) GetSignature() []byte {
 	if x != nil {
 		return x.Signature
+	}
+	return nil
+}
+
+type CosethAddressRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CosethAddressRequest) Reset() {
+	*x = CosethAddressRequest{}
+	mi := &file_signer_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CosethAddressRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CosethAddressRequest) ProtoMessage() {}
+
+func (x *CosethAddressRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_signer_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CosethAddressRequest.ProtoReflect.Descriptor instead.
+func (*CosethAddressRequest) Descriptor() ([]byte, []int) {
+	return file_signer_proto_rawDescGZIP(), []int{24}
+}
+
+type CosethAddressReply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Address       []byte                 `protobuf:"bytes,1,opt,name=address,proto3" json:"address,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CosethAddressReply) Reset() {
+	*x = CosethAddressReply{}
+	mi := &file_signer_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CosethAddressReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CosethAddressReply) ProtoMessage() {}
+
+func (x *CosethAddressReply) ProtoReflect() protoreflect.Message {
+	mi := &file_signer_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CosethAddressReply.ProtoReflect.Descriptor instead.
+func (*CosethAddressReply) Descriptor() ([]byte, []int) {
+	return file_signer_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *CosethAddressReply) GetAddress() []byte {
+	if x != nil {
+		return x.Address
+	}
+	return nil
+}
+
+type CosethPublicKeyRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CosethPublicKeyRequest) Reset() {
+	*x = CosethPublicKeyRequest{}
+	mi := &file_signer_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CosethPublicKeyRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CosethPublicKeyRequest) ProtoMessage() {}
+
+func (x *CosethPublicKeyRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_signer_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CosethPublicKeyRequest.ProtoReflect.Descriptor instead.
+func (*CosethPublicKeyRequest) Descriptor() ([]byte, []int) {
+	return file_signer_proto_rawDescGZIP(), []int{26}
+}
+
+type CosethPublicKeyReply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	PublicKey     []byte                 `protobuf:"bytes,1,opt,name=public_key,json=publicKey,proto3" json:"public_key,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CosethPublicKeyReply) Reset() {
+	*x = CosethPublicKeyReply{}
+	mi := &file_signer_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CosethPublicKeyReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CosethPublicKeyReply) ProtoMessage() {}
+
+func (x *CosethPublicKeyReply) ProtoReflect() protoreflect.Message {
+	mi := &file_signer_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CosethPublicKeyReply.ProtoReflect.Descriptor instead.
+func (*CosethPublicKeyReply) Descriptor() ([]byte, []int) {
+	return file_signer_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *CosethPublicKeyReply) GetPublicKey() []byte {
+	if x != nil {
+		return x.PublicKey
 	}
 	return nil
 }
@@ -615,7 +1255,7 @@ type SignCosethTxRequest struct {
 
 func (x *SignCosethTxRequest) Reset() {
 	*x = SignCosethTxRequest{}
-	mi := &file_signer_proto_msgTypes[12]
+	mi := &file_signer_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -627,7 +1267,7 @@ func (x *SignCosethTxRequest) String() string {
 func (*SignCosethTxRequest) ProtoMessage() {}
 
 func (x *SignCosethTxRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_signer_proto_msgTypes[12]
+	mi := &file_signer_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -640,7 +1280,7 @@ func (x *SignCosethTxRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignCosethTxRequest.ProtoReflect.Descriptor instead.
 func (*SignCosethTxRequest) Descriptor() ([]byte, []int) {
-	return file_signer_proto_rawDescGZIP(), []int{12}
+	return file_signer_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *SignCosethTxRequest) GetSignDoc() []byte {
@@ -666,7 +1306,7 @@ type SignCosethTxReply struct {
 
 func (x *SignCosethTxReply) Reset() {
 	*x = SignCosethTxReply{}
-	mi := &file_signer_proto_msgTypes[13]
+	mi := &file_signer_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -678,7 +1318,7 @@ func (x *SignCosethTxReply) String() string {
 func (*SignCosethTxReply) ProtoMessage() {}
 
 func (x *SignCosethTxReply) ProtoReflect() protoreflect.Message {
-	mi := &file_signer_proto_msgTypes[13]
+	mi := &file_signer_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -691,7 +1331,7 @@ func (x *SignCosethTxReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignCosethTxReply.ProtoReflect.Descriptor instead.
 func (*SignCosethTxReply) Descriptor() ([]byte, []int) {
-	return file_signer_proto_rawDescGZIP(), []int{13}
+	return file_signer_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *SignCosethTxReply) GetSignature() []byte {
@@ -711,7 +1351,7 @@ type SignCosethDataRequest struct {
 
 func (x *SignCosethDataRequest) Reset() {
 	*x = SignCosethDataRequest{}
-	mi := &file_signer_proto_msgTypes[14]
+	mi := &file_signer_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -723,7 +1363,7 @@ func (x *SignCosethDataRequest) String() string {
 func (*SignCosethDataRequest) ProtoMessage() {}
 
 func (x *SignCosethDataRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_signer_proto_msgTypes[14]
+	mi := &file_signer_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -736,7 +1376,7 @@ func (x *SignCosethDataRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignCosethDataRequest.ProtoReflect.Descriptor instead.
 func (*SignCosethDataRequest) Descriptor() ([]byte, []int) {
-	return file_signer_proto_rawDescGZIP(), []int{14}
+	return file_signer_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *SignCosethDataRequest) GetData() []byte {
@@ -762,7 +1402,7 @@ type SignCosethDataReply struct {
 
 func (x *SignCosethDataReply) Reset() {
 	*x = SignCosethDataReply{}
-	mi := &file_signer_proto_msgTypes[15]
+	mi := &file_signer_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -774,7 +1414,7 @@ func (x *SignCosethDataReply) String() string {
 func (*SignCosethDataReply) ProtoMessage() {}
 
 func (x *SignCosethDataReply) ProtoReflect() protoreflect.Message {
-	mi := &file_signer_proto_msgTypes[15]
+	mi := &file_signer_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -787,7 +1427,7 @@ func (x *SignCosethDataReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignCosethDataReply.ProtoReflect.Descriptor instead.
 func (*SignCosethDataReply) Descriptor() ([]byte, []int) {
-	return file_signer_proto_rawDescGZIP(), []int{15}
+	return file_signer_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *SignCosethDataReply) GetSignature() []byte {
@@ -801,7 +1441,14 @@ var File_signer_proto protoreflect.FileDescriptor
 
 const file_signer_proto_rawDesc = "" +
 	"\n" +
-	"\fsigner.proto\x12\x06signer\"b\n" +
+	"\fsigner.proto\x12\x06signer\"\x13\n" +
+	"\x11EthAddressRequest\"+\n" +
+	"\x0fEthAddressReply\x12\x18\n" +
+	"\aaddress\x18\x01 \x01(\fR\aaddress\"\x15\n" +
+	"\x13EthPublicKeyRequest\"2\n" +
+	"\x11EthPublicKeyReply\x12\x1d\n" +
+	"\n" +
+	"public_key\x18\x01 \x01(\fR\tpublicKey\"b\n" +
 	"\x10SignEthTxRequest\x12\x15\n" +
 	"\x06raw_tx\x18\x01 \x01(\fR\x05rawTx\x12\x19\n" +
 	"\bchain_id\x18\x02 \x01(\tR\achainId\x12\x1c\n" +
@@ -812,7 +1459,14 @@ const file_signer_proto_rawDesc = "" +
 	"\x04data\x18\x01 \x01(\fR\x04data\x12\x1c\n" +
 	"\tsignature\x18\x02 \x01(\fR\tsignature\"0\n" +
 	"\x10SignEthDataReply\x12\x1c\n" +
-	"\tsignature\x18\x01 \x01(\fR\tsignature\"H\n" +
+	"\tsignature\x18\x01 \x01(\fR\tsignature\"\x14\n" +
+	"\x12TronAddressRequest\",\n" +
+	"\x10TronAddressReply\x12\x18\n" +
+	"\aaddress\x18\x01 \x01(\fR\aaddress\"\x16\n" +
+	"\x14TronPublicKeyRequest\"3\n" +
+	"\x12TronPublicKeyReply\x12\x1d\n" +
+	"\n" +
+	"public_key\x18\x01 \x01(\fR\tpublicKey\"H\n" +
 	"\x11SignTronTxRequest\x12\x15\n" +
 	"\x06raw_tx\x18\x01 \x01(\fR\x05rawTx\x12\x1c\n" +
 	"\tsignature\x18\x02 \x01(\fR\tsignature\".\n" +
@@ -822,7 +1476,14 @@ const file_signer_proto_rawDesc = "" +
 	"\x04data\x18\x01 \x01(\fR\x04data\x12\x1c\n" +
 	"\tsignature\x18\x02 \x01(\fR\tsignature\"1\n" +
 	"\x11SignTronDataReply\x12\x1c\n" +
-	"\tsignature\x18\x01 \x01(\fR\tsignature\"N\n" +
+	"\tsignature\x18\x01 \x01(\fR\tsignature\"\x16\n" +
+	"\x14CosmosAddressRequest\".\n" +
+	"\x12CosmosAddressReply\x12\x18\n" +
+	"\aaddress\x18\x01 \x01(\fR\aaddress\"\x18\n" +
+	"\x16CosmosPublicKeyRequest\"5\n" +
+	"\x14CosmosPublicKeyReply\x12\x1d\n" +
+	"\n" +
+	"public_key\x18\x01 \x01(\fR\tpublicKey\"N\n" +
 	"\x13SignCosmosTxRequest\x12\x19\n" +
 	"\bsign_doc\x18\x01 \x01(\fR\asignDoc\x12\x1c\n" +
 	"\tsignature\x18\x02 \x01(\fR\tsignature\"1\n" +
@@ -832,7 +1493,14 @@ const file_signer_proto_rawDesc = "" +
 	"\x04data\x18\x01 \x01(\fR\x04data\x12\x1c\n" +
 	"\tsignature\x18\x02 \x01(\fR\tsignature\"3\n" +
 	"\x13SignCosmosDataReply\x12\x1c\n" +
-	"\tsignature\x18\x01 \x01(\fR\tsignature\"N\n" +
+	"\tsignature\x18\x01 \x01(\fR\tsignature\"\x16\n" +
+	"\x14CosethAddressRequest\".\n" +
+	"\x12CosethAddressReply\x12\x18\n" +
+	"\aaddress\x18\x01 \x01(\fR\aaddress\"\x18\n" +
+	"\x16CosethPublicKeyRequest\"5\n" +
+	"\x14CosethPublicKeyReply\x12\x1d\n" +
+	"\n" +
+	"public_key\x18\x01 \x01(\fR\tpublicKey\"N\n" +
 	"\x13SignCosethTxRequest\x12\x19\n" +
 	"\bsign_doc\x18\x01 \x01(\fR\asignDoc\x12\x1c\n" +
 	"\tsignature\x18\x02 \x01(\fR\tsignature\"1\n" +
@@ -842,19 +1510,28 @@ const file_signer_proto_rawDesc = "" +
 	"\x04data\x18\x01 \x01(\fR\x04data\x12\x1c\n" +
 	"\tsignature\x18\x02 \x01(\fR\tsignature\"3\n" +
 	"\x13SignCosethDataReply\x12\x1c\n" +
-	"\tsignature\x18\x01 \x01(\fR\tsignature2\x8f\x01\n" +
-	"\tETHSigner\x12=\n" +
-	"\tSignEthTx\x12\x18.signer.SignEthTxRequest\x1a\x16.signer.SignEthTxReply\x12C\n" +
-	"\vSignEthData\x12\x1a.signer.SignEthDataRequest\x1a\x18.signer.SignEthDataReply2\x96\x01\n" +
+	"\tsignature\x18\x01 \x01(\fR\tsignature2\x99\x02\n" +
+	"\tETHSigner\x12@\n" +
 	"\n" +
-	"TronSigner\x12@\n" +
+	"EthAddress\x12\x19.signer.EthAddressRequest\x1a\x17.signer.EthAddressReply\x12F\n" +
+	"\fEthPublicKey\x12\x1b.signer.EthPublicKeyRequest\x1a\x19.signer.EthPublicKeyReply\x12=\n" +
+	"\tSignEthTx\x12\x18.signer.SignEthTxRequest\x1a\x16.signer.SignEthTxReply\x12C\n" +
+	"\vSignEthData\x12\x1a.signer.SignEthDataRequest\x1a\x18.signer.SignEthDataReply2\xa6\x02\n" +
+	"\n" +
+	"TronSigner\x12C\n" +
+	"\vTronAddress\x12\x1a.signer.TronAddressRequest\x1a\x18.signer.TronAddressReply\x12I\n" +
+	"\rTronPublicKey\x12\x1c.signer.TronPublicKeyRequest\x1a\x1a.signer.TronPublicKeyReply\x12@\n" +
 	"\n" +
 	"SignTronTx\x12\x19.signer.SignTronTxRequest\x1a\x17.signer.SignTronTxReply\x12F\n" +
-	"\fSignTronData\x12\x1b.signer.SignTronDataRequest\x1a\x19.signer.SignTronDataReply2\xa4\x01\n" +
-	"\fCosmosSigner\x12F\n" +
+	"\fSignTronData\x12\x1b.signer.SignTronDataRequest\x1a\x19.signer.SignTronDataReply2\xc0\x02\n" +
+	"\fCosmosSigner\x12I\n" +
+	"\rCosmosAddress\x12\x1c.signer.CosmosAddressRequest\x1a\x1a.signer.CosmosAddressReply\x12O\n" +
+	"\x0fCosmosPublicKey\x12\x1e.signer.CosmosPublicKeyRequest\x1a\x1c.signer.CosmosPublicKeyReply\x12F\n" +
 	"\fSignCosmosTx\x12\x1b.signer.SignCosmosTxRequest\x1a\x19.signer.SignCosmosTxReply\x12L\n" +
-	"\x0eSignCosmosData\x12\x1d.signer.SignCosmosDataRequest\x1a\x1b.signer.SignCosmosDataReply2\xa4\x01\n" +
-	"\fCosethSigner\x12F\n" +
+	"\x0eSignCosmosData\x12\x1d.signer.SignCosmosDataRequest\x1a\x1b.signer.SignCosmosDataReply2\xc0\x02\n" +
+	"\fCosethSigner\x12I\n" +
+	"\rCosethAddress\x12\x1c.signer.CosethAddressRequest\x1a\x1a.signer.CosethAddressReply\x12O\n" +
+	"\x0fCosethPublicKey\x12\x1e.signer.CosethPublicKeyRequest\x1a\x1c.signer.CosethPublicKeyReply\x12F\n" +
 	"\fSignCosethTx\x12\x1b.signer.SignCosethTxRequest\x1a\x19.signer.SignCosethTxReply\x12L\n" +
 	"\x0eSignCosethData\x12\x1d.signer.SignCosethDataRequest\x1a\x1b.signer.SignCosethDataReplyB\x84\x01\n" +
 	"\n" +
@@ -872,44 +1549,76 @@ func file_signer_proto_rawDescGZIP() []byte {
 	return file_signer_proto_rawDescData
 }
 
-var file_signer_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
+var file_signer_proto_msgTypes = make([]protoimpl.MessageInfo, 32)
 var file_signer_proto_goTypes = []any{
-	(*SignEthTxRequest)(nil),      // 0: signer.SignEthTxRequest
-	(*SignEthTxReply)(nil),        // 1: signer.SignEthTxReply
-	(*SignEthDataRequest)(nil),    // 2: signer.SignEthDataRequest
-	(*SignEthDataReply)(nil),      // 3: signer.SignEthDataReply
-	(*SignTronTxRequest)(nil),     // 4: signer.SignTronTxRequest
-	(*SignTronTxReply)(nil),       // 5: signer.SignTronTxReply
-	(*SignTronDataRequest)(nil),   // 6: signer.SignTronDataRequest
-	(*SignTronDataReply)(nil),     // 7: signer.SignTronDataReply
-	(*SignCosmosTxRequest)(nil),   // 8: signer.SignCosmosTxRequest
-	(*SignCosmosTxReply)(nil),     // 9: signer.SignCosmosTxReply
-	(*SignCosmosDataRequest)(nil), // 10: signer.SignCosmosDataRequest
-	(*SignCosmosDataReply)(nil),   // 11: signer.SignCosmosDataReply
-	(*SignCosethTxRequest)(nil),   // 12: signer.SignCosethTxRequest
-	(*SignCosethTxReply)(nil),     // 13: signer.SignCosethTxReply
-	(*SignCosethDataRequest)(nil), // 14: signer.SignCosethDataRequest
-	(*SignCosethDataReply)(nil),   // 15: signer.SignCosethDataReply
+	(*EthAddressRequest)(nil),      // 0: signer.EthAddressRequest
+	(*EthAddressReply)(nil),        // 1: signer.EthAddressReply
+	(*EthPublicKeyRequest)(nil),    // 2: signer.EthPublicKeyRequest
+	(*EthPublicKeyReply)(nil),      // 3: signer.EthPublicKeyReply
+	(*SignEthTxRequest)(nil),       // 4: signer.SignEthTxRequest
+	(*SignEthTxReply)(nil),         // 5: signer.SignEthTxReply
+	(*SignEthDataRequest)(nil),     // 6: signer.SignEthDataRequest
+	(*SignEthDataReply)(nil),       // 7: signer.SignEthDataReply
+	(*TronAddressRequest)(nil),     // 8: signer.TronAddressRequest
+	(*TronAddressReply)(nil),       // 9: signer.TronAddressReply
+	(*TronPublicKeyRequest)(nil),   // 10: signer.TronPublicKeyRequest
+	(*TronPublicKeyReply)(nil),     // 11: signer.TronPublicKeyReply
+	(*SignTronTxRequest)(nil),      // 12: signer.SignTronTxRequest
+	(*SignTronTxReply)(nil),        // 13: signer.SignTronTxReply
+	(*SignTronDataRequest)(nil),    // 14: signer.SignTronDataRequest
+	(*SignTronDataReply)(nil),      // 15: signer.SignTronDataReply
+	(*CosmosAddressRequest)(nil),   // 16: signer.CosmosAddressRequest
+	(*CosmosAddressReply)(nil),     // 17: signer.CosmosAddressReply
+	(*CosmosPublicKeyRequest)(nil), // 18: signer.CosmosPublicKeyRequest
+	(*CosmosPublicKeyReply)(nil),   // 19: signer.CosmosPublicKeyReply
+	(*SignCosmosTxRequest)(nil),    // 20: signer.SignCosmosTxRequest
+	(*SignCosmosTxReply)(nil),      // 21: signer.SignCosmosTxReply
+	(*SignCosmosDataRequest)(nil),  // 22: signer.SignCosmosDataRequest
+	(*SignCosmosDataReply)(nil),    // 23: signer.SignCosmosDataReply
+	(*CosethAddressRequest)(nil),   // 24: signer.CosethAddressRequest
+	(*CosethAddressReply)(nil),     // 25: signer.CosethAddressReply
+	(*CosethPublicKeyRequest)(nil), // 26: signer.CosethPublicKeyRequest
+	(*CosethPublicKeyReply)(nil),   // 27: signer.CosethPublicKeyReply
+	(*SignCosethTxRequest)(nil),    // 28: signer.SignCosethTxRequest
+	(*SignCosethTxReply)(nil),      // 29: signer.SignCosethTxReply
+	(*SignCosethDataRequest)(nil),  // 30: signer.SignCosethDataRequest
+	(*SignCosethDataReply)(nil),    // 31: signer.SignCosethDataReply
 }
 var file_signer_proto_depIdxs = []int32{
-	0,  // 0: signer.ETHSigner.SignEthTx:input_type -> signer.SignEthTxRequest
-	2,  // 1: signer.ETHSigner.SignEthData:input_type -> signer.SignEthDataRequest
-	4,  // 2: signer.TronSigner.SignTronTx:input_type -> signer.SignTronTxRequest
-	6,  // 3: signer.TronSigner.SignTronData:input_type -> signer.SignTronDataRequest
-	8,  // 4: signer.CosmosSigner.SignCosmosTx:input_type -> signer.SignCosmosTxRequest
-	10, // 5: signer.CosmosSigner.SignCosmosData:input_type -> signer.SignCosmosDataRequest
-	12, // 6: signer.CosethSigner.SignCosethTx:input_type -> signer.SignCosethTxRequest
-	14, // 7: signer.CosethSigner.SignCosethData:input_type -> signer.SignCosethDataRequest
-	1,  // 8: signer.ETHSigner.SignEthTx:output_type -> signer.SignEthTxReply
-	3,  // 9: signer.ETHSigner.SignEthData:output_type -> signer.SignEthDataReply
-	5,  // 10: signer.TronSigner.SignTronTx:output_type -> signer.SignTronTxReply
-	7,  // 11: signer.TronSigner.SignTronData:output_type -> signer.SignTronDataReply
-	9,  // 12: signer.CosmosSigner.SignCosmosTx:output_type -> signer.SignCosmosTxReply
-	11, // 13: signer.CosmosSigner.SignCosmosData:output_type -> signer.SignCosmosDataReply
-	13, // 14: signer.CosethSigner.SignCosethTx:output_type -> signer.SignCosethTxReply
-	15, // 15: signer.CosethSigner.SignCosethData:output_type -> signer.SignCosethDataReply
-	8,  // [8:16] is the sub-list for method output_type
-	0,  // [0:8] is the sub-list for method input_type
+	0,  // 0: signer.ETHSigner.EthAddress:input_type -> signer.EthAddressRequest
+	2,  // 1: signer.ETHSigner.EthPublicKey:input_type -> signer.EthPublicKeyRequest
+	4,  // 2: signer.ETHSigner.SignEthTx:input_type -> signer.SignEthTxRequest
+	6,  // 3: signer.ETHSigner.SignEthData:input_type -> signer.SignEthDataRequest
+	8,  // 4: signer.TronSigner.TronAddress:input_type -> signer.TronAddressRequest
+	10, // 5: signer.TronSigner.TronPublicKey:input_type -> signer.TronPublicKeyRequest
+	12, // 6: signer.TronSigner.SignTronTx:input_type -> signer.SignTronTxRequest
+	14, // 7: signer.TronSigner.SignTronData:input_type -> signer.SignTronDataRequest
+	16, // 8: signer.CosmosSigner.CosmosAddress:input_type -> signer.CosmosAddressRequest
+	18, // 9: signer.CosmosSigner.CosmosPublicKey:input_type -> signer.CosmosPublicKeyRequest
+	20, // 10: signer.CosmosSigner.SignCosmosTx:input_type -> signer.SignCosmosTxRequest
+	22, // 11: signer.CosmosSigner.SignCosmosData:input_type -> signer.SignCosmosDataRequest
+	24, // 12: signer.CosethSigner.CosethAddress:input_type -> signer.CosethAddressRequest
+	26, // 13: signer.CosethSigner.CosethPublicKey:input_type -> signer.CosethPublicKeyRequest
+	28, // 14: signer.CosethSigner.SignCosethTx:input_type -> signer.SignCosethTxRequest
+	30, // 15: signer.CosethSigner.SignCosethData:input_type -> signer.SignCosethDataRequest
+	1,  // 16: signer.ETHSigner.EthAddress:output_type -> signer.EthAddressReply
+	3,  // 17: signer.ETHSigner.EthPublicKey:output_type -> signer.EthPublicKeyReply
+	5,  // 18: signer.ETHSigner.SignEthTx:output_type -> signer.SignEthTxReply
+	7,  // 19: signer.ETHSigner.SignEthData:output_type -> signer.SignEthDataReply
+	9,  // 20: signer.TronSigner.TronAddress:output_type -> signer.TronAddressReply
+	11, // 21: signer.TronSigner.TronPublicKey:output_type -> signer.TronPublicKeyReply
+	13, // 22: signer.TronSigner.SignTronTx:output_type -> signer.SignTronTxReply
+	15, // 23: signer.TronSigner.SignTronData:output_type -> signer.SignTronDataReply
+	17, // 24: signer.CosmosSigner.CosmosAddress:output_type -> signer.CosmosAddressReply
+	19, // 25: signer.CosmosSigner.CosmosPublicKey:output_type -> signer.CosmosPublicKeyReply
+	21, // 26: signer.CosmosSigner.SignCosmosTx:output_type -> signer.SignCosmosTxReply
+	23, // 27: signer.CosmosSigner.SignCosmosData:output_type -> signer.SignCosmosDataReply
+	25, // 28: signer.CosethSigner.CosethAddress:output_type -> signer.CosethAddressReply
+	27, // 29: signer.CosethSigner.CosethPublicKey:output_type -> signer.CosethPublicKeyReply
+	29, // 30: signer.CosethSigner.SignCosethTx:output_type -> signer.SignCosethTxReply
+	31, // 31: signer.CosethSigner.SignCosethData:output_type -> signer.SignCosethDataReply
+	16, // [16:32] is the sub-list for method output_type
+	0,  // [0:16] is the sub-list for method input_type
 	0,  // [0:0] is the sub-list for extension type_name
 	0,  // [0:0] is the sub-list for extension extendee
 	0,  // [0:0] is the sub-list for field type_name
@@ -926,7 +1635,7 @@ func file_signer_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_signer_proto_rawDesc), len(file_signer_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   16,
+			NumMessages:   32,
 			NumExtensions: 0,
 			NumServices:   4,
 		},

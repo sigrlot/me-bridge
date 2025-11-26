@@ -19,21 +19,6 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-type (
-	ETHTxRestrictionFunc    func(*ethtypes.Transaction) bool // ETH交易限制函数
-	TronTxRestrictionFunc   func(*core.Transaction) bool     // Tron交易限制函数
-	CosmosTxRestrictionFunc func(*cosmostx.SignDoc) bool     // Cosmos交易限制函数
-	CosethTxRestrictionFunc func(*cosmostx.SignDoc) bool     // Coseth交易限制函数
-)
-
-// TxRestriction 交易限制配置
-type TxRestriction struct {
-	ETHTxRestrictionFunc    ETHTxRestrictionFunc
-	TronTxRestrictionFunc   TronTxRestrictionFunc
-	CosmosTxRestrictionFunc CosmosTxRestrictionFunc
-	CosethTxRestrictionFunc CosethTxRestrictionFunc
-}
-
 // Server gRPC 签名服务器
 type Server struct {
 	signer        sign.Signer   // 签名器实例，支持 ETHSigner, TronSigner, CosmosSigner, CosethSigner
@@ -45,8 +30,8 @@ type Server struct {
 }
 
 // NewServer 创建新的 gRPC 服务器
-func NewServer(addr string, signer sign.Signer, msgVerifier sign.Verifier, txRestrict TxRestriction) (*Server, error) {
-	listener, err := net.Listen("tcp", addr)
+func NewServer(network, addr string, signer sign.Signer, msgVerifier sign.Verifier, txRestrict TxRestriction) (*Server, error) {
+	listener, err := net.Listen(network, addr)
 	if err != nil {
 		return nil, err
 	}
@@ -86,6 +71,26 @@ type ethSignerServer struct {
 	signer        interface{}
 	verifier      sign.Verifier
 	txRestriction ETHTxRestrictionFunc
+}
+
+func (s *ethSignerServer) EthAddress(ctx context.Context, req *api.EthAddressRequest) (*api.EthAddressReply, error) {
+	ethSigner, ok := s.signer.(sign.ETHSigner)
+	if !ok {
+		return nil, status.Errorf(codes.Unavailable, "signer does not implement ETHSigner interface")
+	}
+
+	address := ethSigner.EthAddress()
+	return &api.EthAddressReply{Address: address.Bytes()}, nil
+}
+
+func (s *ethSignerServer) EthPublicKey(ctx context.Context, req *api.EthPublicKeyRequest) (*api.EthPublicKeyReply, error) {
+	ethSigner, ok := s.signer.(sign.ETHSigner)
+	if !ok {
+		return nil, status.Errorf(codes.Unavailable, "signer does not implement ETHSigner interface")
+	}
+
+	publicKey := ethSigner.EthPublicKey()
+	return &api.EthPublicKeyReply{PublicKey: publicKey}, nil
 }
 
 func (s *ethSignerServer) SignEthTx(ctx context.Context, req *api.SignEthTxRequest) (*api.SignEthTxReply, error) {
@@ -165,6 +170,26 @@ type tronSignerServer struct {
 	txRestriction TronTxRestrictionFunc
 }
 
+func (s *tronSignerServer) TronAddress(ctx context.Context, req *api.TronAddressRequest) (*api.TronAddressReply, error) {
+	tronSigner, ok := s.signer.(sign.TronSigner)
+	if !ok {
+		return nil, status.Errorf(codes.Unavailable, "signer does not implement TronSigner interface")
+	}
+
+	address := tronSigner.TronAddress()
+	return &api.TronAddressReply{Address: address.Bytes()}, nil
+}
+
+func (s *tronSignerServer) TronPublicKey(ctx context.Context, req *api.TronPublicKeyRequest) (*api.TronPublicKeyReply, error) {
+	tronSigner, ok := s.signer.(sign.TronSigner)
+	if !ok {
+		return nil, status.Errorf(codes.Unavailable, "signer does not implement TronSigner interface")
+	}
+
+	publicKey := tronSigner.TronPublicKey()
+	return &api.TronPublicKeyReply{PublicKey: publicKey}, nil
+}
+
 func (s *tronSignerServer) SignTronTx(ctx context.Context, req *api.SignTronTxRequest) (*api.SignTronTxReply, error) {
 	// 验证请求签名
 	valid, verifyErr := s.verifier.VerifyData(ctx, req.RawTx, req.Signature)
@@ -236,6 +261,26 @@ type cosmosSignerServer struct {
 	txRestriction CosmosTxRestrictionFunc
 }
 
+func (s *cosmosSignerServer) CosmosAddress(ctx context.Context, req *api.CosmosAddressRequest) (*api.CosmosAddressReply, error) {
+	cosmosSigner, ok := s.signer.(sign.CosmosSigner)
+	if !ok {
+		return nil, status.Errorf(codes.Unavailable, "signer does not implement CosmosSigner interface")
+	}
+
+	address := cosmosSigner.CosmosAddress()
+	return &api.CosmosAddressReply{Address: address.Bytes()}, nil
+}
+
+func (s *cosmosSignerServer) CosmosPublicKey(ctx context.Context, req *api.CosmosPublicKeyRequest) (*api.CosmosPublicKeyReply, error) {
+	cosmosSigner, ok := s.signer.(sign.CosmosSigner)
+	if !ok {
+		return nil, status.Errorf(codes.Unavailable, "signer does not implement CosmosSigner interface")
+	}
+
+	publicKey := cosmosSigner.CosmosPubKey()
+	return &api.CosmosPublicKeyReply{PublicKey: publicKey.Bytes()}, nil
+}
+
 func (s *cosmosSignerServer) SignCosmosTx(ctx context.Context, req *api.SignCosmosTxRequest) (*api.SignCosmosTxReply, error) {
 	// 验证请求签名
 	valid, verifyErr := s.verifier.VerifyData(ctx, req.SignDoc, req.Signature)
@@ -299,6 +344,26 @@ type cosethSignerServer struct {
 	signer        interface{}
 	verifier      sign.Verifier
 	txRestriction CosethTxRestrictionFunc
+}
+
+func (s *cosethSignerServer) CosethAddress(ctx context.Context, req *api.CosethAddressRequest) (*api.CosethAddressReply, error) {
+	cosethSigner, ok := s.signer.(sign.CosethSigner)
+	if !ok {
+		return nil, status.Errorf(codes.Unavailable, "signer does not implement CosethSigner interface")
+	}
+
+	address := cosethSigner.CosethAddress()
+	return &api.CosethAddressReply{Address: address.Bytes()}, nil
+}
+
+func (s *cosethSignerServer) CosethPublicKey(ctx context.Context, req *api.CosethPublicKeyRequest) (*api.CosethPublicKeyReply, error) {
+	cosethSigner, ok := s.signer.(sign.CosethSigner)
+	if !ok {
+		return nil, status.Errorf(codes.Unavailable, "signer does not implement CosethSigner interface")
+	}
+
+	publicKey := cosethSigner.CosethPubKey()
+	return &api.CosethPublicKeyReply{PublicKey: publicKey.Bytes()}, nil
 }
 
 func (s *cosethSignerServer) SignCosethTx(ctx context.Context, req *api.SignCosethTxRequest) (*api.SignCosethTxReply, error) {

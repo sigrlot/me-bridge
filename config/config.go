@@ -215,17 +215,23 @@ func (c *ClientConfig) Verify() error {
 
 // SignerConfig 定义签名器配置
 type SignerConfig struct {
-	Type       string `yaml:"type" json:"type"`               // 签名器类型，支持："ipc", "local"
-	SocketPath string `yaml:"socket_path" json:"socket_path"` // IPC 套接字路径（仅当 Type 为 "ipc" 时使用）
+	// 签名器类型，支持：
+	// "local"：从环境变量中获取本地私钥进行交易签名，环境变量命名规则：{ENDPOINTTYPE：SOURCE/TARGET}_PRIVATE_KEY
+	// "grpc"：使用远程grpc签名服务对交易进行签名，需要从环境变量中获取鉴权私钥签名消息，环境变量命名规则：{ENDPOINTTYPE：SOURCE/TARGET}_VERIFY_KEY
+	Type string `yaml:"type" json:"type"`
+	// 服务路径：
+	// 当 Type 为 "local" 时，不使用该字段
+	// 当 Type 为 "grpc" 时，表示 gRPC 服务器地址（格式为 "host:port"）
+	Path string `yaml:"path" json:"path"`
 }
 
 // Verify 验证签名器配置
 func (c *SignerConfig) Verify() error {
-	if c.Type != "ipc" && c.Type != "local" {
-		return errors.New("signer type must be 'ipc' or 'local'")
+	if c.Type != "grpc" && c.Type != "local" {
+		return errors.New("signer type must be 'grpc' or 'local'")
 	}
-	if c.Type == "ipc" && c.SocketPath == "" {
-		return errors.New("signer socket_path is empty for ipc type")
+	if c.Type == "grpc" && c.Path == "" {
+		return errors.New("signer path is empty for grpc type")
 	}
 	return nil
 }

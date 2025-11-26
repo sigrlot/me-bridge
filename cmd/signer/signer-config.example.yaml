@@ -1,0 +1,29 @@
+api_type: "tcp"
+api_path: ":8080"
+msg_verifier_key: "04043a47bf7f78a368f8491dc8cb1233431f2996ca7a6123bb7823a1289e9f9906de507298a288e8f93f112ce170b9dbcbd8c7299f83246284e4c57eb514c382d0"  # 十六进制编码的公钥，用于消息验证
+tx_restrictions:    # 交易限制配置（留空表示允许所有交易）
+    - network: "bsc"
+      contract_address: "0xd32a3447B0960978C1C583ccE2687d95F05e65db"
+      tx_types: 
+        - "ae7756d3"   # submitBatch
+        - "72d8a530"   # updateRelayerSet
+    - network: "tron"
+      contract_address: "TCd9yAQcL4HBp25wneYac7AH7zAbpH5iXy"
+      tx_types: 
+        - "ae7756d3"   # submitBatch
+        - "72d8a530"   # updateRelayerSet
+    - network: "meta"
+      contract_address: ""
+      tx_types: 
+        - "/metaearth.gravity.v1.MsgRelayerSetConfirm"
+        - "/metaearth.gravity.v1.MsgRelayerSetUpdateClaim"
+        - "/metaearth.gravity.v1.MsgBridgeTokenClaim"
+        - "/metaearth.gravity.v1.MsgSendToMeClaim"
+        - "/metaearth.gravity.v1.MsgRequestBatch"
+        - "/metaearth.gravity.v1.MsgConfirmBatch"
+        - "/metaearth.gravity.v1.MsgSendToExternalClaim"
+log_config:
+  level: "debug"       # trace, debug, info, warn, error, fatal, panic
+  format: "beut"       # json, console, beut
+  output: "stdout"     # stdout, stderr, file
+  filename: ""         # 当 output 为 file 时使用

@@ -19,8 +19,10 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	ETHSigner_SignEthTx_FullMethodName   = "/signer.ETHSigner/SignEthTx"
-	ETHSigner_SignEthData_FullMethodName = "/signer.ETHSigner/SignEthData"
+	ETHSigner_EthAddress_FullMethodName   = "/signer.ETHSigner/EthAddress"
+	ETHSigner_EthPublicKey_FullMethodName = "/signer.ETHSigner/EthPublicKey"
+	ETHSigner_SignEthTx_FullMethodName    = "/signer.ETHSigner/SignEthTx"
+	ETHSigner_SignEthData_FullMethodName  = "/signer.ETHSigner/SignEthData"
 )
 
 // ETHSignerClient is the client API for ETHSigner service.
@@ -29,6 +31,8 @@ const (
 //
 // ETH签名器
 type ETHSignerClient interface {
+	EthAddress(ctx context.Context, in *EthAddressRequest, opts ...grpc.CallOption) (*EthAddressReply, error)
+	EthPublicKey(ctx context.Context, in *EthPublicKeyRequest, opts ...grpc.CallOption) (*EthPublicKeyReply, error)
 	SignEthTx(ctx context.Context, in *SignEthTxRequest, opts ...grpc.CallOption) (*SignEthTxReply, error)
 	SignEthData(ctx context.Context, in *SignEthDataRequest, opts ...grpc.CallOption) (*SignEthDataReply, error)
 }
@@ -39,6 +43,26 @@ type eTHSignerClient struct {
 
 func NewETHSignerClient(cc grpc.ClientConnInterface) ETHSignerClient {
 	return &eTHSignerClient{cc}
+}
+
+func (c *eTHSignerClient) EthAddress(ctx context.Context, in *EthAddressRequest, opts ...grpc.CallOption) (*EthAddressReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(EthAddressReply)
+	err := c.cc.Invoke(ctx, ETHSigner_EthAddress_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *eTHSignerClient) EthPublicKey(ctx context.Context, in *EthPublicKeyRequest, opts ...grpc.CallOption) (*EthPublicKeyReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(EthPublicKeyReply)
+	err := c.cc.Invoke(ctx, ETHSigner_EthPublicKey_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (c *eTHSignerClient) SignEthTx(ctx context.Context, in *SignEthTxRequest, opts ...grpc.CallOption) (*SignEthTxReply, error) {
@@ -67,6 +91,8 @@ func (c *eTHSignerClient) SignEthData(ctx context.Context, in *SignEthDataReques
 //
 // ETH签名器
 type ETHSignerServer interface {
+	EthAddress(context.Context, *EthAddressRequest) (*EthAddressReply, error)
+	EthPublicKey(context.Context, *EthPublicKeyRequest) (*EthPublicKeyReply, error)
 	SignEthTx(context.Context, *SignEthTxRequest) (*SignEthTxReply, error)
 	SignEthData(context.Context, *SignEthDataRequest) (*SignEthDataReply, error)
 }
@@ -78,6 +104,12 @@ type ETHSignerServer interface {
 // pointer dereference when methods are called.
 type UnimplementedETHSignerServer struct{}
 
+func (UnimplementedETHSignerServer) EthAddress(context.Context, *EthAddressRequest) (*EthAddressReply, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method EthAddress not implemented")
+}
+func (UnimplementedETHSignerServer) EthPublicKey(context.Context, *EthPublicKeyRequest) (*EthPublicKeyReply, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method EthPublicKey not implemented")
+}
 func (UnimplementedETHSignerServer) SignEthTx(context.Context, *SignEthTxRequest) (*SignEthTxReply, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method SignEthTx not implemented")
 }
@@ -102,6 +134,42 @@ func RegisterETHSignerServer(s grpc.ServiceRegistrar, srv ETHSignerServer) {
 		t.testEmbeddedByValue()
 	}
 	s.RegisterService(&ETHSigner_ServiceDesc, srv)
+}
+
+func _ETHSigner_EthAddress_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(EthAddressRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ETHSignerServer).EthAddress(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ETHSigner_EthAddress_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ETHSignerServer).EthAddress(ctx, req.(*EthAddressRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ETHSigner_EthPublicKey_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(EthPublicKeyRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ETHSignerServer).EthPublicKey(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ETHSigner_EthPublicKey_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ETHSignerServer).EthPublicKey(ctx, req.(*EthPublicKeyRequest))
+	}
+	return interceptor(ctx, in, info, handler)
 }
 
 func _ETHSigner_SignEthTx_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
@@ -148,6 +216,14 @@ var ETHSigner_ServiceDesc = grpc.ServiceDesc{
 	HandlerType: (*ETHSignerServer)(nil),
 	Methods: []grpc.MethodDesc{
 		{
+			MethodName: "EthAddress",
+			Handler:    _ETHSigner_EthAddress_Handler,
+		},
+		{
+			MethodName: "EthPublicKey",
+			Handler:    _ETHSigner_EthPublicKey_Handler,
+		},
+		{
 			MethodName: "SignEthTx",
 			Handler:    _ETHSigner_SignEthTx_Handler,
 		},
@@ -161,8 +237,10 @@ var ETHSigner_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	TronSigner_SignTronTx_FullMethodName   = "/signer.TronSigner/SignTronTx"
-	TronSigner_SignTronData_FullMethodName = "/signer.TronSigner/SignTronData"
+	TronSigner_TronAddress_FullMethodName   = "/signer.TronSigner/TronAddress"
+	TronSigner_TronPublicKey_FullMethodName = "/signer.TronSigner/TronPublicKey"
+	TronSigner_SignTronTx_FullMethodName    = "/signer.TronSigner/SignTronTx"
+	TronSigner_SignTronData_FullMethodName  = "/signer.TronSigner/SignTronData"
 )
 
 // TronSignerClient is the client API for TronSigner service.
@@ -171,6 +249,8 @@ const (
 //
 // Tron签名器
 type TronSignerClient interface {
+	TronAddress(ctx context.Context, in *TronAddressRequest, opts ...grpc.CallOption) (*TronAddressReply, error)
+	TronPublicKey(ctx context.Context, in *TronPublicKeyRequest, opts ...grpc.CallOption) (*TronPublicKeyReply, error)
 	SignTronTx(ctx context.Context, in *SignTronTxRequest, opts ...grpc.CallOption) (*SignTronTxReply, error)
 	SignTronData(ctx context.Context, in *SignTronDataRequest, opts ...grpc.CallOption) (*SignTronDataReply, error)
 }
@@ -181,6 +261,26 @@ type tronSignerClient struct {
 
 func NewTronSignerClient(cc grpc.ClientConnInterface) TronSignerClient {
 	return &tronSignerClient{cc}
+}
+
+func (c *tronSignerClient) TronAddress(ctx context.Context, in *TronAddressRequest, opts ...grpc.CallOption) (*TronAddressReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(TronAddressReply)
+	err := c.cc.Invoke(ctx, TronSigner_TronAddress_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *tronSignerClient) TronPublicKey(ctx context.Context, in *TronPublicKeyRequest, opts ...grpc.CallOption) (*TronPublicKeyReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(TronPublicKeyReply)
+	err := c.cc.Invoke(ctx, TronSigner_TronPublicKey_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (c *tronSignerClient) SignTronTx(ctx context.Context, in *SignTronTxRequest, opts ...grpc.CallOption) (*SignTronTxReply, error) {
@@ -209,6 +309,8 @@ func (c *tronSignerClient) SignTronData(ctx context.Context, in *SignTronDataReq
 //
 // Tron签名器
 type TronSignerServer interface {
+	TronAddress(context.Context, *TronAddressRequest) (*TronAddressReply, error)
+	TronPublicKey(context.Context, *TronPublicKeyRequest) (*TronPublicKeyReply, error)
 	SignTronTx(context.Context, *SignTronTxRequest) (*SignTronTxReply, error)
 	SignTronData(context.Context, *SignTronDataRequest) (*SignTronDataReply, error)
 }
@@ -220,6 +322,12 @@ type TronSignerServer interface {
 // pointer dereference when methods are called.
 type UnimplementedTronSignerServer struct{}
 
+func (UnimplementedTronSignerServer) TronAddress(context.Context, *TronAddressRequest) (*TronAddressReply, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method TronAddress not implemented")
+}
+func (UnimplementedTronSignerServer) TronPublicKey(context.Context, *TronPublicKeyRequest) (*TronPublicKeyReply, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method TronPublicKey not implemented")
+}
 func (UnimplementedTronSignerServer) SignTronTx(context.Context, *SignTronTxRequest) (*SignTronTxReply, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method SignTronTx not implemented")
 }
@@ -244,6 +352,42 @@ func RegisterTronSignerServer(s grpc.ServiceRegistrar, srv TronSignerServer) {
 		t.testEmbeddedByValue()
 	}
 	s.RegisterService(&TronSigner_ServiceDesc, srv)
+}
+
+func _TronSigner_TronAddress_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(TronAddressRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(TronSignerServer).TronAddress(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: TronSigner_TronAddress_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(TronSignerServer).TronAddress(ctx, req.(*TronAddressRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _TronSigner_TronPublicKey_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(TronPublicKeyRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(TronSignerServer).TronPublicKey(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: TronSigner_TronPublicKey_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(TronSignerServer).TronPublicKey(ctx, req.(*TronPublicKeyRequest))
+	}
+	return interceptor(ctx, in, info, handler)
 }
 
 func _TronSigner_SignTronTx_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
@@ -290,6 +434,14 @@ var TronSigner_ServiceDesc = grpc.ServiceDesc{
 	HandlerType: (*TronSignerServer)(nil),
 	Methods: []grpc.MethodDesc{
 		{
+			MethodName: "TronAddress",
+			Handler:    _TronSigner_TronAddress_Handler,
+		},
+		{
+			MethodName: "TronPublicKey",
+			Handler:    _TronSigner_TronPublicKey_Handler,
+		},
+		{
 			MethodName: "SignTronTx",
 			Handler:    _TronSigner_SignTronTx_Handler,
 		},
@@ -303,8 +455,10 @@ var TronSigner_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	CosmosSigner_SignCosmosTx_FullMethodName   = "/signer.CosmosSigner/SignCosmosTx"
-	CosmosSigner_SignCosmosData_FullMethodName = "/signer.CosmosSigner/SignCosmosData"
+	CosmosSigner_CosmosAddress_FullMethodName   = "/signer.CosmosSigner/CosmosAddress"
+	CosmosSigner_CosmosPublicKey_FullMethodName = "/signer.CosmosSigner/CosmosPublicKey"
+	CosmosSigner_SignCosmosTx_FullMethodName    = "/signer.CosmosSigner/SignCosmosTx"
+	CosmosSigner_SignCosmosData_FullMethodName  = "/signer.CosmosSigner/SignCosmosData"
 )
 
 // CosmosSignerClient is the client API for CosmosSigner service.
@@ -313,6 +467,8 @@ const (
 //
 // Cosmos签名器
 type CosmosSignerClient interface {
+	CosmosAddress(ctx context.Context, in *CosmosAddressRequest, opts ...grpc.CallOption) (*CosmosAddressReply, error)
+	CosmosPublicKey(ctx context.Context, in *CosmosPublicKeyRequest, opts ...grpc.CallOption) (*CosmosPublicKeyReply, error)
 	SignCosmosTx(ctx context.Context, in *SignCosmosTxRequest, opts ...grpc.CallOption) (*SignCosmosTxReply, error)
 	SignCosmosData(ctx context.Context, in *SignCosmosDataRequest, opts ...grpc.CallOption) (*SignCosmosDataReply, error)
 }
@@ -323,6 +479,26 @@ type cosmosSignerClient struct {
 
 func NewCosmosSignerClient(cc grpc.ClientConnInterface) CosmosSignerClient {
 	return &cosmosSignerClient{cc}
+}
+
+func (c *cosmosSignerClient) CosmosAddress(ctx context.Context, in *CosmosAddressRequest, opts ...grpc.CallOption) (*CosmosAddressReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CosmosAddressReply)
+	err := c.cc.Invoke(ctx, CosmosSigner_CosmosAddress_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *cosmosSignerClient) CosmosPublicKey(ctx context.Context, in *CosmosPublicKeyRequest, opts ...grpc.CallOption) (*CosmosPublicKeyReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CosmosPublicKeyReply)
+	err := c.cc.Invoke(ctx, CosmosSigner_CosmosPublicKey_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (c *cosmosSignerClient) SignCosmosTx(ctx context.Context, in *SignCosmosTxRequest, opts ...grpc.CallOption) (*SignCosmosTxReply, error) {
@@ -351,6 +527,8 @@ func (c *cosmosSignerClient) SignCosmosData(ctx context.Context, in *SignCosmosD
 //
 // Cosmos签名器
 type CosmosSignerServer interface {
+	CosmosAddress(context.Context, *CosmosAddressRequest) (*CosmosAddressReply, error)
+	CosmosPublicKey(context.Context, *CosmosPublicKeyRequest) (*CosmosPublicKeyReply, error)
 	SignCosmosTx(context.Context, *SignCosmosTxRequest) (*SignCosmosTxReply, error)
 	SignCosmosData(context.Context, *SignCosmosDataRequest) (*SignCosmosDataReply, error)
 }
@@ -362,6 +540,12 @@ type CosmosSignerServer interface {
 // pointer dereference when methods are called.
 type UnimplementedCosmosSignerServer struct{}
 
+func (UnimplementedCosmosSignerServer) CosmosAddress(context.Context, *CosmosAddressRequest) (*CosmosAddressReply, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method CosmosAddress not implemented")
+}
+func (UnimplementedCosmosSignerServer) CosmosPublicKey(context.Context, *CosmosPublicKeyRequest) (*CosmosPublicKeyReply, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method CosmosPublicKey not implemented")
+}
 func (UnimplementedCosmosSignerServer) SignCosmosTx(context.Context, *SignCosmosTxRequest) (*SignCosmosTxReply, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method SignCosmosTx not implemented")
 }
@@ -386,6 +570,42 @@ func RegisterCosmosSignerServer(s grpc.ServiceRegistrar, srv CosmosSignerServer)
 		t.testEmbeddedByValue()
 	}
 	s.RegisterService(&CosmosSigner_ServiceDesc, srv)
+}
+
+func _CosmosSigner_CosmosAddress_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CosmosAddressRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CosmosSignerServer).CosmosAddress(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: CosmosSigner_CosmosAddress_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CosmosSignerServer).CosmosAddress(ctx, req.(*CosmosAddressRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _CosmosSigner_CosmosPublicKey_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CosmosPublicKeyRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CosmosSignerServer).CosmosPublicKey(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: CosmosSigner_CosmosPublicKey_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CosmosSignerServer).CosmosPublicKey(ctx, req.(*CosmosPublicKeyRequest))
+	}
+	return interceptor(ctx, in, info, handler)
 }
 
 func _CosmosSigner_SignCosmosTx_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
@@ -432,6 +652,14 @@ var CosmosSigner_ServiceDesc = grpc.ServiceDesc{
 	HandlerType: (*CosmosSignerServer)(nil),
 	Methods: []grpc.MethodDesc{
 		{
+			MethodName: "CosmosAddress",
+			Handler:    _CosmosSigner_CosmosAddress_Handler,
+		},
+		{
+			MethodName: "CosmosPublicKey",
+			Handler:    _CosmosSigner_CosmosPublicKey_Handler,
+		},
+		{
 			MethodName: "SignCosmosTx",
 			Handler:    _CosmosSigner_SignCosmosTx_Handler,
 		},
@@ -445,8 +673,10 @@ var CosmosSigner_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	CosethSigner_SignCosethTx_FullMethodName   = "/signer.CosethSigner/SignCosethTx"
-	CosethSigner_SignCosethData_FullMethodName = "/signer.CosethSigner/SignCosethData"
+	CosethSigner_CosethAddress_FullMethodName   = "/signer.CosethSigner/CosethAddress"
+	CosethSigner_CosethPublicKey_FullMethodName = "/signer.CosethSigner/CosethPublicKey"
+	CosethSigner_SignCosethTx_FullMethodName    = "/signer.CosethSigner/SignCosethTx"
+	CosethSigner_SignCosethData_FullMethodName  = "/signer.CosethSigner/SignCosethData"
 )
 
 // CosethSignerClient is the client API for CosethSigner service.
@@ -455,6 +685,8 @@ const (
 //
 // Coseth签名器
 type CosethSignerClient interface {
+	CosethAddress(ctx context.Context, in *CosethAddressRequest, opts ...grpc.CallOption) (*CosethAddressReply, error)
+	CosethPublicKey(ctx context.Context, in *CosethPublicKeyRequest, opts ...grpc.CallOption) (*CosethPublicKeyReply, error)
 	SignCosethTx(ctx context.Context, in *SignCosethTxRequest, opts ...grpc.CallOption) (*SignCosethTxReply, error)
 	SignCosethData(ctx context.Context, in *SignCosethDataRequest, opts ...grpc.CallOption) (*SignCosethDataReply, error)
 }
@@ -465,6 +697,26 @@ type cosethSignerClient struct {
 
 func NewCosethSignerClient(cc grpc.ClientConnInterface) CosethSignerClient {
 	return &cosethSignerClient{cc}
+}
+
+func (c *cosethSignerClient) CosethAddress(ctx context.Context, in *CosethAddressRequest, opts ...grpc.CallOption) (*CosethAddressReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CosethAddressReply)
+	err := c.cc.Invoke(ctx, CosethSigner_CosethAddress_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *cosethSignerClient) CosethPublicKey(ctx context.Context, in *CosethPublicKeyRequest, opts ...grpc.CallOption) (*CosethPublicKeyReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CosethPublicKeyReply)
+	err := c.cc.Invoke(ctx, CosethSigner_CosethPublicKey_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (c *cosethSignerClient) SignCosethTx(ctx context.Context, in *SignCosethTxRequest, opts ...grpc.CallOption) (*SignCosethTxReply, error) {
@@ -493,6 +745,8 @@ func (c *cosethSignerClient) SignCosethData(ctx context.Context, in *SignCosethD
 //
 // Coseth签名器
 type CosethSignerServer interface {
+	CosethAddress(context.Context, *CosethAddressRequest) (*CosethAddressReply, error)
+	CosethPublicKey(context.Context, *CosethPublicKeyRequest) (*CosethPublicKeyReply, error)
 	SignCosethTx(context.Context, *SignCosethTxRequest) (*SignCosethTxReply, error)
 	SignCosethData(context.Context, *SignCosethDataRequest) (*SignCosethDataReply, error)
 }
@@ -504,6 +758,12 @@ type CosethSignerServer interface {
 // pointer dereference when methods are called.
 type UnimplementedCosethSignerServer struct{}
 
+func (UnimplementedCosethSignerServer) CosethAddress(context.Context, *CosethAddressRequest) (*CosethAddressReply, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method CosethAddress not implemented")
+}
+func (UnimplementedCosethSignerServer) CosethPublicKey(context.Context, *CosethPublicKeyRequest) (*CosethPublicKeyReply, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method CosethPublicKey not implemented")
+}
 func (UnimplementedCosethSignerServer) SignCosethTx(context.Context, *SignCosethTxRequest) (*SignCosethTxReply, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method SignCosethTx not implemented")
 }
@@ -528,6 +788,42 @@ func RegisterCosethSignerServer(s grpc.ServiceRegistrar, srv CosethSignerServer)
 		t.testEmbeddedByValue()
 	}
 	s.RegisterService(&CosethSigner_ServiceDesc, srv)
+}
+
+func _CosethSigner_CosethAddress_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CosethAddressRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CosethSignerServer).CosethAddress(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: CosethSigner_CosethAddress_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CosethSignerServer).CosethAddress(ctx, req.(*CosethAddressRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _CosethSigner_CosethPublicKey_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CosethPublicKeyRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CosethSignerServer).CosethPublicKey(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: CosethSigner_CosethPublicKey_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CosethSignerServer).CosethPublicKey(ctx, req.(*CosethPublicKeyRequest))
+	}
+	return interceptor(ctx, in, info, handler)
 }
 
 func _CosethSigner_SignCosethTx_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
@@ -573,6 +869,14 @@ var CosethSigner_ServiceDesc = grpc.ServiceDesc{
 	ServiceName: "signer.CosethSigner",
 	HandlerType: (*CosethSignerServer)(nil),
 	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "CosethAddress",
+			Handler:    _CosethSigner_CosethAddress_Handler,
+		},
+		{
+			MethodName: "CosethPublicKey",
+			Handler:    _CosethSigner_CosethPublicKey_Handler,
+		},
 		{
 			MethodName: "SignCosethTx",
 			Handler:    _CosethSigner_SignCosethTx_Handler,

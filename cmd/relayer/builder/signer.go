@@ -7,6 +7,7 @@ import (
 
 	"github.com/st-chain/me-bridge/config"
 	"github.com/st-chain/me-bridge/signer"
+	"github.com/st-chain/me-bridge/signer/grpc"
 	"github.com/st-chain/me-bridge/signer/ipc"
 	"github.com/st-chain/me-bridge/signer/key"
 )
@@ -15,7 +16,7 @@ import (
 func SignerFactory(endpointType string, conf *config.SignerConfig) (signer.Signer, error) {
 	switch conf.Type {
 	case "ipc":
-		return NewIPCSignerFromConfig(endpointType, conf)
+		return NewGRPCSignerFromConfig(endpointType, conf)
 	case "local":
 		return NewLocalSignerFromConfig(endpointType, conf)
 	default:
@@ -23,9 +24,35 @@ func SignerFactory(endpointType string, conf *config.SignerConfig) (signer.Signe
 	}
 }
 
+// NewGRPCSignerFromConfig 从配置创建 GRPC 签名器客户端
+func NewGRPCSignerFromConfig(endpointType string, conf *config.SignerConfig) (signer.Signer, error) {
+	envVarName := strings.ToUpper(endpointType) + "_VERIFY_KEY"
+	verifyKey := os.Getenv(envVarName)
+	if verifyKey == "" {
+		return nil, fmt.Errorf("environment variable %s is not set", envVarName)
+	}
+
+	length := len(verifyKey)
+	if length != 64 && length != 66 {
+		return nil, fmt.Errorf("environment variable %s length is invalid: %d", envVarName, length)
+	}
+
+	msgSigner, err := key.NewECDSASigner(verifyKey)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create ECDSA signer from endpointType %s: %w", endpointType, err)
+	}
+
+	client, err := grpc.NewClient(conf.Path, msgSigner)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create GRPC signer client: %w", err)
+	}
+
+	return client, nil
+}
+
 // NewIPCSignerFromConfig 从配置创建 IPC 签名器客户端
 func NewIPCSignerFromConfig(endpointType string, conf *config.SignerConfig) (signer.Signer, error) {
-	client, err := ipc.NewClient(conf.SocketPath)
+	client, err := ipc.NewClient(conf.Path)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create IPC signer client: %w", err)
 	}
@@ -47,10 +74,10 @@ func NewLocalSignerFromConfig(endpointType string, conf *config.SignerConfig) (s
 		return nil, fmt.Errorf("environment variable %s length is invalid: %d", envVarName, length)
 	}
 
-	s, err := key.NewECDSASigner(privateKey)
+	localSigner, err := key.NewECDSASigner(privateKey)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create ECDSA signer from endpointType %s: %w", endpointType, err)
 	}
 
-	return s, nil
+	return localSigner, nil
 }
