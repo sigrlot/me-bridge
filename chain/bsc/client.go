@@ -19,6 +19,8 @@ import (
 	"github.com/st-chain/me-bridge/signer"
 )
 
+var BlockTime = 3 * time.Second // BSC 平均出块时间
+
 var _ chain.Client = (*Client)(nil)
 
 // BSC 客户端
@@ -119,7 +121,7 @@ func (c *Client) updateLoop() {
 	go func() {
 		defer c.wg.Done()
 
-		ticker := time.NewTicker(5 * time.Minute)
+		ticker := time.NewTicker(BlockTime)
 		defer ticker.Stop()
 
 		for {
@@ -147,7 +149,9 @@ func (c *Client) updateState() error {
 		c.logger.Warn("Failed to update latest height", map[string]any{"error": err.Error()})
 		return fmt.Errorf("failed to update latest height: %w", err)
 	}
-	c.currentHeight.Store(header.Number.Uint64())
+	height := header.Number.Uint64()
+	c.currentHeight.Store(height)
+	c.logger.Debug("Update latest block height", map[string]any{"height": fmt.Sprintf("%v", height)})
 
 	// 获取最新 Gas 价格
 	gasPrice, err := c.client.SuggestGasPrice(ctx)
@@ -162,8 +166,7 @@ func (c *Client) updateState() error {
 		gasPrice = maxGasPrice
 	}
 	c.currentGasPrice.Store(gasPrice.Uint64())
-
-	c.logger.Debug("Gas price updated", map[string]any{"gasPrice": gasPrice.String()})
+	c.logger.Debug("Update gas price", map[string]any{"gasPrice": gasPrice.String()})
 
 	return nil
 }

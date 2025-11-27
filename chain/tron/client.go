@@ -24,6 +24,8 @@ import (
 	"github.com/st-chain/me-bridge/utils"
 )
 
+var BlockTime = 3 * time.Second // TRON 平均出块时间
+
 var _ chain.Client = (*Client)(nil)
 
 // Client TRON 链客户端
@@ -122,7 +124,7 @@ func (c *Client) updateLoop() {
 	go func() {
 		defer c.wg.Done()
 
-		ticker := time.NewTicker(3 * time.Second)
+		ticker := time.NewTicker(BlockTime)
 		defer ticker.Stop()
 
 		for {
@@ -153,7 +155,7 @@ func (c *Client) updateState() error {
 	height := uint64(block.GetBlockHeader().GetRawData().GetNumber())
 	c.currentHeight.Store(height)
 
-	c.logger.Debug("Block height updated", map[string]any{"height": fmt.Sprintf("%v", height)})
+	c.logger.Debug("Update latest block height", map[string]any{"height": fmt.Sprintf("%v", height)})
 
 	return nil
 }
