@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math/big"
+	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -15,8 +16,10 @@ import (
 	"github.com/ethereum/go-ethereum/ethclient"
 
 	"github.com/st-chain/me-bridge/chain"
+	"github.com/st-chain/me-bridge/errors"
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/signer"
+	"github.com/st-chain/me-bridge/utils"
 )
 
 var BlockTime = 3 * time.Second // BSC 平均出块时间
@@ -234,9 +237,21 @@ func (c *Client) EstimateGas(from, to common.Address, data []byte) (uint64, erro
 
 // BuildTx 构建交易
 func (c *Client) BuildTx(from, to common.Address, nonce uint64, data []byte) (*ethtypes.Transaction, error) {
-	gas, err := c.EstimateGas(from, to, data)
+	// 包装模拟执行
+	simulateTx := func() (uint64, error) {
+		return c.EstimateGas(from, to, data)
+	}
+
+	// 重试模拟执行
+	// TODO: 错误判断逻辑属于业务层面，需要拆分签名和交易发送逻辑
+	gas, err := utils.ConditionRetry(
+		3,
+		BlockTime+1*time.Second,
+		simulateTx,
+		errors.AssetEventNonceTooHeight,
+	)
 	if err != nil {
-		return nil, fmt.Errorf("failed to estimate gas: %w", err)
+		return nil, fmt.Errorf("transaction simulation failed: %w", err)
 	}
 
 	return ethtypes.NewTx(&ethtypes.LegacyTx{
@@ -305,4 +320,18 @@ func (c *Client) CheckTransaction(trackedTx *chain.TrackedTx, timeout time.Durat
 	}
 
 	return nil
+}
+
+// HandleTxError 处理非业务问题导致的交易错误
+func (c *Client) HandleTxError(err error) error {
+	// 处理跨链nonce过高错误
+	// 原因1：预估交易时，交易池中存在未确认交易，导致nonce过高
+	// 原因2: 本地缓存的区块高度过高，导致nonce过高 （监听器预估交易成功并更新了本地块高缓存，但是交易在实际执行时失败）
+	// TODO: 待确定是否可以通用
+	if errors.AssetEventNonceTooHeight(err) {
+		c.logger.Warn("Transaction failed due to nonce too high, clearing local height cache", map[string]any{})
+		os.Remove(CachePath) // 删除本地块高缓存
+	}
+
+	return err
 }

@@ -128,14 +128,18 @@ func (e *TransactionExecutor) Execute(msg relayer.Message) error {
 	ctx, cancel := context.WithTimeout(e.ctx, e.client.timeout)
 	defer cancel()
 
+	var err error
 	switch m := msg.(type) {
 	case *relayer.RelaySetUpdateMsg:
-		return e.executeRelaySetUpdateMsg(ctx, m)
+		err = e.executeRelaySetUpdateMsg(ctx, m)
 	case *relayer.OutgoingBatchMsg:
-		return e.executeOutgoingBatchMsg(ctx, m)
+		err = e.executeOutgoingBatchMsg(ctx, m)
 	default:
-		return fmt.Errorf("unsupported message type: %T", msg)
+		err = fmt.Errorf("unsupported message type: %T", msg)
 	}
+
+	// 处理非业务层面导致的交易错误
+	return e.client.HandleTxError(err)
 }
 
 func (e *TransactionExecutor) executeRelaySetUpdateMsg(ctx context.Context, msg *relayer.RelaySetUpdateMsg) error {

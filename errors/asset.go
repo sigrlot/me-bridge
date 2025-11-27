@@ -1,7 +1,6 @@
 package errors
 
 import (
-	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
@@ -9,30 +8,56 @@ import (
 	gravitypes "github.com/st-chain/me-hub/x/gravity/types"
 )
 
-var nonceTooLowRegex = regexp.MustCompile(`got (\d+), expected (\d+)`)
+var nonceRegex = regexp.MustCompile(`got (\d+), expected (\d+)`)
 
 // AssetErrNonceTooLow 判断错误是否为EventNonce过低
-func AssetEventNonceTooLow(err error) (bool, error) {
+func AssetEventNonceTooLow(err error) bool {
 	if err == nil {
-		return false, nil
+		return false
 	}
 
 	if !strings.Contains(err.Error(), gravitypes.ErrNonContinuousEventNonce.Error()) {
-		return false, nil
+		return false
 	}
 
 	// 使用正则表达式提取 got 和 expected 的值
-	matches := nonceTooLowRegex.FindStringSubmatch(err.Error())
+	matches := nonceRegex.FindStringSubmatch(err.Error())
 
 	if len(matches) != 3 {
-		return true, fmt.Errorf("failed to parse nonce values from error")
+		return false
 	}
 
 	gotNonce, goterr := strconv.Atoi(matches[1])
 	expectedNonce, experr := strconv.Atoi(matches[2])
 	if goterr != nil || experr != nil {
-		return true, fmt.Errorf("failed to convert nonce values from error")
+		return false
 	}
 
-	return gotNonce < expectedNonce, nil
+	return gotNonce < expectedNonce
+}
+
+// AssetEventNonceTooHeight 判断错误是否为EventNonce过高
+func AssetEventNonceTooHeight(err error) bool {
+	if err == nil {
+		return false
+	}
+
+	if !strings.Contains(err.Error(), gravitypes.ErrNonContinuousEventNonce.Error()) {
+		return false
+	}
+
+	// 使用正则表达式提取 got 和 expected 的值
+	matches := nonceRegex.FindStringSubmatch(err.Error())
+
+	if len(matches) != 3 {
+		return false
+	}
+
+	gotNonce, goterr := strconv.Atoi(matches[1])
+	expectedNonce, experr := strconv.Atoi(matches[2])
+	if goterr != nil || experr != nil {
+		return false
+	}
+
+	return gotNonce > expectedNonce
 }

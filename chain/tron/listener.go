@@ -23,6 +23,9 @@ import (
 	"github.com/st-chain/me-bridge/utils/address"
 )
 
+// 本地状态缓存文件
+var CachePath = filepath.Join(".relayer", "tron-cache.json")
+
 // Tron 事件签名
 var (
 	AddBridgeTokenSignature           = crypto.Keccak256Hash([]byte("AddBridgeTokenEvent(address,string,string,uint8,uint256)"))
@@ -58,14 +61,12 @@ func NewEventListener(client *Client, confirmBlocks uint64, parseInterval uint64
 	logger := log.WithComponent(fmt.Sprintf("tron-listener(%s)", client.Name()))
 
 	// 创建缓存文件
-	// homeDir, _ := os.UserHomeDir()
-	cachePath := filepath.Join(".relayer", "tron-cache.json")
-	dir := filepath.Dir(cachePath)
+	dir := filepath.Dir(CachePath)
 	os.MkdirAll(dir, 0o755)
-	if _, err := os.Stat(cachePath); os.IsNotExist(err) {
-		os.WriteFile(cachePath, []byte{}, 0o644)
+	if _, err := os.Stat(CachePath); os.IsNotExist(err) {
+		os.WriteFile(CachePath, []byte{}, 0o644)
 		logger.Info("Created cache file", map[string]any{
-			"path": cachePath,
+			"path": CachePath,
 		})
 	}
 
@@ -74,7 +75,7 @@ func NewEventListener(client *Client, confirmBlocks uint64, parseInterval uint64
 		confirmBlocks: confirmBlocks,
 		parseInterval: time.Duration(parseInterval) * time.Millisecond,
 		isIgnoreError: isIgnoreError,
-		cachePath:     cachePath,
+		cachePath:     CachePath,
 		logger:        logger,
 	}
 } // Init 初始化监听器

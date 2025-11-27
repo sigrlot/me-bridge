@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/st-chain/me-bridge/log"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/backoff"
 	"google.golang.org/grpc/credentials/insecure"
@@ -50,6 +51,11 @@ func ConditionRetry[T any](maxRetries int, waitDuration time.Duration, fn func()
 			return result, err
 		}
 
+		log.Debug("Retrying function", map[string]any{
+			"attempt":  i + 1,
+			"function": fmt.Sprintf("%T", fn),
+			"error":    err.Error(),
+		})
 		time.Sleep(waitDuration)
 	}
 

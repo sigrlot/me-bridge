@@ -148,24 +148,28 @@ func (e *TransactionExecutor) Execute(msg relayer.Message) error {
 	ctx, cancel := context.WithTimeout(e.ctx, e.client.timeout)
 	defer cancel()
 
+	var err error
 	switch m := msg.(type) {
 	case *relayer.RelaySetConfirmMsg:
-		return e.executeRelayerSetConfirmMsg(ctx, m)
+		err = e.executeRelayerSetConfirmMsg(ctx, m)
 	case *relayer.RelayerSetUpdateClaimMsg:
-		return e.executeRelayerSetUpdateClaimMsg(ctx, m)
+		err = e.executeRelayerSetUpdateClaimMsg(ctx, m)
 	case *relayer.AddBridgeTokenMsg:
-		return e.executeAddBridgeTokenMsg(ctx, m)
+		err = e.executeAddBridgeTokenMsg(ctx, m)
 	case *relayer.SendToMeMsg:
-		return e.executeSendToMeMsg(ctx, m)
+		err = e.executeSendToMeMsg(ctx, m)
 	case *relayer.CreateBatchMsg:
-		return e.executeCreateBatchMsg(ctx, m)
+		err = e.executeCreateBatchMsg(ctx, m)
 	case *relayer.BatchConfirmMsg:
-		return e.executeOutgoingBatchConfirmMsg(ctx, m)
+		err = e.executeOutgoingBatchConfirmMsg(ctx, m)
 	case *relayer.OutgoingBatchClaimMsg:
-		return e.executeOutgoingBatchClaimMsg(ctx, m)
+		err = e.executeOutgoingBatchClaimMsg(ctx, m)
 	default:
-		return fmt.Errorf("unsupported message type: %T", msg)
+		err = fmt.Errorf("unsupported message type: %T", msg)
 	}
+
+	// 处理非业务层面导致的交易错误
+	return e.client.HandleTxError(err)
 }
 
 func (e *TransactionExecutor) executeRelayerSetConfirmMsg(ctx context.Context, msg *relayer.RelaySetConfirmMsg) error {
@@ -310,7 +314,7 @@ func (e *TransactionExecutor) executeRelayerSetUpdateClaimMsg(ctx context.Contex
 	txHash, err := e.client.SendTx(signDoc, e.signer)
 	if err != nil {
 		// 已经中继过该消息
-		if ok, _ := briderr.AssetEventNonceTooLow(err); ok {
+		if briderr.AssetEventNonceTooLow(err) {
 			e.logger.Warn("Relayer set update claim already exists, skipping execute", map[string]any{
 				"eventNonce":      msg.EventNonce,
 				"relayerSetNonce": msg.RelayerSetNonce,
@@ -378,7 +382,7 @@ func (e *TransactionExecutor) executeAddBridgeTokenMsg(ctx context.Context, msg 
 	txHash, err := e.client.SendTx(signDoc, e.signer)
 	if err != nil {
 		// 已经中继过该消息
-		if ok, _ := briderr.AssetEventNonceTooLow(err); ok {
+		if briderr.AssetEventNonceTooLow(err) {
 			e.logger.Warn("Bridge token claim already exists, skipping execute", map[string]any{
 				"eventNonce":    msg.EventNonce,
 				"tokenContract": msg.TokenContract,
@@ -453,7 +457,7 @@ func (e *TransactionExecutor) executeSendToMeMsg(ctx context.Context, msg *relay
 	txHash, err := e.client.SendTx(signDoc, e.signer)
 	if err != nil {
 		// 已经中继过该消息，跳过执行
-		if ok, _ := briderr.AssetEventNonceTooLow(err); ok {
+		if briderr.AssetEventNonceTooLow(err) {
 			e.logger.Warn("SendToMe claim already exists, skipping execute", map[string]any{
 				"eventNonce":    msg.EventNonce,
 				"tokenContract": msg.TokenContract,
@@ -736,7 +740,7 @@ func (e *TransactionExecutor) executeOutgoingBatchClaimMsg(ctx context.Context, 
 	txHash, err := e.client.SendTx(signDoc, e.signer)
 	if err != nil {
 		// 已经中继过该消息
-		if ok, _ := briderr.AssetEventNonceTooLow(err); ok {
+		if briderr.AssetEventNonceTooLow(err) {
 			e.logger.Warn("Outgoing batch claim already exists, skipping execute", map[string]any{
 				"eventNonce":    msg.EventNonce,
 				"batchNonce":    msg.BatchNonce,

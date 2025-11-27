@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math/big"
+	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/st-chain/me-bridge/chain"
+	"github.com/st-chain/me-bridge/errors"
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/signer"
 	"github.com/st-chain/me-bridge/utils"
@@ -248,10 +250,21 @@ func (c *Client) BuildTx(from tronaddr.Address, data []byte) (*api.TransactionEx
 		return nil, fmt.Errorf("failed to decode contract address: %w", err)
 	}
 
-	// 预执行交易
-	constantResult, err := c.TriggerConstantContract(from, contractAddr, data)
+	// 包装模拟执行
+	simulateTx := func() (*api.TransactionExtention, error) {
+		return c.TriggerConstantContract(from, contractAddr, data)
+	}
+
+	// 重试模拟执行
+	// TODO: 错误判断逻辑属于业务层面，需要拆分签名和交易发送逻辑
+	constantResult, err := utils.ConditionRetry(
+		3,
+		BlockTime+1*time.Second,
+		simulateTx,
+		errors.AssetEventNonceTooHeight,
+	)
 	if err != nil {
-		return nil, fmt.Errorf("contract call failed: %w", err)
+		return nil, fmt.Errorf("transaction simulation failed: %w", err)
 	}
 	result := string(constantResult.Result.GetMessage())
 
@@ -369,4 +382,17 @@ func (c *Client) CheckTransaction(trackedTx *chain.TrackedTx, timeout time.Durat
 	}
 
 	return nil
+}
+
+// HandleTxError 处理非业务问题导致的交易错误
+func (c *Client) HandleTxError(err error) error {
+	// 处理跨链nonce过高错误
+	// 原因1：预估交易时，交易池中存在未确认交易，导致nonce过高
+	// 原因2: 本地缓存的区块高度过高，导致nonce过高 （监听器预估交易成功并更新了本地块高缓存，但是交易在实际执行时失败）
+	if errors.AssetEventNonceTooHeight(err) {
+		c.logger.Warn("Transaction failed due to nonce too high, clearing local height cache", map[string]any{})
+		os.Remove(CachePath) // 删除本地块高缓存
+	}
+
+	return err
 }

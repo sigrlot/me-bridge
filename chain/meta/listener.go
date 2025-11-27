@@ -23,7 +23,9 @@ import (
 	gravitypes "github.com/st-chain/me-hub/x/gravity/types"
 )
 
-// var EventQuery = "message.action='/metaearth.gravity.MsgSendToExternal' or message.action='/metaearth.gravity.MsgRequestBatch'"
+// 本地状态缓存文件
+var CachePath = filepath.Join(".relayer", "meta-cache.json")
+
 var EventQuery = "bonded_relayer or relayer_set_update" + " or " + "outgoing_batch"
 
 // EventListener 实现 relayer.Listener 接口，监听 Meta 链上的跨链事件
@@ -55,14 +57,12 @@ func NewEventListener(client *Client, confirmBlocks uint64, parseInterval uint64
 	logger := log.WithComponent(fmt.Sprintf("meta-listener(%s)", client.Name()))
 
 	// 创建缓存文件
-	// homeDir, _ := os.UserHomeDir()
-	cachePath := filepath.Join(".relayer", "meta-cache.json")
-	dir := filepath.Dir(cachePath)
+	dir := filepath.Dir(CachePath)
 	os.MkdirAll(dir, 0o755)
-	if _, err := os.Stat(cachePath); os.IsNotExist(err) {
-		os.WriteFile(cachePath, []byte{}, 0o644)
+	if _, err := os.Stat(CachePath); os.IsNotExist(err) {
+		os.WriteFile(CachePath, []byte{}, 0o644)
 		logger.Info("Created cache file", map[string]any{
-			"path": cachePath,
+			"path": CachePath,
 		})
 	}
 
@@ -71,7 +71,7 @@ func NewEventListener(client *Client, confirmBlocks uint64, parseInterval uint64
 		confirmBlocks: confirmBlocks,
 		parseInterval: time.Duration(parseInterval) * time.Millisecond,
 		isIgnoreError: isIgnoreError,
-		cachePath:     cachePath,
+		cachePath:     CachePath,
 		logger:        logger,
 	}
 }

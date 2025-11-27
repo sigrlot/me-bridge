@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math/big"
+	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -26,6 +27,7 @@ import (
 
 	"github.com/cosmos/gogoproto/proto"
 	"github.com/st-chain/me-bridge/chain"
+	"github.com/st-chain/me-bridge/errors"
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/signer"
 	"github.com/st-chain/me-bridge/utils"
@@ -357,8 +359,20 @@ func (c *Client) SendTx(signDoc *tx.SignDoc, sign signer.CosethSigner) (string, 
 	// 重要: 仅在节点累计数量小于阈值时（节点低负载）进行交易预执行，并减少对节点性能影响
 	// 重要：存在未确认交易时，预执行会抛出跨链nonce未连续的错误，合理跳过预执行可以降低报错频率
 	if c.pendingTxCount.Load() <= 0 {
-		if err := c.SimulateTx(txBytes); err != nil {
-			return "", fmt.Errorf("simulation failed: %w", err)
+		// 包装模拟执行
+		simulateTx := func() (any, error) {
+			return nil, c.SimulateTx(txBytes)
+		}
+
+		// 重试模拟执行
+		// TODO: 错误判断逻辑属于业务层面，需要拆分签名和交易发送逻辑
+		if _, err := utils.ConditionRetry(
+			3,
+			BlockTime+1*time.Second,
+			simulateTx,
+			errors.AssetEventNonceTooHeight,
+		); err != nil {
+			return "", fmt.Errorf("transaction simulation failed: %w", err)
 		}
 	}
 
@@ -431,4 +445,17 @@ func (c *Client) CheckTransaction(trackedTx *chain.TrackedTx, timeout time.Durat
 	}
 
 	return nil
+}
+
+// HandleTxError 处理非业务问题导致的交易错误
+func (c *Client) HandleTxError(err error) error {
+	// 处理跨链nonce过高错误
+	// 原因1：预估交易时，交易池中存在未确认交易，导致nonce过高
+	// 原因2: 本地缓存的区块高度过高，导致nonce过高 （监听器预估交易成功并更新了本地块高缓存，但是交易在实际执行时失败）
+	if errors.AssetEventNonceTooHeight(err) {
+		c.logger.Warn("Transaction failed due to nonce too high, clearing local height cache", map[string]any{})
+		os.Remove(CachePath) // 删除本地块高缓存
+	}
+
+	return err
 }
