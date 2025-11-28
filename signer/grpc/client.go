@@ -9,17 +9,17 @@ import (
 	cryptotypes "github.com/cosmos/cosmos-sdk/crypto/types"
 	cosmostypes "github.com/cosmos/cosmos-sdk/types"
 	cosmostx "github.com/cosmos/cosmos-sdk/types/tx"
-	"github.com/ethereum/go-ethereum/common"
+	ethcommon "github.com/ethereum/go-ethereum/common"
 	ethtypes "github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/rlp"
 	"github.com/evmos/ethermint/crypto/ethsecp256k1"
 	"github.com/fbsobreira/gotron-sdk/pkg/address"
 	"github.com/fbsobreira/gotron-sdk/pkg/proto/core"
 	gogoproto "github.com/gogo/protobuf/proto"
+	"github.com/st-chain/me-bridge/common"
 	"github.com/st-chain/me-bridge/log"
 	sign "github.com/st-chain/me-bridge/signer"
 	"github.com/st-chain/me-bridge/signer/grpc/api"
-	"github.com/st-chain/me-bridge/utils"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
 )
@@ -47,7 +47,7 @@ type Client struct {
 
 // NewClient 创建新的 gRPC 客户端
 func NewClient(addr string, msgSigner sign.Signer) (*Client, error) {
-	conn, err := utils.NewGrpcClient(addr, 30*time.Second)
+	conn, err := common.NewGrpcClient(addr, 30*time.Second)
 	if err != nil {
 		return nil, err
 	}
@@ -84,19 +84,19 @@ func (c *Client) SignData(ctx context.Context, data []byte) ([]byte, error) {
 /* 实现 ETHSigner 接口 */
 
 // EthAddress 获取以太坊地址
-func (c *Client) EthAddress() common.Address {
+func (c *Client) EthAddress() ethcommon.Address {
 	if val, ok := c.cache["eth_address"]; ok {
-		return common.BytesToAddress(val)
+		return ethcommon.BytesToAddress(val)
 	}
 
 	ctx := context.Background()
 	resp, err := c.ethClient.EthAddress(ctx, &api.EthAddressRequest{})
 	if err != nil {
 		c.logger.Error("failed to get ETH address", map[string]any{"error": err})
-		return common.Address{}
+		return ethcommon.Address{}
 	}
 	c.cache["eth_address"] = resp.Address
-	return common.BytesToAddress(resp.Address)
+	return ethcommon.BytesToAddress(resp.Address)
 }
 
 // EthPublicKey 获取以太坊公钥

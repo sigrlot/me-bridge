@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/st-chain/me-bridge/types"
+	"github.com/st-chain/me-bridge/common"
 )
 
 // ServerConfig 定义服务器总配置
@@ -305,8 +305,8 @@ func (c *ExchangeConfig) Verify() error {
 }
 
 type PriceDataConfig struct {
-	Token types.TokenType `yaml:"token" json:"token"` // 代币符号，仅支持"BNB", "TRX"
-	Price float64         `yaml:"price" json:"price"` // USD 价格
+	Token common.TokenType `yaml:"token" json:"token"` // 代币符号，仅支持"BNB", "TRX"
+	Price float64          `yaml:"price" json:"price"` // USD 价格
 }
 
 func (c *PriceDataConfig) Verify() error {

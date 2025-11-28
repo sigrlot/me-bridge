@@ -20,7 +20,7 @@ func MeToTronTransactionExample() error {
 		RemoteChainID:  "2494104990",
 		RemoteContract: "TCd9yAQcL4HBp25wneYac7AH7zAbpH5iXy",
 	}
-	client := meta.NewClient(bridgeInfo, "meta", "me-chain", "118.175.0.230:9090", "http://118.175.0.230:26657", 30*time.Second)
+	client := meta.NewClient(bridgeInfo, "meta", "meta", "me-chain", "118.175.0.230:9090", "http://118.175.0.230:26657", 30*time.Second)
 	if err := client.Init(); err != nil {
 		return fmt.Errorf("failed to initialize client: %w", err)
 	}

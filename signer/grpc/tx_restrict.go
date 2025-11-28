@@ -8,7 +8,7 @@ import (
 	ethtypes "github.com/ethereum/go-ethereum/core/types"
 	"github.com/fbsobreira/gotron-sdk/pkg/proto/core"
 	gogoproto "github.com/gogo/protobuf/proto"
-	"github.com/st-chain/me-bridge/utils/address"
+	"github.com/st-chain/me-bridge/common"
 )
 
 // TxRestriction 交易限制配置
@@ -88,7 +88,7 @@ func CreateTronBridgeRestriction(contractAddress string, allowedMethods map[stri
 		// 检查合约地址
 		if contractAddress != "" {
 			toAddr := parameter.GetValue()
-			if toAddr == nil || len(toAddr) != 21 || address.BytesToTronBase58(toAddr) != contractAddress {
+			if toAddr == nil || len(toAddr) != 21 || common.BytesToTronBase58(toAddr) != contractAddress {
 				return false
 			}
 		}

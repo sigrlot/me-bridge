@@ -15,7 +15,7 @@ import (
 // SignerFactory 使用配置创建签名器
 func SignerFactory(endpointType string, conf *config.SignerConfig) (signer.Signer, error) {
 	switch conf.Type {
-	case "ipc":
+	case "grpc":
 		return NewGRPCSignerFromConfig(endpointType, conf)
 	case "local":
 		return NewLocalSignerFromConfig(endpointType, conf)

@@ -631,10 +631,10 @@ func TestSignerConfig_Verify(t *testing.T) {
 			wantErr: false,
 		},
 		{
-			name: "valid ipc signer",
+			name: "valid grpc signer",
 			config: &SignerConfig{
-				Type: "ipc",
-				Path: "/var/run/signer/signer.sock",
+				Type: "grpc",
+				Path: ":8080",
 			},
 			wantErr: false,
 		},
@@ -646,9 +646,9 @@ func TestSignerConfig_Verify(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name: "ipc signer without socket path",
+			name: "grpc signer without socket path",
 			config: &SignerConfig{
-				Type: "ipc",
+				Type: "grpc",
 				Path: "",
 			},
 			wantErr: true,

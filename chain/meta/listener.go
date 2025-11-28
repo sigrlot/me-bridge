@@ -3,24 +3,28 @@ package meta
 import (
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"math/big"
+	"os"
+	"path/filepath"
 	"reflect"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	rpctypes "github.com/cometbft/cometbft/rpc/core/types"
+	"github.com/st-chain/me-bridge/common"
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/relayer"
-	"github.com/st-chain/me-bridge/utils"
 
 	abcitypes "github.com/cometbft/cometbft/abci/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	gravitypes "github.com/st-chain/me-hub/x/gravity/types"
 )
 
-// var EventQuery = "message.action='/metaearth.gravity.MsgSendToExternal' or message.action='/metaearth.gravity.MsgRequestBatch'"
+// 本地状态缓存文件
+var CachePath = filepath.Join(".relayer", "meta-cache.json")
+
 var EventQuery = "bonded_relayer or relayer_set_update" + " or " + "outgoing_batch"
 
 // EventListener 实现 relayer.Listener 接口，监听 Meta 链上的跨链事件
@@ -30,6 +34,7 @@ type EventListener struct {
 	parseInterval time.Duration // 区块解析间隔（毫秒）
 	isIgnoreError bool          // 是否忽略事件解析过程中出现的错误，"true:忽略并继续运行", "false:失败并触发错误恢复机制"
 	status        *relayer.ListenerStatus
+	cachePath     string // 块高缓存文件路径
 
 	currentRelayer RelayerInfo
 	errCh          chan error
@@ -48,12 +53,25 @@ type RelayerInfo struct {
 
 // NewEventListener 创建新的 Meta 事件监听器
 func NewEventListener(client *Client, confirmBlocks uint64, parseInterval uint64, isIgnoreError bool) *EventListener {
+	logger := log.WithComponent(fmt.Sprintf("meta-listener(%s)", client.Name()))
+
+	// 创建缓存文件
+	dir := filepath.Dir(CachePath)
+	os.MkdirAll(dir, 0o755)
+	if _, err := os.Stat(CachePath); os.IsNotExist(err) {
+		os.WriteFile(CachePath, []byte{}, 0o644)
+		logger.Info("Created cache file", map[string]any{
+			"path": CachePath,
+		})
+	}
+
 	return &EventListener{
 		client:        client,
 		confirmBlocks: confirmBlocks,
 		parseInterval: time.Duration(parseInterval) * time.Millisecond,
 		isIgnoreError: isIgnoreError,
-		logger:        log.WithComponent(fmt.Sprintf("meta-listener(%s)", client.Name())),
+		cachePath:     CachePath,
+		logger:        logger,
 	}
 }
 
@@ -93,6 +111,20 @@ func (l *EventListener) Status() relayer.ListenerStatus {
 
 // Subscribe 开始监听事件
 func (l *EventListener) Subscribe(fromHeight uint64, msgChan chan<- relayer.Message) error {
+	// 从文件加载上次存储的状态
+	data, err := os.ReadFile(l.cachePath)
+	if err == nil {
+		var state map[string]uint64
+		if err := json.Unmarshal(data, &state); err == nil {
+			if height, ok := state["height"]; ok {
+				l.logger.Info("Loaded cached height", map[string]any{
+					"height": fmt.Sprintf("%v", height),
+				})
+				fromHeight = max(height, fromHeight) // 取相对较新块高
+			}
+		}
+	}
+
 	// 更新状态
 	l.status.Height.Store(fromHeight)
 	l.status.IsRunning.Store(true)
@@ -137,7 +169,7 @@ func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 				select {
 				case <-l.ctx.Done():
 					l.logger.Info("parseLoop stopped", map[string]any{
-						"height": parseHeight,
+						"height": fmt.Sprintf("%v", parseHeight),
 						"reason": l.ctx.Err(),
 					})
 					return
@@ -147,8 +179,11 @@ func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 				// 解析间隔时间
 				time.Sleep(l.parseInterval)
 
-				// 解析单个区块
-				msgs, err := l.parseBlock(int64(parseHeight))
+				// 批量解析区块，失败重试
+				parseBlock := func() ([]relayer.Message, error) {
+					return l.parseBlock(int64(parseHeight))
+				}
+				msgs, err := common.ConditionRetry(3, 3*time.Second, parseBlock, nil)
 				if err != nil {
 					strerr := err.Error()
 
@@ -198,9 +233,17 @@ func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 					}
 				}
 
+				// 存储区块高度
+				state := map[string]uint64{"height": parseHeight}
+				data, _ := json.Marshal(state)
+				os.WriteFile(l.cachePath, data, 0o644) // 忽略错误
+				l.logger.Trace("Cached height to file", map[string]any{
+					"height": fmt.Sprintf("%v", parseHeight),
+				})
 				// 更新解析高度
 				parseHeight++
 				l.status.Height.Store(parseHeight)
+
 			}
 		}
 	}
@@ -217,24 +260,8 @@ func (l *EventListener) parseBlock(height int64) ([]relayer.Message, error) {
 
 	msgs := []relayer.Message{}
 
-	// 获取区块，失败重试
-	var block *rpctypes.ResultBlock
-	var err error
-	for i := range 3 {
-		block, err = l.client.rpcClient.Block(ctx, &height)
-		if err == nil && block.Block != nil {
-			break
-		}
-
-		// 记录重试日志
-		l.logger.Warn("Retry fetch block", map[string]any{
-			"height": fmt.Sprintf("%v", height),
-			"retry":  i + 1,
-			"error":  err.Error(),
-		})
-
-		time.Sleep(3 * time.Second) // 等待3秒后重试
-	}
+	// 获取区块
+	block, err := l.client.rpcClient.Block(ctx, &height)
 	if err != nil {
 		return nil, fmt.Errorf("fetch block failed: %w", err)
 	}
@@ -242,24 +269,10 @@ func (l *EventListener) parseBlock(height int64) ([]relayer.Message, error) {
 	// 解析区块中的所有交易
 	for _, tx := range block.Block.Data.Txs {
 
-		// 查询交易，失败重试
-		var txResult *rpctypes.ResultTx
-		var err error
-		for i := range 3 {
-			txResult, err = l.client.rpcClient.Tx(ctx, tx.Hash(), true)
-			if err == nil {
-				break
-			}
-
-			// 记录重试日志
-			l.logger.Warn("Failed to fetch transaction, retrying...", map[string]any{
-				"height": fmt.Sprintf("%v", height),
-				"txHash": fmt.Sprintf("%X", tx.Hash()),
-				"retry":  i + 1,
-				"error":  err.Error(),
-			})
-
-			time.Sleep(3 * time.Second) // 等待3秒后重试
+		// 查询交易
+		txResult, err := l.client.rpcClient.Tx(ctx, tx.Hash(), true)
+		if err != nil {
+			return nil, fmt.Errorf("fetch tx failed: %w", err)
 		}
 
 		// 解析交易中的事件
@@ -321,9 +334,9 @@ func (l *EventListener) parseRelayerSetUpdateEvent(ctx context.Context, event ab
 		case sdk.AttributeKeyModule:
 			msg.Network = attr.Value
 		case gravitypes.AttributeKeyRelayerSetNonce:
-			msg.RelayerNonce = utils.StringToUint64(attr.Value)
+			msg.RelayerNonce = common.StringToUint64(attr.Value)
 		case gravitypes.AttributeKeyRelayerSetLen:
-			msg.Len = utils.StringToUint64(attr.Value)
+			msg.Len = common.StringToUint64(attr.Value)
 		}
 	}
 	if !msg.Verify() {
@@ -411,7 +424,7 @@ func (l *EventListener) parseRelayerSetConfirmEvent(ctx context.Context, event a
 		msg.NewRelayers = append(msg.NewRelayers, confirm.ExternalAddress)
 
 		// 解析签名
-		v, r, s := utils.SignatureToVRS(confirm.Signature)
+		v, r, s := common.SignatureToVRS(confirm.Signature)
 		msg.Vs = append(msg.Vs, v)
 		msg.Rs = append(msg.Rs, r)
 		msg.Ss = append(msg.Ss, s)
@@ -487,11 +500,11 @@ func (l *EventListener) parseOutgoingBatchEvent(ctx context.Context, event abcit
 		case gravitypes.AttributeKeyTokenContract:
 			msg.TokenContract = attr.Value
 		case gravitypes.AttributeKeyOutgoingBatchNonce:
-			msg.BatchNonce = utils.StringToUint64(attr.Value)
+			msg.BatchNonce = common.StringToUint64(attr.Value)
 		case gravitypes.AttributeKeyOutgoingTxIds:
 			msg.TxIds = attr.Value
 		case gravitypes.AttributeKeyOutgoingBatchTimeout:
-			msg.BatchTimeout = utils.StringToUint64(attr.Value)
+			msg.BatchTimeout = common.StringToUint64(attr.Value)
 		}
 	}
 
@@ -526,7 +539,7 @@ func (l *EventListener) parseOutgoingBatchConfirmEvent(ctx context.Context, even
 		case gravitypes.AttributeKeyTokenContract:
 			rawEvent.TokenContract = attr.Value
 		case gravitypes.AttributeKeyOutgoingBatchNonce:
-			rawEvent.BatchNonce = utils.StringToUint64(attr.Value)
+			rawEvent.BatchNonce = common.StringToUint64(attr.Value)
 		case sdk.AttributeKeySender:
 			rawEvent.Sender = attr.Value
 		}
@@ -613,7 +626,7 @@ func (l *EventListener) parseOutgoingBatchConfirmEvent(ctx context.Context, even
 		msg.Relayers = append(msg.Relayers, confirm.ExternalAddress)
 		msg.Powers = append(msg.Powers, power)
 
-		v, r, s := utils.SignatureToVRS(confirm.Signature)
+		v, r, s := common.SignatureToVRS(confirm.Signature)
 		msg.Vs = append(msg.Vs, v)
 		msg.Rs = append(msg.Rs, r)
 		msg.Ss = append(msg.Ss, s)
@@ -673,7 +686,7 @@ func (l *EventListener) updateRelayerCache() error {
 		powerSum.Add(powerSum, new(big.Int).SetUint64(member.Power))
 	}
 
-	quorum, err := utils.CalculateQuorum(powerSum)
+	quorum, err := common.CalculateQuorum(powerSum)
 	if err != nil {
 		return fmt.Errorf("failed to calculate relayer power quorum: %w", err)
 	}

@@ -6,15 +6,14 @@ import (
 	"math/big"
 	"strings"
 
-	"github.com/ethereum/go-ethereum/common"
+	ethcommon "github.com/ethereum/go-ethereum/common"
 
 	"github.com/st-chain/me-bridge/chain"
+	"github.com/st-chain/me-bridge/common"
 	"github.com/st-chain/me-bridge/errors"
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/relayer"
 	sign "github.com/st-chain/me-bridge/signer"
-	"github.com/st-chain/me-bridge/utils"
-	"github.com/st-chain/me-bridge/utils/address"
 )
 
 var feeLimits = map[string]int64{
@@ -114,14 +113,18 @@ func (e *TransactionExecutor) Execute(msg relayer.Message) error {
 	ctx, cancel := context.WithTimeout(e.ctx, e.client.timeout)
 	defer cancel()
 
+	var err error
 	switch m := msg.(type) {
 	case *relayer.RelaySetUpdateMsg:
-		return e.executeRelaySetUpdateMsg(ctx, m)
+		err = e.executeRelaySetUpdateMsg(ctx, m)
 	case *relayer.OutgoingBatchMsg:
-		return e.executeOutgoingBatchMsg(ctx, m)
+		err = e.executeOutgoingBatchMsg(ctx, m)
 	default:
-		return fmt.Errorf("unsupported message type: %T", msg)
+		err = fmt.Errorf("unsupported message type: %T", msg)
 	}
+
+	// 处理非业务层面导致的交易错误
+	return e.client.HandleTxError(err)
 }
 
 // executeRelaySetUpdateMsg 执行中继器集合更新消息
@@ -139,11 +142,11 @@ func (e *TransactionExecutor) executeRelaySetUpdateMsg(ctx context.Context, msg 
 
 	// 编码参数
 	data, err := method.Inputs.Pack(
-		address.SliceBase58ToEthAddress(msg.NewRelayers),
-		utils.SliceUint64ToBigInt(msg.NewPowers),
+		common.SliceBase58ToEthAddress(msg.NewRelayers),
+		common.SliceUint64ToBigInt(msg.NewPowers),
 		new(big.Int).SetUint64(msg.NewRelayerNonce),
-		address.SliceBase58ToEthAddress(msg.CurrentRelayers),
-		utils.SliceUint64ToBigInt(msg.CurrentPowers),
+		common.SliceBase58ToEthAddress(msg.CurrentRelayers),
+		common.SliceUint64ToBigInt(msg.CurrentPowers),
 		new(big.Int).SetUint64(msg.CurrentRelayerNonce),
 		msg.Vs,
 		msg.Rs,
@@ -156,7 +159,20 @@ func (e *TransactionExecutor) executeRelaySetUpdateMsg(ctx context.Context, msg 
 	// 构建交易（预执行）
 	txExt, err := e.client.BuildTx(e.signer.TronAddress(), append(method.ID, data...))
 	if err != nil {
-		if strings.Contains(err.Error(), errors.ErrNewRelayerSetNonceMustBeGreater) {
+		// if strings.Contains(err.Error(), errors.ErrNewRelayerSetNonceMustBeGreater) {
+		// 	// 已经中继过该消息，跳过执行
+		// 	e.logger.Warn("Relayer set is already exists, skipping execute RelaySetUpdateMsg", map[string]any{
+		// 		"newRelayerNonce": msg.NewRelayerNonce,
+		// 	})
+		// 	return nil
+		// }
+
+		// 预执行结果无法精确判断是否已经中继过该消息，只能在执行前查询relayerNonce判断
+		relayerSNonce, err := e.client.GetLastRelayerSetNonce()
+		if err != nil {
+			return fmt.Errorf("failed to get last relayer set nonce: %w", err)
+		}
+		if relayerSNonce.Uint64() >= msg.NewRelayerNonce {
 			// 已经中继过该消息，跳过执行
 			e.logger.Warn("Relayer set is already exists, skipping execute RelaySetUpdateMsg", map[string]any{
 				"newRelayerNonce": msg.NewRelayerNonce,
@@ -208,18 +224,18 @@ func (e *TransactionExecutor) executeOutgoingBatchMsg(ctx context.Context, msg *
 	}
 
 	data, err := method.Inputs.Pack(
-		address.SliceBase58ToEthAddress(msg.Relayers),
-		utils.SliceUint64ToBigInt(msg.Powers),
+		common.SliceBase58ToEthAddress(msg.Relayers),
+		common.SliceUint64ToBigInt(msg.Powers),
 		msg.Vs,
 		msg.Rs,
 		msg.Ss,
-		utils.SliceStringToBigInt(msg.Amounts),
-		address.SliceBase58ToEthAddress(msg.Receivers),
-		utils.SliceStringToBigInt(msg.Fees),
+		common.SliceStringToBigInt(msg.Amounts),
+		common.SliceBase58ToEthAddress(msg.Receivers),
+		common.SliceStringToBigInt(msg.Fees),
 		compositeNonce,
-		address.Base58ToEthAddress(msg.RawEvent.TokenContract),
+		common.Base58ToEthAddress(msg.RawEvent.TokenContract),
 		new(big.Int).SetUint64(msg.BatchTimeout),
-		common.BytesToAddress(e.signer.TronAddress().Bytes()),
+		ethcommon.BytesToAddress(e.signer.TronAddress().Bytes()),
 	)
 	if err != nil {
 		return fmt.Errorf("failed to pack submitBatch params: %w", err)
@@ -243,6 +259,8 @@ func (e *TransactionExecutor) executeOutgoingBatchMsg(ctx context.Context, msg *
 			})
 			return nil
 		}
+		// 存在缺漏的消息（通常为链上交易失败引起），需要删除本地块高缓存，从链上状态恢复
+		// TODO: 目前交易会执行成功（无法通过错误感知该情况），且已经中继过该消息（缺漏是因为交易执行失败导致），忽略该情况处理
 
 		return fmt.Errorf("failed to build transaction: %w", err)
 	}
