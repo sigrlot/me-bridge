@@ -39,8 +39,8 @@ relays:
 
     # 签名器配置
     signer:
-      type: "local" # "local" 或 "ipc"
-      socket_path: "/var/run/signer/signer.sock" # IPC 模式时使用
+      type: "local" # "local" 或 "grpc"
+      socket_path: "/var/run/signer/signer.sock" # GRPC 模式时使用
 
     # 费用计算器配置（可选，nil 表示不收取跨链到该端点的费用）
     fee_calculator:

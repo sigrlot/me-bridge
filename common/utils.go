@@ -2,6 +2,8 @@ package common
 
 import (
 	"fmt"
+	"reflect"
+	"runtime"
 	"time"
 
 	"github.com/st-chain/me-bridge/log"
@@ -53,7 +55,7 @@ func ConditionRetry[T any](maxRetries int, waitDuration time.Duration, fn func()
 
 		log.Debug("Retrying function", map[string]any{
 			"attempt":  i + 1,
-			"function": fmt.Sprintf("%T", fn),
+			"function": runtime.FuncForPC(reflect.ValueOf(fn).Pointer()).Name(),
 			"error":    err.Error(),
 		})
 		time.Sleep(waitDuration)

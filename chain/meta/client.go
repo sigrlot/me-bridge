@@ -153,7 +153,7 @@ func (c *Client) updateLoop() {
 	go func() {
 		defer c.wg.Done()
 
-		ticker := time.NewTicker(BlockTime)
+		ticker := time.NewTicker(BlockTime * 5)
 		defer ticker.Stop()
 
 		for {
