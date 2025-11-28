@@ -10,12 +10,11 @@ import (
 
 	cosmostypes "github.com/cosmos/cosmos-sdk/types"
 	"github.com/st-chain/me-bridge/chain"
+	"github.com/st-chain/me-bridge/common"
 	briderr "github.com/st-chain/me-bridge/errors"
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/relayer"
 	sign "github.com/st-chain/me-bridge/signer"
-	"github.com/st-chain/me-bridge/types"
-	"github.com/st-chain/me-bridge/utils/address"
 	gravitypes "github.com/st-chain/me-hub/x/gravity/types"
 )
 
@@ -525,7 +524,7 @@ func (e *TransactionExecutor) executeCreateBatchMsg(ctx context.Context, msg *re
 		"token":   msg.Token,
 	})
 
-	token := types.GetNetToken(msg.Network)
+	token := common.GetNetToken(msg.Network)
 
 	// 计算最低费用
 	// TODO: 和产品确定具体收费策略
@@ -560,10 +559,10 @@ func (e *TransactionExecutor) executeCreateBatchMsg(ctx context.Context, msg *re
 	gravityMsg := &gravitypes.MsgRequestBatch{
 		Sender:     e.signer.CosethAddress().String(),
 		Denom:      msg.Token,
-		MinimumFee: cosmostypes.NewIntFromBigInt(types.ToSmallestAmount(token, minFee)),
+		MinimumFee: cosmostypes.NewIntFromBigInt(common.ToSmallestAmount(token, minFee)),
 		FeeReceive: feeReceive,
 		ChainName:  msg.Network,
-		BaseFee:    cosmostypes.NewIntFromBigInt(types.ToSmallestAmount(token, big.NewFloat(5))),
+		BaseFee:    cosmostypes.NewIntFromBigInt(common.ToSmallestAmount(token, big.NewFloat(5))),
 	}
 
 	// 构建交易
@@ -670,7 +669,7 @@ func (e *TransactionExecutor) executeOutgoingBatchConfirmMsg(ctx context.Context
 			return fmt.Errorf("failed to sign batch data: %w", err)
 		}
 		addrbyte := tronSigner.TronAddress().Bytes()
-		externalAddress = address.BytesToTronBase58(addrbyte)
+		externalAddress = common.BytesToTronBase58(addrbyte)
 	default:
 		return fmt.Errorf("unsupported network: %s", msg.Network)
 	}

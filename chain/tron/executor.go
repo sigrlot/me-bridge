@@ -6,15 +6,14 @@ import (
 	"math/big"
 	"strings"
 
-	"github.com/ethereum/go-ethereum/common"
+	ethcommon "github.com/ethereum/go-ethereum/common"
 
 	"github.com/st-chain/me-bridge/chain"
+	"github.com/st-chain/me-bridge/common"
 	"github.com/st-chain/me-bridge/errors"
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/relayer"
 	sign "github.com/st-chain/me-bridge/signer"
-	"github.com/st-chain/me-bridge/utils"
-	"github.com/st-chain/me-bridge/utils/address"
 )
 
 var feeLimits = map[string]int64{
@@ -143,11 +142,11 @@ func (e *TransactionExecutor) executeRelaySetUpdateMsg(ctx context.Context, msg 
 
 	// 编码参数
 	data, err := method.Inputs.Pack(
-		address.SliceBase58ToEthAddress(msg.NewRelayers),
-		utils.SliceUint64ToBigInt(msg.NewPowers),
+		common.SliceBase58ToEthAddress(msg.NewRelayers),
+		common.SliceUint64ToBigInt(msg.NewPowers),
 		new(big.Int).SetUint64(msg.NewRelayerNonce),
-		address.SliceBase58ToEthAddress(msg.CurrentRelayers),
-		utils.SliceUint64ToBigInt(msg.CurrentPowers),
+		common.SliceBase58ToEthAddress(msg.CurrentRelayers),
+		common.SliceUint64ToBigInt(msg.CurrentPowers),
 		new(big.Int).SetUint64(msg.CurrentRelayerNonce),
 		msg.Vs,
 		msg.Rs,
@@ -225,18 +224,18 @@ func (e *TransactionExecutor) executeOutgoingBatchMsg(ctx context.Context, msg *
 	}
 
 	data, err := method.Inputs.Pack(
-		address.SliceBase58ToEthAddress(msg.Relayers),
-		utils.SliceUint64ToBigInt(msg.Powers),
+		common.SliceBase58ToEthAddress(msg.Relayers),
+		common.SliceUint64ToBigInt(msg.Powers),
 		msg.Vs,
 		msg.Rs,
 		msg.Ss,
-		utils.SliceStringToBigInt(msg.Amounts),
-		address.SliceBase58ToEthAddress(msg.Receivers),
-		utils.SliceStringToBigInt(msg.Fees),
+		common.SliceStringToBigInt(msg.Amounts),
+		common.SliceBase58ToEthAddress(msg.Receivers),
+		common.SliceStringToBigInt(msg.Fees),
 		compositeNonce,
-		address.Base58ToEthAddress(msg.RawEvent.TokenContract),
+		common.Base58ToEthAddress(msg.RawEvent.TokenContract),
 		new(big.Int).SetUint64(msg.BatchTimeout),
-		common.BytesToAddress(e.signer.TronAddress().Bytes()),
+		ethcommon.BytesToAddress(e.signer.TronAddress().Bytes()),
 	)
 	if err != nil {
 		return fmt.Errorf("failed to pack submitBatch params: %w", err)

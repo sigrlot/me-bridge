@@ -9,15 +9,15 @@ import (
 	"time"
 
 	"github.com/ethereum/go-ethereum"
-	"github.com/ethereum/go-ethereum/common"
+	ethcommon "github.com/ethereum/go-ethereum/common"
 	ethtypes "github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/ethclient"
 
 	"github.com/st-chain/me-bridge/chain"
+	"github.com/st-chain/me-bridge/common"
 	"github.com/st-chain/me-bridge/errors"
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/signer"
-	"github.com/st-chain/me-bridge/utils"
 )
 
 var BlockTime = 3 * time.Second // BSC 平均出块时间
@@ -208,7 +208,7 @@ func (c *Client) GetBalance(address string) (*big.Int, error) {
 	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
 	defer cancel()
 
-	return c.client.BalanceAt(ctx, common.HexToAddress(address), nil)
+	return c.client.BalanceAt(ctx, ethcommon.HexToAddress(address), nil)
 }
 
 // GetNonce 获取地址的nonce
@@ -216,7 +216,7 @@ func (c *Client) GetNonce(address string) (uint64, error) {
 	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
 	defer cancel()
 
-	return c.client.PendingNonceAt(ctx, common.HexToAddress(address))
+	return c.client.PendingNonceAt(ctx, ethcommon.HexToAddress(address))
 }
 
 // GetLastRelayerSetNonce 获取合约中的lastRelayerSetNonce值
@@ -231,7 +231,7 @@ func (c *Client) GetLastRelayerSetNonce() (*big.Int, error) {
 	}
 
 	// 调用合约
-	contractAddr := common.HexToAddress(c.contract.Address)
+	contractAddr := ethcommon.HexToAddress(c.contract.Address)
 	msg := ethereum.CallMsg{
 		To:   &contractAddr,
 		Data: data,
@@ -253,7 +253,7 @@ func (c *Client) GetLastRelayerSetNonce() (*big.Int, error) {
 }
 
 // EstimateGas 预估交易gas
-func (c *Client) EstimateGas(from, to common.Address, data []byte) (uint64, error) {
+func (c *Client) EstimateGas(from, to ethcommon.Address, data []byte) (uint64, error) {
 	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
 	defer cancel()
 
@@ -267,7 +267,7 @@ func (c *Client) EstimateGas(from, to common.Address, data []byte) (uint64, erro
 }
 
 // BuildTx 构建交易
-func (c *Client) BuildTx(from, to common.Address, nonce uint64, data []byte) (*ethtypes.Transaction, error) {
+func (c *Client) BuildTx(from, to ethcommon.Address, nonce uint64, data []byte) (*ethtypes.Transaction, error) {
 	// 包装模拟执行
 	simulateTx := func() (uint64, error) {
 		return c.EstimateGas(from, to, data)
@@ -275,7 +275,7 @@ func (c *Client) BuildTx(from, to common.Address, nonce uint64, data []byte) (*e
 
 	// 重试模拟执行
 	// TODO: 错误判断逻辑属于业务层面，需要拆分签名和交易发送逻辑
-	gas, err := utils.ConditionRetry(
+	gas, err := common.ConditionRetry(
 		3,
 		BlockTime+1*time.Second,
 		simulateTx,
@@ -319,7 +319,7 @@ func (c *Client) SendTx(tx *ethtypes.Transaction, sign signer.ETHSigner) error {
 }
 
 // WaitTransactionReceipt 等待交易上链并返回回执
-func (c *Client) WaitTransactionReceipt(txHash common.Hash, timeout time.Duration) (*ethtypes.Receipt, error) {
+func (c *Client) WaitTransactionReceipt(txHash ethcommon.Hash, timeout time.Duration) (*ethtypes.Receipt, error) {
 	ctx, cancel := context.WithTimeout(c.ctx, timeout)
 	defer cancel()
 
@@ -340,7 +340,7 @@ func (c *Client) WaitTransactionReceipt(txHash common.Hash, timeout time.Duratio
 
 // CheckTransaction 检查并更新交易状态
 func (c *Client) CheckTransaction(trackedTx *chain.TrackedTx, timeout time.Duration) error {
-	txHash := common.HexToHash(trackedTx.Hash)
+	txHash := ethcommon.HexToHash(trackedTx.Hash)
 	receipt, err := c.WaitTransactionReceipt(txHash, timeout)
 	if err != nil {
 		// err = c.HandleTxError(err)  // 从交易回执中无法获取交易具体错误信息，必须再模拟执行，跳过

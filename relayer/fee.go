@@ -4,13 +4,13 @@ import (
 	"fmt"
 	"math/big"
 
+	"github.com/st-chain/me-bridge/common"
 	"github.com/st-chain/me-bridge/oracle/price"
-	"github.com/st-chain/me-bridge/types"
 )
 
 // FeeCalculator 计算跨链交易的费用
 type FeeCalculator interface {
-	CalculateFee(token types.TokenType, amount *big.Float) (*big.Float, error)
+	CalculateFee(token common.TokenType, amount *big.Float) (*big.Float, error)
 }
 
 // ComplexFeeCalculator 复合费用计算器
@@ -34,7 +34,7 @@ func NewComplexFeeCalculator(priceOracle price.Oracle, fixedFee, percentage, min
 }
 
 // CalculateFee 根据金额计算费用
-func (c *ComplexFeeCalculator) CalculateFee(token types.TokenType, amount *big.Float) (*big.Float, error) {
+func (c *ComplexFeeCalculator) CalculateFee(token common.TokenType, amount *big.Float) (*big.Float, error) {
 	value, err := c.priceOracle.EstimateValue(token, amount)
 	if err != nil {
 		return nil, fmt.Errorf("failed to estimate value for fee calculation: %w", err)

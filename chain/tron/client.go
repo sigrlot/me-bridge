@@ -19,10 +19,10 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/st-chain/me-bridge/chain"
+	"github.com/st-chain/me-bridge/common"
 	"github.com/st-chain/me-bridge/errors"
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/signer"
-	"github.com/st-chain/me-bridge/utils"
 )
 
 var BlockTime = 3 * time.Second // TRON 平均出块时间
@@ -93,7 +93,7 @@ func (c *Client) Init() error {
 	c.rpcClient = client
 
 	// 创建grpc客户端
-	grpcConn, err := utils.NewGrpcClient(c.grpcuri, c.timeout)
+	grpcConn, err := common.NewGrpcClient(c.grpcuri, c.timeout)
 	if err != nil {
 		return fmt.Errorf("failed to dial tron node: %w", err)
 	}
@@ -299,7 +299,7 @@ func (c *Client) BuildTx(from tronaddr.Address, data []byte) (*api.TransactionEx
 
 	// 重试模拟执行
 	// TODO: 错误判断逻辑属于业务层面，需要拆分签名和交易发送逻辑
-	constantResult, err := utils.ConditionRetry(
+	constantResult, err := common.ConditionRetry(
 		3,
 		BlockTime+1*time.Second,
 		simulateTx,

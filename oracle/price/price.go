@@ -4,21 +4,21 @@ import (
 	"math/big"
 	"time"
 
-	"github.com/st-chain/me-bridge/types"
+	"github.com/st-chain/me-bridge/common"
 )
 
 // PriceData 聚合价格数据
 type PriceData struct {
-	Token          types.TokenType `json:"token"`
-	Price          *big.Float      `json:"price"`           // 最终价格
-	WeightedMedian *big.Float      `json:"weighted_median"` // 加权中位数
-	Confidence     float64         `json:"confidence"`      // 置信度
-	Sources        []PricePoint    `json:"sources"`         // 数据源
-	Timestamp      time.Time       `json:"timestamp"`       // 最后更新时间
-	ValidUntil     time.Time       `json:"valid_until"`     // 有效期
+	Token          common.TokenType `json:"token"`
+	Price          *big.Float       `json:"price"`           // 最终价格
+	WeightedMedian *big.Float       `json:"weighted_median"` // 加权中位数
+	Confidence     float64          `json:"confidence"`      // 置信度
+	Sources        []PricePoint     `json:"sources"`         // 数据源
+	Timestamp      time.Time        `json:"timestamp"`       // 最后更新时间
+	ValidUntil     time.Time        `json:"valid_until"`     // 有效期
 }
 
-func NewPriceData(token types.TokenType, price *big.Float, weightedMedian *big.Float, confidence float64, sources []PricePoint, validDuration time.Duration) *PriceData {
+func NewPriceData(token common.TokenType, price *big.Float, weightedMedian *big.Float, confidence float64, sources []PricePoint, validDuration time.Duration) *PriceData {
 	now := time.Now()
 	return &PriceData{
 		Token:          token,
@@ -33,14 +33,14 @@ func NewPriceData(token types.TokenType, price *big.Float, weightedMedian *big.F
 
 // PricePoint 表示单个价格数据点
 type PricePoint struct {
-	Exchange  string          `json:"exchange"`
-	Token     types.TokenType `json:"token"`
-	Price     *big.Float      `json:"price"`     // 价格（USDT）
-	Weight    float64         `json:"weight"`    // 权重（基于交易量等因素）
-	Timestamp time.Time       `json:"timestamp"` // 获取时间
+	Exchange  string           `json:"exchange"`
+	Token     common.TokenType `json:"token"`
+	Price     *big.Float       `json:"price"`     // 价格（USDT）
+	Weight    float64          `json:"weight"`    // 权重（基于交易量等因素）
+	Timestamp time.Time        `json:"timestamp"` // 获取时间
 }
 
-func NewPricePoint(exchange string, token types.TokenType, price *big.Float, weight float64, timestamp time.Time) PricePoint {
+func NewPricePoint(exchange string, token common.TokenType, price *big.Float, weight float64, timestamp time.Time) PricePoint {
 	return PricePoint{
 		Exchange:  exchange,
 		Token:     token,

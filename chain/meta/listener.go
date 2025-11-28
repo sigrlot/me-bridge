@@ -13,9 +13,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/st-chain/me-bridge/common"
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/relayer"
-	"github.com/st-chain/me-bridge/utils"
 
 	abcitypes "github.com/cometbft/cometbft/abci/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -183,7 +183,7 @@ func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 				parseBlock := func() ([]relayer.Message, error) {
 					return l.parseBlock(int64(parseHeight))
 				}
-				msgs, err := utils.ConditionRetry(3, 3*time.Second, parseBlock, nil)
+				msgs, err := common.ConditionRetry(3, 3*time.Second, parseBlock, nil)
 				if err != nil {
 					strerr := err.Error()
 
@@ -334,9 +334,9 @@ func (l *EventListener) parseRelayerSetUpdateEvent(ctx context.Context, event ab
 		case sdk.AttributeKeyModule:
 			msg.Network = attr.Value
 		case gravitypes.AttributeKeyRelayerSetNonce:
-			msg.RelayerNonce = utils.StringToUint64(attr.Value)
+			msg.RelayerNonce = common.StringToUint64(attr.Value)
 		case gravitypes.AttributeKeyRelayerSetLen:
-			msg.Len = utils.StringToUint64(attr.Value)
+			msg.Len = common.StringToUint64(attr.Value)
 		}
 	}
 	if !msg.Verify() {
@@ -424,7 +424,7 @@ func (l *EventListener) parseRelayerSetConfirmEvent(ctx context.Context, event a
 		msg.NewRelayers = append(msg.NewRelayers, confirm.ExternalAddress)
 
 		// 解析签名
-		v, r, s := utils.SignatureToVRS(confirm.Signature)
+		v, r, s := common.SignatureToVRS(confirm.Signature)
 		msg.Vs = append(msg.Vs, v)
 		msg.Rs = append(msg.Rs, r)
 		msg.Ss = append(msg.Ss, s)
@@ -500,11 +500,11 @@ func (l *EventListener) parseOutgoingBatchEvent(ctx context.Context, event abcit
 		case gravitypes.AttributeKeyTokenContract:
 			msg.TokenContract = attr.Value
 		case gravitypes.AttributeKeyOutgoingBatchNonce:
-			msg.BatchNonce = utils.StringToUint64(attr.Value)
+			msg.BatchNonce = common.StringToUint64(attr.Value)
 		case gravitypes.AttributeKeyOutgoingTxIds:
 			msg.TxIds = attr.Value
 		case gravitypes.AttributeKeyOutgoingBatchTimeout:
-			msg.BatchTimeout = utils.StringToUint64(attr.Value)
+			msg.BatchTimeout = common.StringToUint64(attr.Value)
 		}
 	}
 
@@ -539,7 +539,7 @@ func (l *EventListener) parseOutgoingBatchConfirmEvent(ctx context.Context, even
 		case gravitypes.AttributeKeyTokenContract:
 			rawEvent.TokenContract = attr.Value
 		case gravitypes.AttributeKeyOutgoingBatchNonce:
-			rawEvent.BatchNonce = utils.StringToUint64(attr.Value)
+			rawEvent.BatchNonce = common.StringToUint64(attr.Value)
 		case sdk.AttributeKeySender:
 			rawEvent.Sender = attr.Value
 		}
@@ -626,7 +626,7 @@ func (l *EventListener) parseOutgoingBatchConfirmEvent(ctx context.Context, even
 		msg.Relayers = append(msg.Relayers, confirm.ExternalAddress)
 		msg.Powers = append(msg.Powers, power)
 
-		v, r, s := utils.SignatureToVRS(confirm.Signature)
+		v, r, s := common.SignatureToVRS(confirm.Signature)
 		msg.Vs = append(msg.Vs, v)
 		msg.Rs = append(msg.Rs, r)
 		msg.Ss = append(msg.Ss, s)
@@ -686,7 +686,7 @@ func (l *EventListener) updateRelayerCache() error {
 		powerSum.Add(powerSum, new(big.Int).SetUint64(member.Power))
 	}
 
-	quorum, err := utils.CalculateQuorum(powerSum)
+	quorum, err := common.CalculateQuorum(powerSum)
 	if err != nil {
 		return fmt.Errorf("failed to calculate relayer power quorum: %w", err)
 	}

@@ -14,8 +14,8 @@ import (
 	"github.com/fbsobreira/gotron-sdk/pkg/proto/core"
 
 	"github.com/st-chain/me-bridge/chain/tron"
+	"github.com/st-chain/me-bridge/common"
 	"github.com/st-chain/me-bridge/signer/key"
-	"github.com/st-chain/me-bridge/types"
 )
 
 const TRC20ABI = `[

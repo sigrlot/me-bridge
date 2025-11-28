@@ -6,15 +6,14 @@ import (
 	"math/big"
 	"strings"
 
-	"github.com/ethereum/go-ethereum/common"
+	ethcommon "github.com/ethereum/go-ethereum/common"
 
 	"github.com/st-chain/me-bridge/chain"
+	"github.com/st-chain/me-bridge/common"
 	"github.com/st-chain/me-bridge/errors"
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/relayer"
 	sign "github.com/st-chain/me-bridge/signer"
-	"github.com/st-chain/me-bridge/utils"
-	"github.com/st-chain/me-bridge/utils/address"
 )
 
 // gasLimits 定义了不同交易类型的默认 Gas 限制
@@ -156,11 +155,11 @@ func (e *TransactionExecutor) executeRelaySetUpdateMsg(ctx context.Context, msg 
 
 	// 编码参数
 	data, err := method.Inputs.Pack(
-		address.SliceHexToEthAddress(msg.NewRelayers),
-		utils.SliceUint64ToBigInt(msg.NewPowers),
+		common.SliceHexToEthAddress(msg.NewRelayers),
+		common.SliceUint64ToBigInt(msg.NewPowers),
 		new(big.Int).SetUint64(msg.NewRelayerNonce),
-		address.SliceHexToEthAddress(msg.CurrentRelayers),
-		utils.SliceUint64ToBigInt(msg.CurrentPowers),
+		common.SliceHexToEthAddress(msg.CurrentRelayers),
+		common.SliceUint64ToBigInt(msg.CurrentPowers),
 		new(big.Int).SetUint64(msg.CurrentRelayerNonce),
 		msg.Vs,
 		msg.Rs,
@@ -173,7 +172,7 @@ func (e *TransactionExecutor) executeRelaySetUpdateMsg(ctx context.Context, msg 
 	// 构建交易（预执行）
 	tx, err := e.client.BuildTx(
 		e.signer.EthAddress(),
-		common.HexToAddress(e.client.contract.Address),
+		ethcommon.HexToAddress(e.client.contract.Address),
 		e.status.Nonce.Load(),
 		append(method.ID, data...),
 	)
@@ -240,16 +239,16 @@ func (e *TransactionExecutor) executeOutgoingBatchMsg(ctx context.Context, msg *
 	}
 
 	data, err := method.Inputs.Pack(
-		address.SliceHexToEthAddress(msg.Relayers),
-		utils.SliceUint64ToBigInt(msg.Powers),
+		common.SliceHexToEthAddress(msg.Relayers),
+		common.SliceUint64ToBigInt(msg.Powers),
 		msg.Vs,
 		msg.Rs,
 		msg.Ss,
-		utils.SliceStringToBigInt(msg.Amounts),
-		address.SliceHexToEthAddress(msg.Receivers),
-		utils.SliceStringToBigInt(msg.Fees),
+		common.SliceStringToBigInt(msg.Amounts),
+		common.SliceHexToEthAddress(msg.Receivers),
+		common.SliceStringToBigInt(msg.Fees),
 		compositeNonce,
-		common.HexToAddress(msg.RawEvent.TokenContract),
+		ethcommon.HexToAddress(msg.RawEvent.TokenContract),
 		new(big.Int).SetUint64(msg.BatchTimeout),
 		e.signer.EthAddress(),
 	)
@@ -260,7 +259,7 @@ func (e *TransactionExecutor) executeOutgoingBatchMsg(ctx context.Context, msg *
 	// 构建交易（预执行）
 	tx, err := e.client.BuildTx(
 		e.signer.EthAddress(),
-		common.HexToAddress(e.client.contract.Address),
+		ethcommon.HexToAddress(e.client.contract.Address),
 		e.status.Nonce.Load(),
 		append(method.ID, data...),
 	)

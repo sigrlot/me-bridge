@@ -13,13 +13,13 @@ import (
 
 	"github.com/cosmos/cosmos-sdk/types/bech32"
 	"github.com/ethereum/go-ethereum"
-	"github.com/ethereum/go-ethereum/common"
+	ethcommon "github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/crypto"
 
+	"github.com/st-chain/me-bridge/common"
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/relayer"
-	"github.com/st-chain/me-bridge/utils"
 )
 
 // 本地状态缓存文件
@@ -34,7 +34,7 @@ var (
 )
 
 // BSC 事件订阅主题
-var EventTopics = [][]common.Hash{
+var EventTopics = [][]ethcommon.Hash{
 	{SendToMeSignature, AddBridgeTokenSignature, RelayerSetUpdatedSignature, TransactionBatchExecutedSignature},
 }
 
@@ -188,7 +188,7 @@ func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 				parseBlock := func() ([]relayer.Message, error) {
 					return l.parseBlock(fromHeight, toHeight)
 				}
-				msgs, err := utils.ConditionRetry(3, 3*time.Second, parseBlock, nil)
+				msgs, err := common.ConditionRetry(3, 3*time.Second, parseBlock, nil)
 				if err != nil {
 					strerr := err.Error()
 
@@ -273,7 +273,7 @@ func (l *EventListener) parseBlock(fromHeight, toHeight uint64) ([]relayer.Messa
 	query := ethereum.FilterQuery{
 		FromBlock: new(big.Int).SetUint64(fromHeight),
 		ToBlock:   new(big.Int).SetUint64(toHeight),
-		Addresses: []common.Address{common.HexToAddress(l.client.contract.Address)},
+		Addresses: []ethcommon.Address{ethcommon.HexToAddress(l.client.contract.Address)},
 		Topics:    EventTopics,
 	}
 
@@ -348,7 +348,7 @@ func (l *EventListener) parseAddBridgeTokenEvent(rawLog types.Log) (*relayer.Add
 		return nil, fmt.Errorf("invalid AddBridgeTokenEvent: not enough topics")
 	}
 
-	tokenContract := common.BytesToAddress(rawLog.Topics[1].Bytes()).Hex()
+	tokenContract := ethcommon.BytesToAddress(rawLog.Topics[1].Bytes()).Hex()
 	event := l.client.contract.ABI.Events["AddBridgeTokenEvent"]
 	values, err := event.Inputs.NonIndexed().Unpack(rawLog.Data)
 	if err != nil {
@@ -402,9 +402,9 @@ func (l *EventListener) parseSendToMeEvent(rawLog types.Log) (*relayer.SendToMeM
 		return nil, fmt.Errorf("failed to unpack SendToMeEvent data: %w", err)
 	}
 
-	tokenContract := common.BytesToAddress(rawLog.Topics[1].Bytes()).Hex()
-	sender := common.BytesToAddress(rawLog.Topics[2].Bytes()).Hex()
-	receiverAddr := common.BytesToAddress(rawLog.Topics[3].Bytes())
+	tokenContract := ethcommon.BytesToAddress(rawLog.Topics[1].Bytes()).Hex()
+	sender := ethcommon.BytesToAddress(rawLog.Topics[2].Bytes()).Hex()
+	receiverAddr := ethcommon.BytesToAddress(rawLog.Topics[3].Bytes())
 	amount := values[0].(*big.Int)
 	eventNonce := values[1].(*big.Int)
 
@@ -462,7 +462,7 @@ func (l *EventListener) parseRelayerSetUpdatedEvent(rawLog types.Log) (*relayer.
 	}
 
 	eventNonce := values[0].(*big.Int).Uint64()
-	RawRelayers := values[1].([]common.Address)
+	RawRelayers := values[1].([]ethcommon.Address)
 	Rawpowers := values[2].([]*big.Int)
 
 	relayers := make([]string, len(RawRelayers))
@@ -516,7 +516,7 @@ func (l *EventListener) parseTransactionBatchExecutedEvent(rawLog types.Log) (*r
 	}
 
 	batchNonce := new(big.Int).SetBytes(rawLog.Topics[1].Bytes()).Uint64()
-	tokenContract := common.BytesToAddress(rawLog.Topics[2].Bytes()).Hex()
+	tokenContract := ethcommon.BytesToAddress(rawLog.Topics[2].Bytes()).Hex()
 
 	event := l.client.contract.ABI.Events["TransactionBatchExecutedEvent"]
 	values, err := event.Inputs.NonIndexed().Unpack(rawLog.Data)

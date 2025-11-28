@@ -26,10 +26,10 @@ import (
 
 	"github.com/cosmos/gogoproto/proto"
 	"github.com/st-chain/me-bridge/chain"
+	"github.com/st-chain/me-bridge/common"
 	"github.com/st-chain/me-bridge/errors"
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/signer"
-	"github.com/st-chain/me-bridge/utils"
 )
 
 var (
@@ -118,7 +118,7 @@ func (c *Client) Init() error {
 	c.rpcClient = rpcClient
 
 	// 创建gRPC客户端
-	grpcConn, err := utils.NewGrpcClient(c.grpcuri, c.timeout)
+	grpcConn, err := common.NewGrpcClient(c.grpcuri, c.timeout)
 	if err != nil {
 		return fmt.Errorf("failed to create gRPC connection: %w", err)
 	}
@@ -365,7 +365,7 @@ func (c *Client) SendTx(signDoc *tx.SignDoc, sign signer.CosethSigner) (string, 
 
 		// 重试模拟执行
 		// TODO: 错误判断逻辑属于业务层面，需要拆分签名和交易发送逻辑
-		if _, err := utils.ConditionRetry(
+		if _, err := common.ConditionRetry(
 			3,
 			BlockTime+1*time.Second,
 			simulateTx,
