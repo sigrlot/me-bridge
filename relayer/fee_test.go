@@ -12,7 +12,7 @@ import (
 
 // TestNewComplexFeeCalculator 测试创建复合费用计算器
 func TestNewComplexFeeCalculator(t *testing.T) {
-	oracle := price.NewPriceOracle([]common.TokenType{}, []price.Exchange{}, nil, 0, 0, 0)
+	oracle := price.NewPriceOracle([]common.TokenType{}, []price.Exchange{}, nil, nil, 0, 0, 0)
 	fixedFee := big.NewFloat(1.0)
 	percentage := big.NewFloat(0.01)
 	minFee := big.NewFloat(0.5)

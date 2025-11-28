@@ -71,7 +71,15 @@ type PriceOracle struct {
 }
 
 // NewPriceOracle 创建新的价格预言机实例
-func NewPriceOracle(tokens []common.TokenType, exchanges []Exchange, initPrice map[common.TokenType]*PriceData, filter *Filter, priceAge time.Duration, updateInterval time.Duration, updateDamping float64) *PriceOracle {
+func NewPriceOracle(
+	tokens []common.TokenType,
+	exchanges []Exchange,
+	initPrice map[common.TokenType]*PriceData,
+	filter *Filter,
+	priceAge time.Duration,
+	updateInterval time.Duration,
+	updateDamping float64,
+) *PriceOracle {
 	ctx, cancel := context.WithCancel(context.Background())
 
 	// 设置时间默认值

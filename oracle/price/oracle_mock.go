@@ -23,6 +23,10 @@ func NewMockOracle() *MockOracle {
 	}
 }
 
+func (m *MockOracle) Start() error { return nil }
+
+func (m *MockOracle) Stop() error { return nil }
+
 // GetPrice 获取指定代币的价格
 func (m *MockOracle) GetPrice(ctx context.Context, token common.TokenType) (*PriceData, error) {
 	m.mu.RLock()

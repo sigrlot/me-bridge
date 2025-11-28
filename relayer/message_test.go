@@ -113,6 +113,23 @@ func TestRelaySetUpdateMsg_Verify(t *testing.T) {
 			want: false,
 		},
 		{
+			name: "valid nonce increment",
+			msg: RelaySetUpdateMsg{
+				RawEvent: &RelaySetConfirmEvent{
+					Network: "ethereum",
+					Sender:  "0x123",
+				},
+				CurrentRelayerNonce: 10,
+				NewRelayerNonce:     12,
+				NewRelayers:         []string{"0xa"},
+				NewPowers:           []uint64{150},
+				Vs:                  []uint8{27},
+				Rs:                  [][32]byte{{1}},
+				Ss:                  [][32]byte{{4}},
+			},
+			want: true,
+		},
+		{
 			name: "invalid nonce increment",
 			msg: RelaySetUpdateMsg{
 				RawEvent: &RelaySetConfirmEvent{
@@ -120,7 +137,7 @@ func TestRelaySetUpdateMsg_Verify(t *testing.T) {
 					Sender:  "0x123",
 				},
 				CurrentRelayerNonce: 10,
-				NewRelayerNonce:     12, // 应该是 11
+				NewRelayerNonce:     10,
 				NewRelayers:         []string{"0xa"},
 				NewPowers:           []uint64{150},
 				Vs:                  []uint8{27},

@@ -9,12 +9,11 @@ import (
 
 	cosmostypes "github.com/cosmos/cosmos-sdk/types"
 	"github.com/ethereum/go-ethereum/accounts/abi"
-	"github.com/ethereum/go-ethereum/common"
+	ethcommon "github.com/ethereum/go-ethereum/common"
 	"github.com/fbsobreira/gotron-sdk/pkg/address"
 	"github.com/fbsobreira/gotron-sdk/pkg/proto/core"
 
 	"github.com/st-chain/me-bridge/chain/tron"
-	"github.com/st-chain/me-bridge/common"
 	"github.com/st-chain/me-bridge/signer/key"
 )
 
@@ -78,10 +77,10 @@ func TronToMeTransactionExample() {
 	fmt.Printf("  Bridge Contract: %s\n", bridgeContractAddr)
 	fmt.Printf("  From Address:   %s\n", fromAddr.String())
 	fmt.Printf("  Destination:    %s\n", toAddrBech32)
-	fmt.Printf("  Amount:         %s USDT\n", types.ToBaseAmount(types.TokenUSDT, amount))
+	fmt.Printf("  Amount:         %s USDT\n", amount.String())
 
 	// 创建 Tron 客户端
-	client := tron.NewClient("tron", big.NewInt(2494104990), "grpc.shasta.trongrid.io:50051", bridgeContractAddr, 30*time.Second)
+	client := tron.NewClient("tron", "tron", big.NewInt(2494104990), "https://api.shasta.trongrid.io", "grpc.shasta.trongrid.io:50051", bridgeContractAddr, 30*time.Second)
 	if initErr := client.Init(); initErr != nil {
 		fmt.Printf("❌ Failed to initialize client: %v\n", initErr)
 		return
@@ -145,7 +144,7 @@ func checkTronAccountStatus(client *tron.Client, signer *key.ECDSASigner, tokenA
 		return fmt.Errorf("failed to get USDT balance: %w", err)
 	}
 
-	fmt.Printf("USDT Balance:   %s USDT\n", types.ToBaseAmount(types.TokenUSDT, tokenBalance))
+	fmt.Printf("USDT Balance:   %s USDT\n", tokenBalance.String())
 
 	if tokenBalance.Cmp(amount) < 0 {
 		return fmt.Errorf("insufficient USDT balance: have %s, need %s", tokenBalance.String(), amount.String())
@@ -156,7 +155,7 @@ func checkTronAccountStatus(client *tron.Client, signer *key.ECDSASigner, tokenA
 	if err != nil {
 		fmt.Printf("⚠️  Warning: failed to check allowance: %v\n", err)
 	} else {
-		fmt.Printf("Current Allowance: %s USDT\n", types.ToBaseAmount(types.TokenUSDT, allowance))
+		fmt.Printf("Current Allowance: %s USDT\n", allowance.String())
 	}
 
 	return nil
@@ -170,7 +169,7 @@ func getTronTokenBalance(client *tron.Client, tokenAddr string, owner address.Ad
 	}
 
 	// 编码 balanceOf 调用
-	data, err := parsedABI.Pack("balanceOf", common.BytesToAddress(owner.Bytes()))
+	data, err := parsedABI.Pack("balanceOf", ethcommon.BytesToAddress(owner.Bytes()))
 	if err != nil {
 		return nil, fmt.Errorf("failed to encode balanceOf call: %w", err)
 	}
@@ -219,8 +218,8 @@ func getTronTokenAllowance(client *tron.Client, tokenAddr string, owner address.
 
 	// 编码 allowance 调用
 	data, err := parsedABI.Pack("allowance",
-		common.BytesToAddress(owner.Bytes()),
-		common.BytesToAddress(spenderAddr.Bytes()))
+		ethcommon.BytesToAddress(owner.Bytes()),
+		ethcommon.BytesToAddress(spenderAddr.Bytes()))
 	if err != nil {
 		return nil, fmt.Errorf("failed to encode allowance call: %w", err)
 	}
@@ -261,7 +260,7 @@ func approveTronToken(client *tron.Client, signer *key.ECDSASigner, tokenAddr, s
 	fmt.Printf("Token Contract: %s\n", tokenAddr)
 	fmt.Printf("Spender:        %s\n", spenderAddr)
 	fmt.Printf("From Address:   %s\n", fromAddr.String())
-	fmt.Printf("Amount:         %s USDT\n\n", types.ToBaseAmount(types.TokenUSDT, amount))
+	fmt.Printf("Amount:         %s USDT\n\n", amount.String())
 
 	// 解析 TRC20 ABI
 	parsedABI, err := abi.JSON(strings.NewReader(TRC20ABI))
@@ -280,7 +279,7 @@ func approveTronToken(client *tron.Client, signer *key.ECDSASigner, tokenAddr, s
 
 	// 编码 approve 调用
 	data, err := parsedABI.Pack("approve",
-		common.BytesToAddress(spenderAddress.Bytes()),
+		ethcommon.BytesToAddress(spenderAddress.Bytes()),
 		approvalAmount)
 	if err != nil {
 		return fmt.Errorf("failed to encode approve call: %w", err)
@@ -351,7 +350,7 @@ func sendToMeFromTron(client *tron.Client, signer *key.ECDSASigner, tokenAddr st
 	fmt.Printf("From Address:   %s\n", fromAddr.String())
 	fmt.Printf("Token Contract: %s\n", tokenAddr)
 	fmt.Printf("To Address:     0x%x\n", toAddr)
-	fmt.Printf("Amount:         %s USDT\n\n", types.ToBaseAmount(types.TokenUSDT, amount))
+	fmt.Printf("Amount:         %s USDT\n\n", amount.String())
 
 	// 使用桥合约 ABI
 	contractABI := tron.DefaultContractABI
@@ -368,7 +367,7 @@ func sendToMeFromTron(client *tron.Client, signer *key.ECDSASigner, tokenAddr st
 
 	// 编码 sendToMe 函数调用
 	data, err := contractABI.Pack("sendToMe",
-		common.BytesToAddress(tokenContractAddr.Bytes()),
+		ethcommon.BytesToAddress(tokenContractAddr.Bytes()),
 		destination,
 		amount)
 	if err != nil {
