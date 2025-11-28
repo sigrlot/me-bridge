@@ -322,7 +322,7 @@ func (r *Relayer) processTargetMsg(msg Message) error {
 	nonceType, nonce := msg.GetNonce()
 
 	switch msg.(type) {
-	case *RelaySetConfirmMsg, *BatchConfirmMsg:
+	case *CreateBatchMsg, *BatchConfirmMsg, *RelaySetConfirmMsg:
 		// RelaySet 确认消息：目标链 → 目标链
 		r.logger.Info("Routing message to target executor", map[string]any{
 			"msgType":   msgType,
@@ -368,10 +368,8 @@ func (r *Relayer) buildBatchLoop() {
 				Token:   token.Symbol,
 			}
 
-			if err := r.target.Executor().Execute(msg); err != nil {
-				r.logger.Error("Failed to build batch in target", map[string]any{"error": err.Error()})
-				r.errCh <- fmt.Errorf("build batch error: %w", err)
-			}
+			// 发送到目标链处理队列
+			r.targetQueue <- msg
 
 		case <-r.ctx.Done():
 			r.logger.Info("Batch build looper stopped")
