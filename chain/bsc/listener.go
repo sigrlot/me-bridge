@@ -2,21 +2,28 @@ package bsc
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math/big"
+	"os"
+	"path/filepath"
 	"reflect"
 	"sync"
 	"time"
 
 	"github.com/cosmos/cosmos-sdk/types/bech32"
 	"github.com/ethereum/go-ethereum"
-	"github.com/ethereum/go-ethereum/common"
+	ethcommon "github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/crypto"
 
+	"github.com/st-chain/me-bridge/common"
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/relayer"
 )
+
+// 本地状态缓存文件
+var CachePath = filepath.Join(".relayer", "bsc-cache.json")
 
 // BSC 事件签名
 var (
@@ -27,7 +34,7 @@ var (
 )
 
 // BSC 事件订阅主题
-var EventTopics = [][]common.Hash{
+var EventTopics = [][]ethcommon.Hash{
 	{SendToMeSignature, AddBridgeTokenSignature, RelayerSetUpdatedSignature, TransactionBatchExecutedSignature},
 }
 
@@ -38,6 +45,7 @@ type EventListener struct {
 	parseInterval time.Duration // 区块解析间隔（毫秒）
 	isIgnoreError bool          // 是否忽略事件解析过程中出现的错误，"true:忽略并继续运行", "false:失败并触发错误恢复机制"
 	status        *relayer.ListenerStatus
+	cachePath     string // 块高缓存文件路径
 
 	errCh  chan error
 	logger *log.Logger
@@ -49,16 +57,27 @@ type EventListener struct {
 
 // NewEventListener 创建新的 BSC 事件监听器
 func NewEventListener(client *Client, confirmBlocks uint64, parseInterval uint64, isIgnoreError bool) *EventListener {
+	logger := log.WithComponent(fmt.Sprintf("bsc-listener(%s)", client.Name()))
+
+	// 创建缓存文件
+	dir := filepath.Dir(CachePath)
+	os.MkdirAll(dir, 0o755)
+	if _, err := os.Stat(CachePath); os.IsNotExist(err) {
+		os.WriteFile(CachePath, []byte{}, 0o644)
+		logger.Info("Created cache file", map[string]any{
+			"path": CachePath,
+		})
+	}
+
 	return &EventListener{
 		client:        client,
 		confirmBlocks: confirmBlocks,
 		parseInterval: time.Duration(parseInterval) * time.Millisecond,
 		isIgnoreError: isIgnoreError,
-		logger:        log.WithComponent(fmt.Sprintf("bsc-listener(%s)", client.Name())),
+		cachePath:     CachePath,
+		logger:        logger,
 	}
-}
-
-// Init 初始化监听器
+} // Init 初始化监听器
 func (l *EventListener) Init(errCh chan error) error {
 	l.ctx, l.cancel = context.WithCancel(context.Background())
 	l.status = &relayer.ListenerStatus{
@@ -93,6 +112,20 @@ func (l *EventListener) Subscribe(fromHeight uint64, msgChan chan<- relayer.Mess
 		return fmt.Errorf("contract address is empty")
 	}
 
+	// 从文件加载上次存储的状态
+	data, err := os.ReadFile(l.cachePath)
+	if err == nil {
+		var state map[string]uint64
+		if err := json.Unmarshal(data, &state); err == nil {
+			if height, ok := state["height"]; ok {
+				l.logger.Info("Loaded cached height", map[string]any{
+					"height": fmt.Sprintf("%v", height),
+				})
+				fromHeight = max(height, fromHeight) // 取相对较新块高
+			}
+		}
+	}
+
 	// 更新状态
 	l.status.Height.Store(fromHeight)
 	l.status.IsRunning.Store(true)
@@ -118,6 +151,8 @@ func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 	ticker := time.NewTicker(3 * time.Second) // BSC 出块时间约 3 秒
 	defer ticker.Stop()
 
+	// 解析批次大小
+	heightBatch := uint64(100)
 	for {
 		select {
 		case <-l.ctx.Done():
@@ -128,16 +163,16 @@ func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 			return
 
 		case <-ticker.C:
-			latestHeight := l.client.LatestHeight()
-			parseHeight := l.status.Height.Load()
+			latestHeight := l.client.LatestHeight() - l.confirmBlocks
+			fromHeight := l.status.Height.Load()
 
 			// 解析所有待处理区块
-			for parseHeight <= latestHeight-l.confirmBlocks {
+			for fromHeight <= latestHeight {
 				// 避免循环阻塞
 				select {
 				case <-l.ctx.Done():
 					l.logger.Info("parseLoop stopped", map[string]any{
-						"height": parseHeight,
+						"height": fmt.Sprintf("%v", fromHeight),
 						"reason": l.ctx.Err(),
 					})
 					return
@@ -147,21 +182,28 @@ func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 				// 解析间隔时间
 				time.Sleep(l.parseInterval)
 
-				// 解析单个区块
-				msgs, err := l.parseBlock(parseHeight)
+				// 批量解析区块，失败重试
+				// TODO: 增加仅网络原因失败重试的条件
+				toHeight := min(fromHeight+heightBatch-1, latestHeight)
+				parseBlock := func() ([]relayer.Message, error) {
+					return l.parseBlock(fromHeight, toHeight)
+				}
+				msgs, err := common.ConditionRetry(3, 3*time.Second, parseBlock, nil)
 				if err != nil {
 					strerr := err.Error()
 
 					l.logger.Error("Failed to parse block", map[string]any{
-						"height": fmt.Sprintf("%v", parseHeight),
-						"error":  strerr,
+						"fromHeight": fmt.Sprintf("%v", fromHeight),
+						"toHeight":   fmt.Sprintf("%v", toHeight),
+						"error":      strerr,
 					})
 
 					// 错误忽略策略
 					if l.isIgnoreError {
 						l.logger.Info("Ignoring error and continuing", map[string]any{
-							"height": fmt.Sprintf("%v", parseHeight),
-							"error":  strerr,
+							"fromHeight": fmt.Sprintf("%v", fromHeight),
+							"toHeight":   fmt.Sprintf("%v", toHeight),
+							"error":      strerr,
 						})
 						continue
 					}
@@ -170,13 +212,15 @@ func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 					select {
 					case l.errCh <- err:
 						l.logger.Info("Sent error to error channel", map[string]any{
-							"height": fmt.Sprintf("%v", parseHeight),
-							"error":  strerr,
+							"fromHeight": fmt.Sprintf("%v", fromHeight),
+							"toHeight":   fmt.Sprintf("%v", toHeight),
+							"error":      strerr,
 						})
 					default:
 						l.logger.Info("Error channel full, error not sent", map[string]any{
-							"height": fmt.Sprintf("%v", parseHeight),
-							"error":  strerr,
+							"fromHeight": fmt.Sprintf("%v", fromHeight),
+							"toHeight":   fmt.Sprintf("%v", toHeight),
+							"error":      strerr,
 						})
 					}
 					return
@@ -188,28 +232,37 @@ func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 					case msgChan <- msg:
 						nonceType, nonce := msg.GetNonce()
 						l.logger.Debug("Message sent", map[string]any{
-							"msgType":   fmt.Sprintf("%T", msg),
-							"nonceType": nonceType,
-							"nonce":     nonce,
-							"height":    fmt.Sprintf("%v", parseHeight),
+							"msgType":    fmt.Sprintf("%T", msg),
+							"nonceType":  nonceType,
+							"nonce":      nonce,
+							"fromHeight": fmt.Sprintf("%v", fromHeight),
+							"toHeight":   fmt.Sprintf("%v", toHeight),
 						})
 					case <-l.ctx.Done():
 						return
 					}
 				}
 
+				// 存储具有确定性的区块高度（上一批区块）
+				state := map[string]uint64{"height": fromHeight}
+				data, _ := json.Marshal(state)
+				os.WriteFile(l.cachePath, data, 0o644) // 忽略错误
+				l.logger.Trace("Cached height to file", map[string]any{
+					"height": fmt.Sprintf("%v", fromHeight),
+				})
 				// 更新解析高度
-				parseHeight++
-				l.status.Height.Store(parseHeight)
+				fromHeight = toHeight + 1
+				l.status.Height.Store(fromHeight)
 			}
 		}
 	}
 }
 
 // parseBlock 解析单个区块
-func (l *EventListener) parseBlock(height uint64) ([]relayer.Message, error) {
+func (l *EventListener) parseBlock(fromHeight, toHeight uint64) ([]relayer.Message, error) {
 	l.logger.Info("Parsing block", map[string]any{
-		"height": fmt.Sprintf("%v", height),
+		"fromHeight": fmt.Sprintf("%v", fromHeight),
+		"toHeight":   fmt.Sprintf("%v", toHeight),
 	})
 
 	ctx, cancel := context.WithTimeout(l.ctx, l.client.timeout)
@@ -217,40 +270,24 @@ func (l *EventListener) parseBlock(height uint64) ([]relayer.Message, error) {
 
 	msgs := []relayer.Message{}
 
-	block := new(big.Int).SetUint64(height)
 	query := ethereum.FilterQuery{
-		FromBlock: block,
-		ToBlock:   block,
-		Addresses: []common.Address{common.HexToAddress(l.client.contract.Address)},
+		FromBlock: new(big.Int).SetUint64(fromHeight),
+		ToBlock:   new(big.Int).SetUint64(toHeight),
+		Addresses: []ethcommon.Address{ethcommon.HexToAddress(l.client.contract.Address)},
 		Topics:    EventTopics,
 	}
 
 	// 获取区块日志，失败重试
-	var rawLogs []types.Log
-	var err error
-	for i := range 3 {
-		rawLogs, err = l.client.client.FilterLogs(ctx, query)
-		if err == nil {
-			break
-		}
-
-		// 记录重试日志
-		l.logger.Warn("Retry filterLogs", map[string]any{
-			"height": fmt.Sprintf("%v", height),
-			"retry":  i + 1,
-			"error":  err.Error(),
-		})
-
-		time.Sleep(3 * time.Second) // 等待3秒后重试
-	}
+	rawLogs, err := l.client.client.FilterLogs(ctx, query)
 	if err != nil {
 		return nil, fmt.Errorf("filter logs failed: %w", err)
 	}
 
 	if len(rawLogs) > 0 {
 		l.logger.Info("Found events", map[string]any{
-			"height": fmt.Sprintf("%v", height),
-			"count":  len(rawLogs),
+			"fromHeight": fmt.Sprintf("%v", fromHeight),
+			"toHeight":   fmt.Sprintf("%v", toHeight),
+			"count":      len(rawLogs),
 		})
 	}
 
@@ -311,7 +348,7 @@ func (l *EventListener) parseAddBridgeTokenEvent(rawLog types.Log) (*relayer.Add
 		return nil, fmt.Errorf("invalid AddBridgeTokenEvent: not enough topics")
 	}
 
-	tokenContract := common.BytesToAddress(rawLog.Topics[1].Bytes()).Hex()
+	tokenContract := ethcommon.BytesToAddress(rawLog.Topics[1].Bytes()).Hex()
 	event := l.client.contract.ABI.Events["AddBridgeTokenEvent"]
 	values, err := event.Inputs.NonIndexed().Unpack(rawLog.Data)
 	if err != nil {
@@ -365,9 +402,9 @@ func (l *EventListener) parseSendToMeEvent(rawLog types.Log) (*relayer.SendToMeM
 		return nil, fmt.Errorf("failed to unpack SendToMeEvent data: %w", err)
 	}
 
-	tokenContract := common.BytesToAddress(rawLog.Topics[1].Bytes()).Hex()
-	sender := common.BytesToAddress(rawLog.Topics[2].Bytes()).Hex()
-	receiverAddr := common.BytesToAddress(rawLog.Topics[3].Bytes())
+	tokenContract := ethcommon.BytesToAddress(rawLog.Topics[1].Bytes()).Hex()
+	sender := ethcommon.BytesToAddress(rawLog.Topics[2].Bytes()).Hex()
+	receiverAddr := ethcommon.BytesToAddress(rawLog.Topics[3].Bytes())
 	amount := values[0].(*big.Int)
 	eventNonce := values[1].(*big.Int)
 
@@ -425,7 +462,7 @@ func (l *EventListener) parseRelayerSetUpdatedEvent(rawLog types.Log) (*relayer.
 	}
 
 	eventNonce := values[0].(*big.Int).Uint64()
-	RawRelayers := values[1].([]common.Address)
+	RawRelayers := values[1].([]ethcommon.Address)
 	Rawpowers := values[2].([]*big.Int)
 
 	relayers := make([]string, len(RawRelayers))
@@ -479,7 +516,7 @@ func (l *EventListener) parseTransactionBatchExecutedEvent(rawLog types.Log) (*r
 	}
 
 	batchNonce := new(big.Int).SetBytes(rawLog.Topics[1].Bytes()).Uint64()
-	tokenContract := common.BytesToAddress(rawLog.Topics[2].Bytes()).Hex()
+	tokenContract := ethcommon.BytesToAddress(rawLog.Topics[2].Bytes()).Hex()
 
 	event := l.client.contract.ABI.Events["TransactionBatchExecutedEvent"]
 	values, err := event.Inputs.NonIndexed().Unpack(rawLog.Data)

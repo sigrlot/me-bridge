@@ -45,6 +45,7 @@ var (
 	msgSigner   *key.ECDSASigner
 	msgVerifier *key.ECDSAVerifier
 	server      *Server
+	serverType  = "tcp"
 	serverURI   = "localhost:8081"
 )
 
@@ -73,7 +74,7 @@ func TestMain(m *testing.M) {
 	}
 
 	// 创建 GRPC 服务器
-	server, err = NewServer(serverURI, rawSigner, msgVerifier, txRestriction)
+	server, err = NewServer(serverType, serverURI, rawSigner, msgVerifier, txRestriction)
 	if err != nil {
 		panic(fmt.Errorf("Failed to create GRPC server: %w", err))
 	}

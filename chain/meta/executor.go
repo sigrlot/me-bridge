@@ -5,16 +5,16 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math/big"
+	"os"
 	"strings"
 
 	cosmostypes "github.com/cosmos/cosmos-sdk/types"
 	"github.com/st-chain/me-bridge/chain"
+	"github.com/st-chain/me-bridge/common"
 	briderr "github.com/st-chain/me-bridge/errors"
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/relayer"
 	sign "github.com/st-chain/me-bridge/signer"
-	"github.com/st-chain/me-bridge/types"
-	"github.com/st-chain/me-bridge/utils/address"
 	gravitypes "github.com/st-chain/me-hub/x/gravity/types"
 )
 
@@ -148,24 +148,28 @@ func (e *TransactionExecutor) Execute(msg relayer.Message) error {
 	ctx, cancel := context.WithTimeout(e.ctx, e.client.timeout)
 	defer cancel()
 
+	var err error
 	switch m := msg.(type) {
 	case *relayer.RelaySetConfirmMsg:
-		return e.executeRelayerSetConfirmMsg(ctx, m)
+		err = e.executeRelayerSetConfirmMsg(ctx, m)
 	case *relayer.RelayerSetUpdateClaimMsg:
-		return e.executeRelayerSetUpdateClaimMsg(ctx, m)
+		err = e.executeRelayerSetUpdateClaimMsg(ctx, m)
 	case *relayer.AddBridgeTokenMsg:
-		return e.executeAddBridgeTokenMsg(ctx, m)
+		err = e.executeAddBridgeTokenMsg(ctx, m)
 	case *relayer.SendToMeMsg:
-		return e.executeSendToMeMsg(ctx, m)
+		err = e.executeSendToMeMsg(ctx, m)
 	case *relayer.CreateBatchMsg:
-		return e.executeCreateBatchMsg(ctx, m)
+		err = e.executeCreateBatchMsg(ctx, m)
 	case *relayer.BatchConfirmMsg:
-		return e.executeOutgoingBatchConfirmMsg(ctx, m)
+		err = e.executeOutgoingBatchConfirmMsg(ctx, m)
 	case *relayer.OutgoingBatchClaimMsg:
-		return e.executeOutgoingBatchClaimMsg(ctx, m)
+		err = e.executeOutgoingBatchClaimMsg(ctx, m)
 	default:
-		return fmt.Errorf("unsupported message type: %T", msg)
+		err = fmt.Errorf("unsupported message type: %T", msg)
 	}
+
+	// 处理非业务层面导致的交易错误
+	return e.client.HandleTxError(err)
 }
 
 func (e *TransactionExecutor) executeRelayerSetConfirmMsg(ctx context.Context, msg *relayer.RelaySetConfirmMsg) error {
@@ -244,6 +248,8 @@ func (e *TransactionExecutor) executeRelayerSetConfirmMsg(ctx context.Context, m
 			})
 			return nil
 		}
+		// 存在缺漏的消息（通常为链上交易失败引起），需要删除本地块高缓存，从链上状态恢复
+		// TODO: 按链上逻辑，交易可以通过？
 
 		e.logger.Error("Failed to send ConfirmRelaySetMsg transaction", map[string]any{
 			"error": err.Error(),
@@ -310,12 +316,20 @@ func (e *TransactionExecutor) executeRelayerSetUpdateClaimMsg(ctx context.Contex
 	txHash, err := e.client.SendTx(signDoc, e.signer)
 	if err != nil {
 		// 已经中继过该消息
-		if ok, _ := briderr.AssetEventNonceTooLow(err); ok {
+		if briderr.AssetEventNonceTooLow(err) {
 			e.logger.Warn("Relayer set update claim already exists, skipping execute", map[string]any{
 				"eventNonce":      msg.EventNonce,
 				"relayerSetNonce": msg.RelayerSetNonce,
 			})
 			return nil
+		}
+		// 存在缺漏的消息（通常为链上交易失败引起），需要删除本地块高缓存，从链上状态恢复
+		if briderr.AssetEventNonceTooHeight(err) {
+			e.logger.Warn("Relayer set update claim failed due to nonce too high, clearing local height cache", map[string]any{
+				"eventNonce":      msg.EventNonce,
+				"relayerSetNonce": msg.RelayerSetNonce,
+			})
+			os.Remove(CachePath) // 删除本地块高缓存
 		}
 
 		e.logger.Error("Failed to build RelayerSetUpdateClaimMsg transaction", map[string]any{
@@ -378,12 +392,20 @@ func (e *TransactionExecutor) executeAddBridgeTokenMsg(ctx context.Context, msg 
 	txHash, err := e.client.SendTx(signDoc, e.signer)
 	if err != nil {
 		// 已经中继过该消息
-		if ok, _ := briderr.AssetEventNonceTooLow(err); ok {
+		if briderr.AssetEventNonceTooLow(err) {
 			e.logger.Warn("Bridge token claim already exists, skipping execute", map[string]any{
 				"eventNonce":    msg.EventNonce,
 				"tokenContract": msg.TokenContract,
 			})
 			return nil
+		}
+		// 存在缺漏的消息（通常为链上交易失败引起），需要删除本地块高缓存，从链上状态恢复
+		if briderr.AssetEventNonceTooHeight(err) {
+			e.logger.Warn("Relayer set update claim failed due to nonce too high, clearing local height cache", map[string]any{
+				"eventNonce":    msg.EventNonce,
+				"tokenContract": msg.TokenContract,
+			})
+			os.Remove(CachePath) // 删除本地块高缓存
 		}
 
 		e.logger.Error("Failed to build AddBridgeTokenMsg transaction", map[string]any{
@@ -453,12 +475,20 @@ func (e *TransactionExecutor) executeSendToMeMsg(ctx context.Context, msg *relay
 	txHash, err := e.client.SendTx(signDoc, e.signer)
 	if err != nil {
 		// 已经中继过该消息，跳过执行
-		if ok, _ := briderr.AssetEventNonceTooLow(err); ok {
+		if briderr.AssetEventNonceTooLow(err) {
 			e.logger.Warn("SendToMe claim already exists, skipping execute", map[string]any{
 				"eventNonce":    msg.EventNonce,
 				"tokenContract": msg.TokenContract,
 			})
 			return nil
+		}
+		// 存在缺漏的消息（通常为链上交易失败引起），需要删除本地块高缓存，从链上状态恢复
+		if briderr.AssetEventNonceTooHeight(err) {
+			e.logger.Warn("SendToMe claim failed due to nonce too high, clearing local height cache", map[string]any{
+				"eventNonce":    msg.EventNonce,
+				"tokenContract": msg.TokenContract,
+			})
+			os.Remove(CachePath) // 删除本地块高缓存
 		}
 
 		e.logger.Error("Failed to build SendToMeMsg transaction", map[string]any{
@@ -494,7 +524,7 @@ func (e *TransactionExecutor) executeCreateBatchMsg(ctx context.Context, msg *re
 		"token":   msg.Token,
 	})
 
-	token := types.GetNetToken(msg.Network)
+	token := common.GetNetToken(msg.Network)
 
 	// 计算最低费用
 	// TODO: 和产品确定具体收费策略
@@ -529,10 +559,10 @@ func (e *TransactionExecutor) executeCreateBatchMsg(ctx context.Context, msg *re
 	gravityMsg := &gravitypes.MsgRequestBatch{
 		Sender:     e.signer.CosethAddress().String(),
 		Denom:      msg.Token,
-		MinimumFee: cosmostypes.NewIntFromBigInt(types.ToSmallestAmount(token, minFee)),
+		MinimumFee: cosmostypes.NewIntFromBigInt(common.ToSmallestAmount(token, minFee)),
 		FeeReceive: feeReceive,
 		ChainName:  msg.Network,
-		BaseFee:    cosmostypes.NewIntFromBigInt(types.ToSmallestAmount(token, big.NewFloat(5))),
+		BaseFee:    cosmostypes.NewIntFromBigInt(common.ToSmallestAmount(token, big.NewFloat(5))),
 	}
 
 	// 构建交易
@@ -639,7 +669,7 @@ func (e *TransactionExecutor) executeOutgoingBatchConfirmMsg(ctx context.Context
 			return fmt.Errorf("failed to sign batch data: %w", err)
 		}
 		addrbyte := tronSigner.TronAddress().Bytes()
-		externalAddress = address.BytesToTronBase58(addrbyte)
+		externalAddress = common.BytesToTronBase58(addrbyte)
 	default:
 		return fmt.Errorf("unsupported network: %s", msg.Network)
 	}
@@ -736,13 +766,22 @@ func (e *TransactionExecutor) executeOutgoingBatchClaimMsg(ctx context.Context, 
 	txHash, err := e.client.SendTx(signDoc, e.signer)
 	if err != nil {
 		// 已经中继过该消息
-		if ok, _ := briderr.AssetEventNonceTooLow(err); ok {
+		if briderr.AssetEventNonceTooLow(err) {
 			e.logger.Warn("Outgoing batch claim already exists, skipping execute", map[string]any{
 				"eventNonce":    msg.EventNonce,
 				"batchNonce":    msg.BatchNonce,
 				"tokenContract": msg.TokenContract,
 			})
 			return nil
+		}
+		// 存在缺漏的消息（通常为链上交易失败引起），需要删除本地块高缓存，从链上状态恢复
+		if briderr.AssetEventNonceTooHeight(err) {
+			e.logger.Warn("Outgoing batch claim failed due to nonce too high, clearing local height cache", map[string]any{
+				"eventNonce":    msg.EventNonce,
+				"batchNonce":    msg.BatchNonce,
+				"tokenContract": msg.TokenContract,
+			})
+			os.Remove(CachePath) // 删除本地块高缓存
 		}
 
 		e.logger.Error("Failed to build OutgoingBatchClaimMsg transaction", map[string]any{

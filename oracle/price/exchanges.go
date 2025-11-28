@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/st-chain/me-bridge/types"
+	"github.com/st-chain/me-bridge/common"
 )
 
 var DefaultTimeout = 30 * time.Second
@@ -21,7 +21,7 @@ type Exchange interface {
 	Name() string
 
 	// GetPrice 获取指定代币的USDT价格
-	GetPrice(ctx context.Context, token types.TokenType) (*PricePoint, error)
+	GetPrice(ctx context.Context, token common.TokenType) (*PricePoint, error)
 
 	// IsHealthy 检查交易所API健康状态
 	IsHealthy(ctx context.Context) bool
@@ -32,8 +32,8 @@ type BaseExchange struct {
 	name      string
 	baseURL   string
 	apiKey    string
-	weight    float64                    // 基础权重
-	coinPairs map[types.TokenType]string // 代币对应的USDT交易对名称
+	weight    float64                     // 基础权重
+	coinPairs map[common.TokenType]string // 代币对应的USDT交易对名称
 	timeout   time.Duration
 	client    *http.Client
 }
@@ -55,9 +55,9 @@ func NewBinanceExchange(weight float64) *BinanceExchange {
 			baseURL: "https://api.binance.com",
 			apiKey:  "",
 			weight:  weight,
-			coinPairs: map[types.TokenType]string{
-				types.TokenTRON: "TRXUSDT",
-				types.TokenBNB:  "BNBUSDT",
+			coinPairs: map[common.TokenType]string{
+				common.TokenTRON: "TRXUSDT",
+				common.TokenBNB:  "BNBUSDT",
 			},
 			timeout: DefaultTimeout,
 			client: &http.Client{
@@ -67,7 +67,7 @@ func NewBinanceExchange(weight float64) *BinanceExchange {
 	}
 }
 
-func (e *BinanceExchange) GetPrice(ctx context.Context, token types.TokenType) (*PricePoint, error) {
+func (e *BinanceExchange) GetPrice(ctx context.Context, token common.TokenType) (*PricePoint, error) {
 	symbol := e.coinPairs[token]
 	url := fmt.Sprintf("%s/api/v3/ticker/price?symbol=%s", e.baseURL, symbol)
 
@@ -138,9 +138,9 @@ func NewOKXExchange(weight float64) *OKXExchange {
 			baseURL: "https://www.okx.com",
 			apiKey:  "",
 			weight:  weight,
-			coinPairs: map[types.TokenType]string{
-				types.TokenTRON: "TRX-USDT",
-				types.TokenBNB:  "BNB-USDT",
+			coinPairs: map[common.TokenType]string{
+				common.TokenTRON: "TRX-USDT",
+				common.TokenBNB:  "BNB-USDT",
 			},
 			timeout: DefaultTimeout,
 			client: &http.Client{
@@ -150,7 +150,7 @@ func NewOKXExchange(weight float64) *OKXExchange {
 	}
 }
 
-func (e *OKXExchange) GetPrice(ctx context.Context, token types.TokenType) (*PricePoint, error) {
+func (e *OKXExchange) GetPrice(ctx context.Context, token common.TokenType) (*PricePoint, error) {
 	instId := e.coinPairs[token]
 	url := fmt.Sprintf("%s/api/v5/market/ticker?instId=%s", e.baseURL, instId)
 
@@ -236,9 +236,9 @@ func NewHuobiExchange(weight float64) *HuobiExchange {
 			baseURL: "https://api.huobi.pro",
 			apiKey:  "",
 			weight:  weight,
-			coinPairs: map[types.TokenType]string{
-				types.TokenTRON: "trxusdt",
-				types.TokenBNB:  "bnbusdt",
+			coinPairs: map[common.TokenType]string{
+				common.TokenTRON: "trxusdt",
+				common.TokenBNB:  "bnbusdt",
 			},
 			timeout: DefaultTimeout,
 			client: &http.Client{
@@ -248,7 +248,7 @@ func NewHuobiExchange(weight float64) *HuobiExchange {
 	}
 }
 
-func (e *HuobiExchange) GetPrice(ctx context.Context, token types.TokenType) (*PricePoint, error) {
+func (e *HuobiExchange) GetPrice(ctx context.Context, token common.TokenType) (*PricePoint, error) {
 	symbol := e.coinPairs[token]
 	url := fmt.Sprintf("%s/market/detail/merged?symbol=%s", e.baseURL, symbol)
 
@@ -326,9 +326,9 @@ func NewUniswapExchange(weight float64) *UniswapExchange {
 			baseURL: "https://api.thegraph.com/subgraphs/name/uniswap/uniswap-v3",
 			apiKey:  "",
 			weight:  weight,
-			coinPairs: map[types.TokenType]string{
-				types.TokenTRON: "", // 需要在以太坊上有对应的代币地址
-				types.TokenBNB:  "", // 需要在以太坊上有对应的代币地址
+			coinPairs: map[common.TokenType]string{
+				common.TokenTRON: "", // 需要在以太坊上有对应的代币地址
+				common.TokenBNB:  "", // 需要在以太坊上有对应的代币地址
 			},
 			timeout: DefaultTimeout,
 			client: &http.Client{
@@ -338,7 +338,7 @@ func NewUniswapExchange(weight float64) *UniswapExchange {
 	}
 }
 
-func (e *UniswapExchange) GetPrice(ctx context.Context, token types.TokenType) (*PricePoint, error) {
+func (e *UniswapExchange) GetPrice(ctx context.Context, token common.TokenType) (*PricePoint, error) {
 	tokenAddress := e.coinPairs[token]
 	if tokenAddress == "" {
 		return nil, fmt.Errorf("unsupported token for Uniswap: %s", token)

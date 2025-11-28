@@ -11,7 +11,7 @@ import (
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/evmos/ethermint/crypto/ethsecp256k1"
-	"github.com/st-chain/me-bridge/utils"
+	"github.com/st-chain/me-bridge/common"
 
 	gravitypes "github.com/st-chain/me-hub/x/gravity/types"
 )
@@ -62,7 +62,7 @@ func MeToBscTransactionExample() error {
 	fmt.Printf("  Chain Name:   %s\n\n", chainName)
 
 	// 创建 gRPC 连接
-	conn, err := utils.NewGrpcClient(rpcURL, 30*time.Second)
+	conn, err := common.NewGrpcClient(rpcURL, 30*time.Second)
 	if err != nil {
 		return fmt.Errorf("failed to create gRPC connection: %w", err)
 	}

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ethereum/go-ethereum/accounts/abi"
+	"github.com/ethereum/go-ethereum/ethclient"
 	tronaddr "github.com/fbsobreira/gotron-sdk/pkg/address"
 	"github.com/fbsobreira/gotron-sdk/pkg/proto/api"
 	"github.com/fbsobreira/gotron-sdk/pkg/proto/core"
@@ -18,10 +19,12 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/st-chain/me-bridge/chain"
+	"github.com/st-chain/me-bridge/common"
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/signer"
-	"github.com/st-chain/me-bridge/utils"
 )
+
+var BlockTime = 3 * time.Second // TRON 平均出块时间
 
 var _ chain.Client = (*Client)(nil)
 
@@ -30,11 +33,14 @@ type Client struct {
 	name          string
 	network       string
 	chainID       *big.Int
+	rpcuri        string
+	grpcuri       string
 	currentHeight atomic.Uint64
 
-	grpcURI  string
-	grpcConn *grpc.ClientConn
-	client   api.WalletClient
+	grpcConn   *grpc.ClientConn
+	grpcClient api.WalletClient
+	rpcClient  *ethclient.Client // 用于事件订阅(兼容以太坊事件过滤接口)
+
 	contract *Contract
 	timeout  time.Duration
 
@@ -50,7 +56,8 @@ func NewClient(
 	name string,
 	network string,
 	chainID *big.Int,
-	grpcURI string,
+	rpcuri string,
+	grpcuri string,
 	contractAddr string,
 	timeout time.Duration,
 ) *Client {
@@ -62,7 +69,8 @@ func NewClient(
 		name:     name,
 		network:  network,
 		chainID:  chainID,
-		grpcURI:  grpcURI,
+		rpcuri:   rpcuri,
+		grpcuri:  grpcuri,
 		contract: NewContract(contractAddr, DefaultContractABI),
 		timeout:  timeout,
 		logger:   log.WithComponent(fmt.Sprintf("tron-client(%s)", name)),
@@ -76,13 +84,20 @@ func (c *Client) Init() error {
 	})
 	c.ctx, c.cancel = context.WithCancel(context.Background())
 
-	// 连接 Tron 节点
-	grpcConn, err := utils.NewGrpcClient(c.grpcURI, c.timeout)
+	// 创建rpc客户端
+	client, err := ethclient.Dial(c.rpcuri)
+	if err != nil {
+		return fmt.Errorf("failed to dial client: %w", err)
+	}
+	c.rpcClient = client
+
+	// 创建grpc客户端
+	grpcConn, err := common.NewGrpcClient(c.grpcuri, c.timeout)
 	if err != nil {
 		return fmt.Errorf("failed to dial tron node: %w", err)
 	}
 	c.grpcConn = grpcConn
-	c.client = api.NewWalletClient(grpcConn)
+	c.grpcClient = api.NewWalletClient(grpcConn)
 
 	// 启动监控循环
 	if err := c.updateState(); err != nil {
@@ -109,7 +124,7 @@ func (c *Client) updateLoop() {
 	go func() {
 		defer c.wg.Done()
 
-		ticker := time.NewTicker(3 * time.Second)
+		ticker := time.NewTicker(BlockTime * 5)
 		defer ticker.Stop()
 
 		for {
@@ -131,7 +146,7 @@ func (c *Client) updateState() error {
 	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
 	defer cancel()
 
-	block, err := c.client.GetNowBlock2(ctx, &api.EmptyMessage{})
+	block, err := c.grpcClient.GetNowBlock2(ctx, &api.EmptyMessage{})
 	if err != nil {
 		c.logger.Warn("Failed to update latest height", map[string]any{"error": err.Error()})
 		return fmt.Errorf("failed to get latest block: %w", err)
@@ -140,7 +155,7 @@ func (c *Client) updateState() error {
 	height := uint64(block.GetBlockHeader().GetRawData().GetNumber())
 	c.currentHeight.Store(height)
 
-	c.logger.Debug("Block height updated", map[string]any{"height": fmt.Sprintf("%v", height)})
+	c.logger.Debug("Update latest block height", map[string]any{"height": fmt.Sprintf("%v", height)})
 
 	return nil
 }
@@ -176,7 +191,7 @@ func (c *Client) GetBalance(addr tronaddr.Address) (*big.Int, error) {
 	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
 	defer cancel()
 
-	account, err := c.client.GetAccount(ctx, &core.Account{Address: addr.Bytes()})
+	account, err := c.grpcClient.GetAccount(ctx, &core.Account{Address: addr.Bytes()})
 	if err != nil {
 		return nil, fmt.Errorf("failed to get account: %w", err)
 	}
@@ -189,7 +204,50 @@ func (c *Client) GetAccountResource(addr tronaddr.Address) (*api.AccountResource
 	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
 	defer cancel()
 
-	return c.client.GetAccountResource(ctx, &core.Account{Address: addr.Bytes()})
+	return c.grpcClient.GetAccountResource(ctx, &core.Account{Address: addr.Bytes()})
+}
+
+// GetLastRelayerSetNonce 获取合约中的lastRelayerSetNonce值
+func (c *Client) GetLastRelayerSetNonce() (*big.Int, error) {
+	// 构造调用数据
+	data, err := c.contract.ABI.Pack("state_lastRelayerSetNonce")
+	if err != nil {
+		return nil, fmt.Errorf("failed to pack call data: %w", err)
+	}
+
+	// 触发常量合约调用
+	from := tronaddr.Address{} // 常量调用不需要from地址
+	contractAddr, err := tronaddr.Base58ToAddress(c.contract.Address)
+	if err != nil {
+		return nil, fmt.Errorf("failed to decode contract address: %w", err)
+	}
+
+	result, err := c.TriggerConstantContract(from, contractAddr, data)
+	if err != nil {
+		return nil, fmt.Errorf("failed to trigger constant contract: %w", err)
+	}
+
+	if result.Result == nil || !result.Result.Result {
+		msg := "unknown error"
+		if result.Result != nil {
+			msg = string(result.Result.GetMessage())
+		}
+		return nil, fmt.Errorf("constant contract call failed: %s", msg)
+	}
+
+	// 检查合约执行结果
+	if len(result.ConstantResult) == 0 {
+		return nil, fmt.Errorf("no constant result returned")
+	}
+
+	// 解包结果
+	var nonce *big.Int
+	err = c.contract.ABI.UnpackIntoInterface(&nonce, "state_lastRelayerSetNonce", result.ConstantResult[0])
+	if err != nil {
+		return nil, fmt.Errorf("failed to unpack result: %w", err)
+	}
+
+	return nonce, nil
 }
 
 // TriggerConstantContract 触发常量合约
@@ -206,7 +264,7 @@ func (c *Client) TriggerConstantContract(
 		ContractAddress: contract.Bytes(),
 		Data:            data,
 	}
-	return c.client.TriggerConstantContract(ctx, tx)
+	return c.grpcClient.TriggerConstantContract(ctx, tx)
 }
 
 // TriggerContract 触发合约
@@ -223,7 +281,7 @@ func (c *Client) TriggerContract(
 		ContractAddress: contract.Bytes(),
 		Data:            data,
 	}
-	return c.client.TriggerContract(ctx, tx)
+	return c.grpcClient.TriggerContract(ctx, tx)
 }
 
 // BuildTx 构建未签名的交易
@@ -233,10 +291,21 @@ func (c *Client) BuildTx(from tronaddr.Address, data []byte) (*api.TransactionEx
 		return nil, fmt.Errorf("failed to decode contract address: %w", err)
 	}
 
-	// 预执行交易
-	constantResult, err := c.TriggerConstantContract(from, contractAddr, data)
+	// 包装模拟执行
+	simulateTx := func() (*api.TransactionExtention, error) {
+		return c.TriggerConstantContract(from, contractAddr, data)
+	}
+
+	// 重试模拟执行
+	// 注意：当前业务不存在pengding交易导致预估失败的问题，不需要重试
+	constantResult, err := common.ConditionRetry(
+		1,
+		BlockTime+1*time.Second,
+		simulateTx,
+		nil,
+	)
 	if err != nil {
-		return nil, fmt.Errorf("contract call failed: %w", err)
+		return nil, fmt.Errorf("transaction simulation failed: %w", err)
 	}
 	result := string(constantResult.Result.GetMessage())
 
@@ -294,7 +363,7 @@ func (c *Client) SendTx(txExt *api.TransactionExtention, sign signer.TronSigner)
 	}
 
 	// 广播交易
-	result, err := c.client.BroadcastTransaction(ctx, signedTx)
+	result, err := c.grpcClient.BroadcastTransaction(ctx, signedTx)
 	if err != nil {
 		return "", fmt.Errorf("failed to broadcast transaction: %w", err)
 	}
@@ -328,7 +397,7 @@ func (c *Client) WaitTransactionInfo(txHash string, timeout time.Duration) (*cor
 
 	for {
 		// 查询交易信息
-		transactionInfo, err := c.client.GetTransactionInfoById(ctx, &api.BytesMessage{Value: hash})
+		transactionInfo, err := c.grpcClient.GetTransactionInfoById(ctx, &api.BytesMessage{Value: hash})
 		if err == nil && transactionInfo.Receipt != nil {
 			return transactionInfo, nil
 		}
@@ -354,4 +423,17 @@ func (c *Client) CheckTransaction(trackedTx *chain.TrackedTx, timeout time.Durat
 	}
 
 	return nil
+}
+
+// HandleTxError 处理非业务问题导致的交易错误
+func (c *Client) HandleTxError(err error) error {
+	// 处理跨链nonce过高错误
+	// 原因1：预估交易时，交易池中存在未确认交易，导致nonce过高
+	// 原因2: 本地缓存的区块高度过高，导致nonce过高 （监听器预估交易成功并更新了本地块高缓存，但是交易在实际执行时失败）
+	// if errors.AssetEventNonceTooHeight(err) {
+	// 	c.logger.Warn("Transaction failed due to nonce too high, clearing local height cache", map[string]any{})
+	// 	os.Remove(CachePath) // 删除本地块高缓存
+	// }
+
+	return err
 }

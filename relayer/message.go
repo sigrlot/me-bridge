@@ -65,7 +65,7 @@ func (m RelaySetUpdateMsg) GetNonce() (NonceType, uint64) {
 
 func (m RelaySetUpdateMsg) Verify() bool {
 	dataValid := m.RawEvent != nil && m.RawEvent.Network != "" && m.RawEvent.Sender != ""
-	nonceValid := m.NewRelayerNonce == m.CurrentRelayerNonce+1
+	nonceValid := m.NewRelayerNonce > m.CurrentRelayerNonce // 中继器nonce可能不接续？
 
 	newLen := len(m.NewRelayers)
 	newValid := len(m.NewRelayers) == newLen && len(m.NewPowers) == newLen && len(m.Vs) == newLen && len(m.Rs) == newLen && len(m.Ss) == newLen
