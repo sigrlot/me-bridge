@@ -60,6 +60,8 @@ type Client struct {
 	tx      tx.ServiceClient
 	bank    banktypes.QueryClient
 
+	insimulateTime time.Time
+
 	ctx    context.Context
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
@@ -357,7 +359,7 @@ func (c *Client) SendTx(signDoc *tx.SignDoc, sign signer.CosethSigner) (string, 
 	// 模拟交易
 	// 重要: 仅在节点累计数量小于阈值时（节点低负载）进行交易预执行，并减少对节点性能影响
 	// 重要：存在未确认交易时，预执行会抛出跨链nonce未连续的错误，合理跳过预执行可以降低报错频率
-	if c.pendingTxCount.Load() <= 0 {
+	if c.pendingTxCount.Load() <= 0 || time.Since(c.insimulateTime) > BlockTime {
 		// 包装模拟执行
 		simulateTx := func() (any, error) {
 			return nil, c.SimulateTx(txBytes)
@@ -371,6 +373,10 @@ func (c *Client) SendTx(signDoc *tx.SignDoc, sign signer.CosethSigner) (string, 
 			simulateTx,
 			errors.AssetEventNonceTooHeight,
 		); err != nil {
+			if errors.AssetEventNonceTooHeight(err) {
+				c.logger.Warn("Transaction simulation failed due to nonce too high, skipping further simulations temporarily")
+				c.insimulateTime = time.Now()
+			}
 			return "", fmt.Errorf("transaction simulation failed: %w", err)
 		}
 	}

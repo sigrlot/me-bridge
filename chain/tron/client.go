@@ -20,7 +20,6 @@ import (
 
 	"github.com/st-chain/me-bridge/chain"
 	"github.com/st-chain/me-bridge/common"
-	"github.com/st-chain/me-bridge/errors"
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/signer"
 )
@@ -298,12 +297,12 @@ func (c *Client) BuildTx(from tronaddr.Address, data []byte) (*api.TransactionEx
 	}
 
 	// 重试模拟执行
-	// TODO: 错误判断逻辑属于业务层面，需要拆分签名和交易发送逻辑
+	// 注意：当前业务不存在pengding交易导致预估失败的问题，不需要重试
 	constantResult, err := common.ConditionRetry(
-		3,
+		1,
 		BlockTime+1*time.Second,
 		simulateTx,
-		errors.AssetEventNonceTooHeight,
+		nil,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("transaction simulation failed: %w", err)
