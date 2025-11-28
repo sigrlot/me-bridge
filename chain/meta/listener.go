@@ -13,7 +13,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	rpctypes "github.com/cometbft/cometbft/rpc/core/types"
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/relayer"
 	"github.com/st-chain/me-bridge/utils"
@@ -180,8 +179,11 @@ func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 				// 解析间隔时间
 				time.Sleep(l.parseInterval)
 
-				// 解析单个区块
-				msgs, err := l.parseBlock(int64(parseHeight))
+				// 批量解析区块，失败重试
+				parseBlock := func() ([]relayer.Message, error) {
+					return l.parseBlock(int64(parseHeight))
+				}
+				msgs, err := utils.ConditionRetry(3, 3*time.Second, parseBlock, nil)
 				if err != nil {
 					strerr := err.Error()
 
@@ -258,24 +260,8 @@ func (l *EventListener) parseBlock(height int64) ([]relayer.Message, error) {
 
 	msgs := []relayer.Message{}
 
-	// 获取区块，失败重试
-	var block *rpctypes.ResultBlock
-	var err error
-	for i := range 3 {
-		block, err = l.client.rpcClient.Block(ctx, &height)
-		if err == nil && block.Block != nil {
-			break
-		}
-
-		// 记录重试日志
-		l.logger.Warn("Retry fetch block", map[string]any{
-			"height": fmt.Sprintf("%v", height),
-			"retry":  i + 1,
-			"error":  err.Error(),
-		})
-
-		time.Sleep(3 * time.Second) // 等待3秒后重试
-	}
+	// 获取区块
+	block, err := l.client.rpcClient.Block(ctx, &height)
 	if err != nil {
 		return nil, fmt.Errorf("fetch block failed: %w", err)
 	}
@@ -283,24 +269,10 @@ func (l *EventListener) parseBlock(height int64) ([]relayer.Message, error) {
 	// 解析区块中的所有交易
 	for _, tx := range block.Block.Data.Txs {
 
-		// 查询交易，失败重试
-		var txResult *rpctypes.ResultTx
-		var err error
-		for i := range 3 {
-			txResult, err = l.client.rpcClient.Tx(ctx, tx.Hash(), true)
-			if err == nil {
-				break
-			}
-
-			// 记录重试日志
-			l.logger.Warn("Failed to fetch transaction, retrying...", map[string]any{
-				"height": fmt.Sprintf("%v", height),
-				"txHash": fmt.Sprintf("%X", tx.Hash()),
-				"retry":  i + 1,
-				"error":  err.Error(),
-			})
-
-			time.Sleep(3 * time.Second) // 等待3秒后重试
+		// 查询交易
+		txResult, err := l.client.rpcClient.Tx(ctx, tx.Hash(), true)
+		if err != nil {
+			return nil, fmt.Errorf("fetch tx failed: %w", err)
 		}
 
 		// 解析交易中的事件

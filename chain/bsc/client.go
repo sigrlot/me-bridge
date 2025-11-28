@@ -4,14 +4,12 @@ import (
 	"context"
 	"fmt"
 	"math/big"
-	"os"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/common"
-	"github.com/ethereum/go-ethereum/core/types"
 	ethtypes "github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/ethclient"
 
@@ -221,6 +219,39 @@ func (c *Client) GetNonce(address string) (uint64, error) {
 	return c.client.PendingNonceAt(ctx, common.HexToAddress(address))
 }
 
+// GetLastRelayerSetNonce 获取合约中的lastRelayerSetNonce值
+func (c *Client) GetLastRelayerSetNonce() (*big.Int, error) {
+	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
+	defer cancel()
+
+	// 构造调用数据
+	data, err := c.contract.ABI.Pack("state_lastRelayerSetNonce")
+	if err != nil {
+		return nil, fmt.Errorf("failed to pack call data: %w", err)
+	}
+
+	// 调用合约
+	contractAddr := common.HexToAddress(c.contract.Address)
+	msg := ethereum.CallMsg{
+		To:   &contractAddr,
+		Data: data,
+	}
+
+	result, err := c.client.CallContract(ctx, msg, nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to call contract: %w", err)
+	}
+
+	// 解包结果
+	var nonce *big.Int
+	err = c.contract.ABI.UnpackIntoInterface(&nonce, "state_lastRelayerSetNonce", result)
+	if err != nil {
+		return nil, fmt.Errorf("failed to unpack result: %w", err)
+	}
+
+	return nonce, nil
+}
+
 // EstimateGas 预估交易gas
 func (c *Client) EstimateGas(from, to common.Address, data []byte) (uint64, error) {
 	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
@@ -288,7 +319,7 @@ func (c *Client) SendTx(tx *ethtypes.Transaction, sign signer.ETHSigner) error {
 }
 
 // WaitTransactionReceipt 等待交易上链并返回回执
-func (c *Client) WaitTransactionReceipt(txHash common.Hash, timeout time.Duration) (*types.Receipt, error) {
+func (c *Client) WaitTransactionReceipt(txHash common.Hash, timeout time.Duration) (*ethtypes.Receipt, error) {
 	ctx, cancel := context.WithTimeout(c.ctx, timeout)
 	defer cancel()
 
@@ -312,10 +343,11 @@ func (c *Client) CheckTransaction(trackedTx *chain.TrackedTx, timeout time.Durat
 	txHash := common.HexToHash(trackedTx.Hash)
 	receipt, err := c.WaitTransactionReceipt(txHash, timeout)
 	if err != nil {
+		// err = c.HandleTxError(err)  // 从交易回执中无法获取交易具体错误信息，必须再模拟执行，跳过
 		return fmt.Errorf("failed to get transaction receipt: %w", err)
 	}
 
-	if receipt.Status == types.ReceiptStatusSuccessful {
+	if receipt.Status == ethtypes.ReceiptStatusSuccessful {
 		trackedTx.Success = true
 	}
 
@@ -324,14 +356,17 @@ func (c *Client) CheckTransaction(trackedTx *chain.TrackedTx, timeout time.Durat
 
 // HandleTxError 处理非业务问题导致的交易错误
 func (c *Client) HandleTxError(err error) error {
-	// 处理跨链nonce过高错误
-	// 原因1：预估交易时，交易池中存在未确认交易，导致nonce过高
-	// 原因2: 本地缓存的区块高度过高，导致nonce过高 （监听器预估交易成功并更新了本地块高缓存，但是交易在实际执行时失败）
-	// TODO: 待确定是否可以通用
-	if errors.AssetEventNonceTooHeight(err) {
-		c.logger.Warn("Transaction failed due to nonce too high, clearing local height cache", map[string]any{})
-		os.Remove(CachePath) // 删除本地块高缓存
-	}
+	// 已经中继过该消息，跳过执行
+	// if strings.Contains(err.Error(), errors.ErrNewBatchNonceMustBeGreater) {
+	// 	c.logger.Warn("Batch is already exists, ignore error ErrNewBatchNonceMustBeGreater")
+	// 	return nil
+	// }
+
+	// 批次已经超时，跳过执行
+	// if strings.Contains(err.Error(), errors.ErrBatchTimeoutMustBeGreater) {
+	// 	c.logger.Warn("Batch is already timeout, ignore error ErrBatchTimeoutMustBeGreater")
+	// 	return nil
+	// }
 
 	return err
 }

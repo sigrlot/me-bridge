@@ -19,6 +19,7 @@ import (
 
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/relayer"
+	"github.com/st-chain/me-bridge/utils"
 )
 
 // 本地状态缓存文件
@@ -181,9 +182,13 @@ func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 				// 解析间隔时间
 				time.Sleep(l.parseInterval)
 
-				// 解析单个区块
+				// 批量解析区块，失败重试
+				// TODO: 增加仅网络原因失败重试的条件
 				toHeight := min(fromHeight+heightBatch-1, latestHeight)
-				msgs, err := l.parseBlock(fromHeight, toHeight)
+				parseBlock := func() ([]relayer.Message, error) {
+					return l.parseBlock(fromHeight, toHeight)
+				}
+				msgs, err := utils.ConditionRetry(3, 3*time.Second, parseBlock, nil)
 				if err != nil {
 					strerr := err.Error()
 
@@ -273,24 +278,7 @@ func (l *EventListener) parseBlock(fromHeight, toHeight uint64) ([]relayer.Messa
 	}
 
 	// 获取区块日志，失败重试
-	var rawLogs []types.Log
-	var err error
-	for i := range 3 {
-		rawLogs, err = l.client.client.FilterLogs(ctx, query)
-		if err == nil {
-			break
-		}
-
-		// 记录重试日志
-		l.logger.Warn("Retry filterLogs", map[string]any{
-			"fromHeight": fmt.Sprintf("%v", fromHeight),
-			"toHeight":   fmt.Sprintf("%v", toHeight),
-			"retry":      i + 1,
-			"error":      err.Error(),
-		})
-
-		time.Sleep(3 * time.Second) // 等待3秒后重试
-	}
+	rawLogs, err := l.client.client.FilterLogs(ctx, query)
 	if err != nil {
 		return nil, fmt.Errorf("filter logs failed: %w", err)
 	}

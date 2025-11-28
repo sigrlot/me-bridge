@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"math/big"
-	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -449,13 +448,13 @@ func (c *Client) CheckTransaction(trackedTx *chain.TrackedTx, timeout time.Durat
 
 // HandleTxError 处理非业务问题导致的交易错误
 func (c *Client) HandleTxError(err error) error {
-	// 处理跨链nonce过高错误
+	// 处理跨链nonce过高错误（已经移动到每笔交易下单独处理）
 	// 原因1：预估交易时，交易池中存在未确认交易，导致nonce过高
 	// 原因2: 本地缓存的区块高度过高，导致nonce过高 （监听器预估交易成功并更新了本地块高缓存，但是交易在实际执行时失败）
-	if errors.AssetEventNonceTooHeight(err) {
-		c.logger.Warn("Transaction failed due to nonce too high, clearing local height cache", map[string]any{})
-		os.Remove(CachePath) // 删除本地块高缓存
-	}
+	// if errors.AssetEventNonceTooHeight(err) {
+	// 	c.logger.Warn("Transaction failed due to nonce too high, clearing local height cache", map[string]any{})
+	// 	os.Remove(CachePath) // 删除本地块高缓存
+	// }
 
 	return err
 }

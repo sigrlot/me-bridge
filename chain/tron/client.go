@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math/big"
-	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -209,6 +208,49 @@ func (c *Client) GetAccountResource(addr tronaddr.Address) (*api.AccountResource
 	return c.grpcClient.GetAccountResource(ctx, &core.Account{Address: addr.Bytes()})
 }
 
+// GetLastRelayerSetNonce 获取合约中的lastRelayerSetNonce值
+func (c *Client) GetLastRelayerSetNonce() (*big.Int, error) {
+	// 构造调用数据
+	data, err := c.contract.ABI.Pack("state_lastRelayerSetNonce")
+	if err != nil {
+		return nil, fmt.Errorf("failed to pack call data: %w", err)
+	}
+
+	// 触发常量合约调用
+	from := tronaddr.Address{} // 常量调用不需要from地址
+	contractAddr, err := tronaddr.Base58ToAddress(c.contract.Address)
+	if err != nil {
+		return nil, fmt.Errorf("failed to decode contract address: %w", err)
+	}
+
+	result, err := c.TriggerConstantContract(from, contractAddr, data)
+	if err != nil {
+		return nil, fmt.Errorf("failed to trigger constant contract: %w", err)
+	}
+
+	if result.Result == nil || !result.Result.Result {
+		msg := "unknown error"
+		if result.Result != nil {
+			msg = string(result.Result.GetMessage())
+		}
+		return nil, fmt.Errorf("constant contract call failed: %s", msg)
+	}
+
+	// 检查合约执行结果
+	if len(result.ConstantResult) == 0 {
+		return nil, fmt.Errorf("no constant result returned")
+	}
+
+	// 解包结果
+	var nonce *big.Int
+	err = c.contract.ABI.UnpackIntoInterface(&nonce, "state_lastRelayerSetNonce", result.ConstantResult[0])
+	if err != nil {
+		return nil, fmt.Errorf("failed to unpack result: %w", err)
+	}
+
+	return nonce, nil
+}
+
 // TriggerConstantContract 触发常量合约
 func (c *Client) TriggerConstantContract(
 	from tronaddr.Address,
@@ -389,10 +431,10 @@ func (c *Client) HandleTxError(err error) error {
 	// 处理跨链nonce过高错误
 	// 原因1：预估交易时，交易池中存在未确认交易，导致nonce过高
 	// 原因2: 本地缓存的区块高度过高，导致nonce过高 （监听器预估交易成功并更新了本地块高缓存，但是交易在实际执行时失败）
-	if errors.AssetEventNonceTooHeight(err) {
-		c.logger.Warn("Transaction failed due to nonce too high, clearing local height cache", map[string]any{})
-		os.Remove(CachePath) // 删除本地块高缓存
-	}
+	// if errors.AssetEventNonceTooHeight(err) {
+	// 	c.logger.Warn("Transaction failed due to nonce too high, clearing local height cache", map[string]any{})
+	// 	os.Remove(CachePath) // 删除本地块高缓存
+	// }
 
 	return err
 }

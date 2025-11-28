@@ -160,7 +160,20 @@ func (e *TransactionExecutor) executeRelaySetUpdateMsg(ctx context.Context, msg 
 	// 构建交易（预执行）
 	txExt, err := e.client.BuildTx(e.signer.TronAddress(), append(method.ID, data...))
 	if err != nil {
-		if strings.Contains(err.Error(), errors.ErrNewRelayerSetNonceMustBeGreater) {
+		// if strings.Contains(err.Error(), errors.ErrNewRelayerSetNonceMustBeGreater) {
+		// 	// 已经中继过该消息，跳过执行
+		// 	e.logger.Warn("Relayer set is already exists, skipping execute RelaySetUpdateMsg", map[string]any{
+		// 		"newRelayerNonce": msg.NewRelayerNonce,
+		// 	})
+		// 	return nil
+		// }
+
+		// 预执行结果无法精确判断是否已经中继过该消息，只能在执行前查询relayerNonce判断
+		relayerSNonce, err := e.client.GetLastRelayerSetNonce()
+		if err != nil {
+			return fmt.Errorf("failed to get last relayer set nonce: %w", err)
+		}
+		if relayerSNonce.Uint64() >= msg.NewRelayerNonce {
 			// 已经中继过该消息，跳过执行
 			e.logger.Warn("Relayer set is already exists, skipping execute RelaySetUpdateMsg", map[string]any{
 				"newRelayerNonce": msg.NewRelayerNonce,
@@ -247,6 +260,8 @@ func (e *TransactionExecutor) executeOutgoingBatchMsg(ctx context.Context, msg *
 			})
 			return nil
 		}
+		// 存在缺漏的消息（通常为链上交易失败引起），需要删除本地块高缓存，从链上状态恢复
+		// TODO: 目前交易会执行成功（无法通过错误感知该情况），且已经中继过该消息（缺漏是因为交易执行失败导致），忽略该情况处理
 
 		return fmt.Errorf("failed to build transaction: %w", err)
 	}

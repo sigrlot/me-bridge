@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math/big"
+	"os"
 	"strings"
 
 	cosmostypes "github.com/cosmos/cosmos-sdk/types"
@@ -248,6 +249,8 @@ func (e *TransactionExecutor) executeRelayerSetConfirmMsg(ctx context.Context, m
 			})
 			return nil
 		}
+		// 存在缺漏的消息（通常为链上交易失败引起），需要删除本地块高缓存，从链上状态恢复
+		// TODO: 按链上逻辑，交易可以通过？
 
 		e.logger.Error("Failed to send ConfirmRelaySetMsg transaction", map[string]any{
 			"error": err.Error(),
@@ -321,6 +324,14 @@ func (e *TransactionExecutor) executeRelayerSetUpdateClaimMsg(ctx context.Contex
 			})
 			return nil
 		}
+		// 存在缺漏的消息（通常为链上交易失败引起），需要删除本地块高缓存，从链上状态恢复
+		if briderr.AssetEventNonceTooHeight(err) {
+			e.logger.Warn("Relayer set update claim failed due to nonce too high, clearing local height cache", map[string]any{
+				"eventNonce":      msg.EventNonce,
+				"relayerSetNonce": msg.RelayerSetNonce,
+			})
+			os.Remove(CachePath) // 删除本地块高缓存
+		}
 
 		e.logger.Error("Failed to build RelayerSetUpdateClaimMsg transaction", map[string]any{
 			"error": err.Error(),
@@ -388,6 +399,14 @@ func (e *TransactionExecutor) executeAddBridgeTokenMsg(ctx context.Context, msg 
 				"tokenContract": msg.TokenContract,
 			})
 			return nil
+		}
+		// 存在缺漏的消息（通常为链上交易失败引起），需要删除本地块高缓存，从链上状态恢复
+		if briderr.AssetEventNonceTooHeight(err) {
+			e.logger.Warn("Relayer set update claim failed due to nonce too high, clearing local height cache", map[string]any{
+				"eventNonce":    msg.EventNonce,
+				"tokenContract": msg.TokenContract,
+			})
+			os.Remove(CachePath) // 删除本地块高缓存
 		}
 
 		e.logger.Error("Failed to build AddBridgeTokenMsg transaction", map[string]any{
@@ -463,6 +482,14 @@ func (e *TransactionExecutor) executeSendToMeMsg(ctx context.Context, msg *relay
 				"tokenContract": msg.TokenContract,
 			})
 			return nil
+		}
+		// 存在缺漏的消息（通常为链上交易失败引起），需要删除本地块高缓存，从链上状态恢复
+		if briderr.AssetEventNonceTooHeight(err) {
+			e.logger.Warn("SendToMe claim failed due to nonce too high, clearing local height cache", map[string]any{
+				"eventNonce":    msg.EventNonce,
+				"tokenContract": msg.TokenContract,
+			})
+			os.Remove(CachePath) // 删除本地块高缓存
 		}
 
 		e.logger.Error("Failed to build SendToMeMsg transaction", map[string]any{
@@ -747,6 +774,15 @@ func (e *TransactionExecutor) executeOutgoingBatchClaimMsg(ctx context.Context, 
 				"tokenContract": msg.TokenContract,
 			})
 			return nil
+		}
+		// 存在缺漏的消息（通常为链上交易失败引起），需要删除本地块高缓存，从链上状态恢复
+		if briderr.AssetEventNonceTooHeight(err) {
+			e.logger.Warn("Outgoing batch claim failed due to nonce too high, clearing local height cache", map[string]any{
+				"eventNonce":    msg.EventNonce,
+				"batchNonce":    msg.BatchNonce,
+				"tokenContract": msg.TokenContract,
+			})
+			os.Remove(CachePath) // 删除本地块高缓存
 		}
 
 		e.logger.Error("Failed to build OutgoingBatchClaimMsg transaction", map[string]any{

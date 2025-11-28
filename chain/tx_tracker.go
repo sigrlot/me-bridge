@@ -9,12 +9,9 @@ import (
 	"github.com/st-chain/me-bridge/log"
 )
 
-type TxHandler interface {
+type TxChecker interface {
 	// CheckTransaction 检查交易状态
 	CheckTransaction(trackedTx *TrackedTx, timeout time.Duration) (err error)
-
-	// HandleTxError 处理交易错误
-	HandleTxError(err error) error
 }
 
 // TxTracker 交易跟踪器
@@ -22,7 +19,7 @@ type TxHandler interface {
 type TxTracker struct {
 	network   string
 	trackedTx atomic.Pointer[TrackedTx] // 当前跟踪的交易
-	txHandler TxHandler
+	txChecker TxChecker
 	errCh     chan error
 	logger    *log.Logger
 
@@ -47,14 +44,14 @@ type TrackedTx struct {
 }
 
 // NewTxTracker 创建新的交易跟踪器
-func NewTxTracker(network string, checker TxHandler, maxWaitingTime time.Duration) *TxTracker {
+func NewTxTracker(network string, checker TxChecker, maxWaitingTime time.Duration) *TxTracker {
 	if maxWaitingTime == 0 {
 		maxWaitingTime = 120 * time.Minute
 	}
 
 	return &TxTracker{
 		network:        network,
-		txHandler:      checker,
+		txChecker:      checker,
 		maxWaitingTime: maxWaitingTime,
 
 		resultCh: make(chan struct{}, 1),
@@ -127,14 +124,10 @@ func (t *TxTracker) checkTransaction() {
 
 	// 检查交易状态
 	var errMsg string
-	err := t.txHandler.CheckTransaction(tx, t.maxWaitingTime)
+	err := t.txChecker.CheckTransaction(tx, t.maxWaitingTime)
 	if err != nil {
-		// 处理交易错误
-		if handledErr := t.txHandler.HandleTxError(err); handledErr != nil {
-			// 上报错误
-			errMsg = handledErr.Error()
-			t.errCh <- fmt.Errorf("get transaction %s receipt failed: %w", tx.Hash, handledErr)
-		}
+		errMsg = err.Error()
+		t.errCh <- fmt.Errorf("get transaction %s receipt failed: %w", tx.Hash, err)
 	} else if !tx.Success {
 		t.errCh <- fmt.Errorf("transaction %s failed", tx.Hash)
 	}

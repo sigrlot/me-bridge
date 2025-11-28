@@ -5,6 +5,6 @@ import (
 )
 
 type Client interface {
-	TxHandler
+	TxChecker
 	infra.Node
 }
