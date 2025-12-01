@@ -31,9 +31,9 @@ cp config/config.example.yaml config/config.yaml
 make run-relayer
 ```
 
-## IPC 签名服务
+## GRPC 签名服务
 
-ME Bridge(Relayer) 支持独立的 IPC 签名服务，通过 Unix Socket 与 Relayer 进行交互，提供更高的资产隔离安全性保证，建议生产环境使用。
+ME Bridge(Relayer) 支持独立的 GRPC 签名服务，通过 Unix Socket 与 Relayer 进行交互，提供更高的资产隔离安全性保证，建议生产环境使用。
 
 ### 构建项目
 
@@ -51,11 +51,11 @@ make run-signer
 
 ### 使用服务
 
-修改 `config/config.yaml` 配置文件，将签名模式修改为 `ipc`，以使用 IPC 签名服务。
+修改 `config/config.yaml` 配置文件，将签名模式修改为 `grpc`，以使用 GRPC 签名服务。
 
 ```yaml
 # 配置示例
 signer:
-  type: "ipc"
+  type: "grpc"
   socket_path: "/var/run/signer/signer.sock"
 ```

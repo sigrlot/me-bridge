@@ -8,7 +8,6 @@ import (
 	"github.com/st-chain/me-bridge/config"
 	"github.com/st-chain/me-bridge/signer"
 	"github.com/st-chain/me-bridge/signer/grpc"
-	"github.com/st-chain/me-bridge/signer/ipc"
 	"github.com/st-chain/me-bridge/signer/key"
 )
 
@@ -45,16 +44,6 @@ func NewGRPCSignerFromConfig(endpointType string, conf *config.SignerConfig) (si
 	client, err := grpc.NewClient(conf.Path, msgSigner)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create GRPC signer client: %w", err)
-	}
-
-	return client, nil
-}
-
-// NewIPCSignerFromConfig 从配置创建 IPC 签名器客户端
-func NewIPCSignerFromConfig(endpointType string, conf *config.SignerConfig) (signer.Signer, error) {
-	client, err := ipc.NewClient(conf.Path)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create IPC signer client: %w", err)
 	}
 
 	return client, nil

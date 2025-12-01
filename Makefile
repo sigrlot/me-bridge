@@ -100,9 +100,9 @@ run-relayer: build-relayer ## 运行 relayer（需要配置文件）
 	@echo "\n运行 relayer..."
 	$(RELAYER_BIN) start --config config/config.yaml
 
-run-signer: build-signer ## 运行 signer（IPC 模式）
+run-signer: build-signer ## 运行 signer（GRPC 模式）
 	@echo "\n运行 signer..."
-	$(SIGNER_BIN) --socket-path /tmp/signer.sock --log-level info
+	$(SIGNER_BIN) --config config/signer-config.yaml
 
 migration: ## 运行数据库迁移
 	@echo "\n运行数据库迁移..."
