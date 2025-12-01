@@ -2,11 +2,8 @@ package common
 
 import (
 	"fmt"
-	"reflect"
-	"runtime"
 	"time"
 
-	"github.com/st-chain/me-bridge/log"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/backoff"
 	"google.golang.org/grpc/credentials/insecure"
@@ -40,26 +37,4 @@ func NewGrpcClient(target string, timeout time.Duration) (*grpc.ClientConn, erro
 	}
 
 	return conn, nil
-}
-
-// ConditionRetry 带条件判断的通用重试方法
-func ConditionRetry[T any](maxRetries int, waitDuration time.Duration, fn func() (result T, err error), errCondition func(err error) bool) (result T, err error) {
-	for i := 0; i < maxRetries; i++ {
-		if result, err = fn(); err == nil || i >= maxRetries {
-			return result, err
-		}
-
-		if errCondition != nil && !errCondition(err) {
-			return result, err
-		}
-
-		log.Debug("Retrying function", map[string]any{
-			"attempt":  i + 1,
-			"function": runtime.FuncForPC(reflect.ValueOf(fn).Pointer()).Name(),
-			"error":    err.Error(),
-		})
-		time.Sleep(waitDuration)
-	}
-
-	return result, err
 }

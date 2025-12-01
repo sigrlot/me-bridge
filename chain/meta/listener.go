@@ -183,7 +183,7 @@ func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 				parseBlock := func() ([]relayer.Message, error) {
 					return l.parseBlock(int64(parseHeight))
 				}
-				msgs, err := common.ConditionRetry(3, 3*time.Second, parseBlock, nil)
+				msgs, err := common.ConditionRetry(3, 3*time.Second, parseBlock, common.IsConnErrs)
 				if err != nil {
 					strerr := err.Error()
 

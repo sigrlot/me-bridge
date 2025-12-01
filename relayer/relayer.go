@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/st-chain/me-bridge/common"
 	"github.com/st-chain/me-bridge/config"
 	"github.com/st-chain/me-bridge/log"
 )
@@ -232,9 +233,12 @@ func (r *Relayer) processSourceLoop() {
 			}
 			nonceType, nonce := msg.GetNonce()
 
-			// 根据消息类型路由到不同的执行器
-			if err := r.processSourceMsg(msg); err != nil {
-
+			// 根据消息类型路由到不同的执行器，失败重试
+			processSourceMsg := func() (any, error) {
+				return nil, r.processSourceMsg(msg)
+			}
+			_, err := common.ConditionRetry(3, 3*time.Second, processSourceMsg, common.IsConnErrs)
+			if err != nil {
 				r.logger.Error("Failed to route source message", map[string]any{
 					"msgType":   fmt.Sprintf("%T", msg),
 					"nonceType": nonceType,
@@ -243,6 +247,7 @@ func (r *Relayer) processSourceLoop() {
 				})
 				r.errCh <- fmt.Errorf("source message routing error: %w", err)
 
+				// 停止处理源链消息
 				r.logger.Info("Source message processor stopped")
 				return
 			}
@@ -291,8 +296,12 @@ func (r *Relayer) processTargetLoop() {
 			}
 			nonceType, nonce := msg.GetNonce()
 
-			// 根据消息类型路由到不同的执行器
-			if err := r.processTargetMsg(msg); err != nil {
+			// 根据消息类型路由到不同的执行器，失败重试
+			processTargetMsg := func() (any, error) {
+				return nil, r.processTargetMsg(msg)
+			}
+			_, err := common.ConditionRetry(3, 3*time.Second, processTargetMsg, common.IsConnErrs)
+			if err != nil {
 				r.logger.Error("Failed to route target message", map[string]any{
 					"msgType":   fmt.Sprintf("%T", msg),
 					"nonceType": nonceType,
@@ -301,6 +310,7 @@ func (r *Relayer) processTargetLoop() {
 				})
 				r.errCh <- fmt.Errorf("target message routing error: %w", err)
 
+				// 停止处理目标链消息
 				r.logger.Info("Target message processor stopped")
 				return
 			}

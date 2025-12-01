@@ -183,12 +183,11 @@ func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
 				time.Sleep(l.parseInterval)
 
 				// 批量解析区块，失败重试
-				// TODO: 增加仅网络原因失败重试的条件
 				toHeight := min(fromHeight+heightBatch-1, latestHeight)
 				parseBlock := func() ([]relayer.Message, error) {
 					return l.parseBlock(fromHeight, toHeight)
 				}
-				msgs, err := common.ConditionRetry(3, 3*time.Second, parseBlock, nil)
+				msgs, err := common.ConditionRetry(3, 3*time.Second, parseBlock, common.IsConnErrs)
 				if err != nil {
 					strerr := err.Error()
 
