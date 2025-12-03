@@ -39,9 +39,9 @@ func SignatureToVRS(signature string) (byte, [32]byte, [32]byte) {
 	var r [32]byte
 	var s [32]byte
 
-	copy(r[:], signature[:32])
-	copy(s[:], signature[32:64])
-	v = signature[64]
+	copy(r[:], sigBytes[:32])
+	copy(s[:], sigBytes[32:64])
+	v = sigBytes[64]
 	if v == 0 || v == 1 {
 		v += 27
 	}
