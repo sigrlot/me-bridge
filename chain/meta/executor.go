@@ -41,18 +41,16 @@ var fees = map[string]cosmostypes.Coins{
 
 // TransactionExecutor 实现 relayer.Executor 接口，执行 Meta 链上的跨链交易
 type TransactionExecutor struct {
-	client    *Client
-	gravityId string
-	status    *relayer.ExecutorStatus
-	errCh     chan error
-	logger    *log.Logger
+	client *Client
+	status *relayer.ExecutorStatus
+	errCh  chan error
+	logger *log.Logger
 
 	signer     sign.CosethSigner
 	accNumber  uint64
 	minBalance *big.Int // 最小余额
 
 	maxGasPrice *big.Int
-	feeLimit    cosmostypes.Coins
 	feeCalc     relayer.FeeCalculator
 	txTracker   *chain.TxTracker // 交易跟踪器
 
@@ -559,10 +557,10 @@ func (e *TransactionExecutor) executeCreateBatchMsg(ctx context.Context, msg *re
 	gravityMsg := &gravitypes.MsgRequestBatch{
 		Sender:     e.signer.CosethAddress().String(),
 		Denom:      msg.Token,
-		MinimumFee: cosmostypes.NewIntFromBigInt(common.ToSmallestAmount(token, minFee)),
+		MinimumFee: cosmostypes.NewIntFromBigInt(common.ToSmallestAmount(common.GetERC20Token(msg.Token), minFee)),
 		FeeReceive: feeReceive,
 		ChainName:  msg.Network,
-		BaseFee:    cosmostypes.NewIntFromBigInt(common.ToSmallestAmount(token, big.NewFloat(5))),
+		BaseFee:    cosmostypes.NewIntFromBigInt(common.ToSmallestAmount(common.GetERC20Token(msg.Token), big.NewFloat(1))),
 	}
 
 	// 构建交易
