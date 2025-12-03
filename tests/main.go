@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"math/big"
 
 	"github.com/cosmos/cosmos-sdk/codec/types"
 	"github.com/cosmos/cosmos-sdk/types/tx"
@@ -10,10 +11,11 @@ import (
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/evmos/ethermint/crypto/ethsecp256k1"
+	"github.com/st-chain/me-bridge/chain/bsc"
 )
 
 func main() {
-	var err error
+	// var err error
 
 	// 示例 1: BSC 到 ME 的跨链转账
 	// err = BscToMeTransactionExample()
@@ -37,11 +39,36 @@ func main() {
 	// }
 
 	// 示例 4: ME 到 Tron 的跨链转账
-	err = MeToTronTransactionExample()
+	// err = MeToTronTransactionExample()
+	// if err != nil {
+	// 	fmt.Printf("\n❌ BSC to ME Error: %v\n", err)
+	// 	return
+	// }
+
+	debug()
+}
+
+func debug() {
+	chainID := big.NewInt(97)
+	rpcURL := "http://118.175.0.235:28575"
+	client := bsc.NewClient("", "bsc", chainID, rpcURL, "0xd32a3447B0960978C1C583ccE2687d95F05e65db", 0, 0)
+	err := client.Init()
 	if err != nil {
-		fmt.Printf("\n❌ BSC to ME Error: %v\n", err)
-		return
+		panic(err)
 	}
+	defer client.Close()
+
+	// relayerCheckpoint, err := client.GetLastRelayerSetCheckpoint()
+	// if err != nil {
+	// 	panic(err)
+	// }
+	// fmt.Printf("relayerCheckpoint: %x\n", relayerCheckpoint)
+
+	relayerNonce, err := client.GetLastRelayerSetNonce()
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("relayerNonce: %x\n", relayerNonce)
 }
 
 func BuildTxEth(chainId string, sequence, accountNumber uint64, privKey *ethsecp256k1.PrivKey, gasPrice string, gasLimit uint64, msgs []sdk.Msg) (*tx.TxRaw, error) {

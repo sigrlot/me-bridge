@@ -251,6 +251,38 @@ func (c *Client) GetLastRelayerSetNonce() (*big.Int, error) {
 	return nonce, nil
 }
 
+// GetLastRelayerSetCheckpoint 获取合约中的lastRelayerSetCheckpoint值
+func (c *Client) GetLastRelayerSetCheckpoint() (checkpoint [32]byte, err error) {
+	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
+	defer cancel()
+
+	// 构造调用数据
+	data, err := c.contract.ABI.Pack("state_lastRelayerSetCheckpoint")
+	if err != nil {
+		return [32]byte{}, fmt.Errorf("failed to pack call data: %w", err)
+	}
+
+	// 调用合约
+	contractAddr := ethcommon.HexToAddress(c.contract.Address)
+	msg := ethereum.CallMsg{
+		To:   &contractAddr,
+		Data: data,
+	}
+
+	result, err := c.client.CallContract(ctx, msg, nil)
+	if err != nil {
+		return [32]byte{}, fmt.Errorf("failed to call contract: %w", err)
+	}
+
+	// 解包结果
+	err = c.contract.ABI.UnpackIntoInterface(&checkpoint, "state_lastRelayerSetCheckpoint", result)
+	if err != nil {
+		return [32]byte{}, fmt.Errorf("failed to unpack result: %w", err)
+	}
+
+	return checkpoint, nil
+}
+
 // EstimateGas 预估交易gas
 func (c *Client) EstimateGas(from, to ethcommon.Address, data []byte) (uint64, error) {
 	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
