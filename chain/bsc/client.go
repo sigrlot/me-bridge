@@ -218,8 +218,8 @@ func (c *Client) GetNonce(address string) (uint64, error) {
 	return c.client.PendingNonceAt(ctx, ethcommon.HexToAddress(address))
 }
 
-// GetLastRelayerSetNonce 获取合约中的lastRelayerSetNonce值
-func (c *Client) GetLastRelayerSetNonce() (*big.Int, error) {
+// GetRelayerNonce 获取合约中的lastRelayerSetNonce值
+func (c *Client) GetRelayerNonce() (*big.Int, error) {
 	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
 	defer cancel()
 
@@ -251,8 +251,8 @@ func (c *Client) GetLastRelayerSetNonce() (*big.Int, error) {
 	return nonce, nil
 }
 
-// GetLastRelayerSetCheckpoint 获取合约中的lastRelayerSetCheckpoint值
-func (c *Client) GetLastRelayerSetCheckpoint() (checkpoint [32]byte, err error) {
+// GetRelayerCheckpoint 获取合约中的lastRelayerSetCheckpoint值
+func (c *Client) GetRelayerCheckpoint() (checkpoint [32]byte, err error) {
 	ctx, cancel := context.WithTimeout(c.ctx, c.timeout)
 	defer cancel()
 

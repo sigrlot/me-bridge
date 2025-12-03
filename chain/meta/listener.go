@@ -2,13 +2,10 @@ package meta
 
 import (
 	"context"
-	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"math/big"
 	"os"
 	"path/filepath"
-	"reflect"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -17,15 +14,11 @@ import (
 	"github.com/st-chain/me-bridge/log"
 	"github.com/st-chain/me-bridge/relayer"
 
-	abcitypes "github.com/cometbft/cometbft/abci/types"
-	sdk "github.com/cosmos/cosmos-sdk/types"
 	gravitypes "github.com/st-chain/me-hub/x/gravity/types"
 )
 
 // 本地状态缓存文件
 var CachePath = filepath.Join(".relayer", "meta-cache.json")
-
-var EventQuery = "bonded_relayer or relayer_set_update" + " or " + "outgoing_batch"
 
 // EventListener 实现 relayer.Listener 接口，监听 Meta 链上的跨链事件
 type EventListener struct {
@@ -46,9 +39,10 @@ type EventListener struct {
 }
 
 type RelayerInfo struct {
-	Nonce  atomic.Uint64
-	Quorum atomic.Pointer[big.Int]
-	Powers sync.Map
+	Nonce    atomic.Uint64
+	Quorum   atomic.Pointer[big.Int]
+	relayers []string // 严格有序的中继器地址列表
+	Powers   sync.Map
 }
 
 // NewEventListener 创建新的 Meta 事件监听器
@@ -83,12 +77,6 @@ func (l *EventListener) Init(errCh chan error) error {
 	}
 	l.errCh = errCh
 
-	// 初始化 relay 缓存
-	err := l.updateRelayerCache()
-	if err != nil {
-		return fmt.Errorf("failed to update relayer cache: %w", err)
-	}
-
 	return nil
 }
 
@@ -110,570 +98,506 @@ func (l *EventListener) Status() relayer.ListenerStatus {
 }
 
 // Subscribe 开始监听事件
-func (l *EventListener) Subscribe(fromHeight uint64, msgChan chan<- relayer.Message) error {
-	// 从文件加载上次存储的状态
-	data, err := os.ReadFile(l.cachePath)
-	if err == nil {
-		var state map[string]uint64
-		if err := json.Unmarshal(data, &state); err == nil {
-			if height, ok := state["height"]; ok {
-				l.logger.Info("Loaded cached height", map[string]any{
-					"height": fmt.Sprintf("%v", height),
-				})
-				fromHeight = max(height, fromHeight) // 取相对较新块高
-			}
-		}
+func (l *EventListener) Subscribe(remoteRelayerNonce uint64, msgChan chan<- relayer.Message) error {
+	// 初始化 relay 缓存
+	err := l.updateRelayerCache(remoteRelayerNonce)
+	if err != nil {
+		return fmt.Errorf("failed to update relayer cache: %w", err)
 	}
-
-	// 更新状态
-	l.status.Height.Store(fromHeight)
-	l.status.IsRunning.Store(true)
-
-	// 启动解析循环
-	l.wg.Add(1)
-	go func() {
-		defer l.wg.Done()
-		defer l.status.IsRunning.Store(false)
-
-		l.parseLoop(msgChan)
-	}()
-
-	l.logger.Info("Meta EventListener started", map[string]any{
-		"fromHeight": fmt.Sprintf("%v", fromHeight),
+	l.logger.Info("Initialized relayer cache", map[string]any{
+		"relayerNonce": l.currentRelayer.Nonce.Load(),
 	})
+
+	// TODO: 忽略块高延迟
+	go l.relaySetConfirmLoop(msgChan)
+	go l.relaySetUpdateLoop(msgChan)
+	go l.outgoingBatchLoop(msgChan)
+	go l.BatchConfirmLoop(msgChan)
 
 	return nil
 }
 
-// parseLoop 解析区块并提取跨链事件
-func (l *EventListener) parseLoop(msgChan chan<- relayer.Message) {
-	ticker := time.NewTicker(5 * time.Second) // Meta 链出块时间约 5-6 秒
+// relaySetUpdateLoop 监听 RelaySetUpdate 事件
+func (l *EventListener) relaySetUpdateLoop(msgChan chan<- relayer.Message) {
+	ticker := time.NewTicker(BlockTime * 2)
 	defer ticker.Stop()
 
 	for {
 		select {
 		case <-l.ctx.Done():
-			l.logger.Info("parseLoop stopped", map[string]any{
-				"height": l.status.Height.Load(),
-				"reason": l.ctx.Err(),
-			})
+			l.logger.Info("ParseRelaySetUpdateLoop stopped")
 			return
-
 		case <-ticker.C:
-			latestHeight := l.client.LatestHeight()
-			parseHeight := l.status.Height.Load()
-
-			// 解析所有待处理区块
-			for parseHeight <= latestHeight-l.confirmBlocks {
-				// 避免循环阻塞
-				select {
-				case <-l.ctx.Done():
-					l.logger.Info("parseLoop stopped", map[string]any{
-						"height": fmt.Sprintf("%v", parseHeight),
-						"reason": l.ctx.Err(),
-					})
-					return
-				default:
-				}
-
-				// 解析间隔时间
-				time.Sleep(l.parseInterval)
-
-				// 批量解析区块，失败重试
-				parseBlock := func() ([]relayer.Message, error) {
-					return l.parseBlock(int64(parseHeight))
-				}
-				msgs, err := common.ConditionRetry(3, 3*time.Second, parseBlock, common.IsConnErrs)
-				if err != nil {
-					strerr := err.Error()
-
-					l.logger.Error("Failed to parse block", map[string]any{
-						"height": fmt.Sprintf("%v", parseHeight),
-						"error":  strerr,
-					})
-
-					// 错误策略
-					if l.isIgnoreError {
-						l.logger.Info("Ignoring error and continuing", map[string]any{
-							"height": fmt.Sprintf("%v", parseHeight),
-							"error":  strerr,
-						})
-						continue
-					}
-
-					// 发送错误并退出
-					select {
-					case l.errCh <- err:
-						l.logger.Info("Sent error to error channel", map[string]any{
-							"height": fmt.Sprintf("%v", parseHeight),
-							"error":  strerr,
-						})
-					default:
-						l.logger.Warn("Error channel is full, dropping error", map[string]any{
-							"height": fmt.Sprintf("%v", parseHeight),
-							"error":  strerr,
-						})
-					}
-					return
-				}
-
-				// 推送消息
-				for _, msg := range msgs {
-					select {
-					case msgChan <- msg:
-						nonceType, nonce := msg.GetNonce()
-						l.logger.Debug("Message sent", map[string]any{
-							"msgType":   fmt.Sprintf("%T", msg),
-							"nonceType": nonceType,
-							"nonce":     nonce,
-							"height":    fmt.Sprintf("%v", parseHeight),
-						})
-					case <-l.ctx.Done():
-						return
-					}
-				}
-
-				// 存储区块高度
-				state := map[string]uint64{"height": parseHeight}
-				data, _ := json.Marshal(state)
-				os.WriteFile(l.cachePath, data, 0o644) // 忽略错误
-				l.logger.Trace("Cached height to file", map[string]any{
-					"height": fmt.Sprintf("%v", parseHeight),
+			msg, err := l.parseRelaySetUpdateMsg()
+			if err != nil {
+				l.logger.Error("Failed to parse RelaySetUpdateMsg", map[string]any{
+					"error": err.Error(),
 				})
-				// 更新解析高度
-				parseHeight++
-				l.status.Height.Store(parseHeight)
-
+			}
+			if msg != nil {
+				l.logger.Info("Message sent", map[string]any{
+					"msgType":      fmt.Sprintf("%T", msg),
+					"relayerNonce": msg.NewRelayerNonce,
+				})
+				msgChan <- msg
 			}
 		}
 	}
 }
 
-// parseBlock 解析单个区块
-func (l *EventListener) parseBlock(height int64) ([]relayer.Message, error) {
-	l.logger.Info("Parsing block", map[string]any{
-		"height": fmt.Sprintf("%v", height),
-	})
-
+// parseRelaySetUpdateMsg 解析 RelaySetUpdate 事件
+func (l *EventListener) parseRelaySetUpdateMsg() (*relayer.RelaySetUpdateMsg, error) {
 	ctx, cancel := context.WithTimeout(l.ctx, l.client.timeout)
 	defer cancel()
 
-	msgs := []relayer.Message{}
-
-	// 获取区块
-	block, err := l.client.rpcClient.Block(ctx, &height)
-	if err != nil {
-		return nil, fmt.Errorf("fetch block failed: %w", err)
-	}
-
-	// 解析区块中的所有交易
-	for _, tx := range block.Block.Data.Txs {
-
-		// 查询交易
-		txResult, err := l.client.rpcClient.Tx(ctx, tx.Hash(), true)
-		if err != nil {
-			return nil, fmt.Errorf("fetch tx failed: %w", err)
-		}
-
-		// 解析交易中的事件
-		for _, event := range txResult.TxResult.Events {
-			msg, err := l.parseEvent(ctx, event, height, hex.EncodeToString(tx.Hash()))
-			if err != nil {
-				l.logger.Error("Failed to parse event", map[string]any{
-					"height": fmt.Sprintf("%v", height),
-					"type":   event.Type,
-					"error":  err.Error(),
-				})
-				return nil, fmt.Errorf("parse event failed: %w", err)
-			}
-
-			// 如果解析成功且消息不为空，添加到消息列表
-			if msg != nil && !reflect.ValueOf(msg).IsNil() {
-				msgs = append(msgs, msg)
-			}
-		}
-	}
-
-	if len(msgs) > 0 {
-		l.logger.Info("Found events", map[string]any{
-			"height": fmt.Sprintf("%v", height),
-			"count":  len(msgs),
-		})
-	}
-
-	return msgs, nil
-}
-
-// parseEvent 解析事件并返回 relayer.Message
-func (l *EventListener) parseEvent(ctx context.Context, event abcitypes.Event, height int64, txHash string) (msg relayer.Message, err error) {
-	switch event.Type {
-	case gravitypes.EventTypeRelayerSetUpdate:
-		// relay更新事件
-		return l.parseRelayerSetUpdateEvent(ctx, event, height, txHash)
-	case gravitypes.EventTypeRelayerSetConfirm:
-		// relay更新确认事件
-		return l.parseRelayerSetConfirmEvent(ctx, event, height, txHash)
-	case gravitypes.EventTypeOutgoingBatch:
-		// 批量转账事件
-		return l.parseOutgoingBatchEvent(ctx, event, height, txHash)
-	case gravitypes.EventTypeOutgoingBatchConfirm:
-		// 批量转账确认事件
-		return l.parseOutgoingBatchConfirmEvent(ctx, event, height, txHash)
-	}
-
-	return msg, nil
-}
-
-// parseRelayerSetUpdateEvent 解析relay集合更新事件
-func (l *EventListener) parseRelayerSetUpdateEvent(ctx context.Context, event abcitypes.Event, height int64, txHash string) (*relayer.RelaySetConfirmMsg, error) {
-	msg := &relayer.RelaySetConfirmMsg{}
-
-	// 解析事件
-	for _, attr := range event.Attributes {
-		switch attr.Key {
-		case sdk.AttributeKeyModule:
-			msg.Network = attr.Value
-		case gravitypes.AttributeKeyRelayerSetNonce:
-			msg.RelayerNonce = common.StringToUint64(attr.Value)
-		case gravitypes.AttributeKeyRelayerSetLen:
-			msg.Len = common.StringToUint64(attr.Value)
-		}
-	}
-	if !msg.Verify() {
-		return nil, fmt.Errorf("invalid RelaySetConfirmMsg data")
-	}
-
-	// 注意：触发更新 relayer 缓存
-	if err := l.updateRelayerCache(); err != nil {
-		return msg, fmt.Errorf("failed to update relayer cache: %w", err)
-	}
-
-	// 记录日志
-	l.logger.Info("Parsed RelayerSetUpdateEvent", map[string]any{
-		"height":       height,
-		"txHash":       txHash,
-		"network":      msg.Network,
-		"relayerNonce": msg.RelayerNonce,
-		"len":          msg.Len,
-	})
-
-	return msg, nil
-}
-
-// parseRelayerSetConfirmEvent 解析relay集合确认事件
-func (l *EventListener) parseRelayerSetConfirmEvent(ctx context.Context, event abcitypes.Event, height int64, txHash string) (*relayer.RelaySetUpdateMsg, error) {
-	ctx, cancel := context.WithTimeout(ctx, l.client.timeout)
-	defer cancel()
-
 	msg := &relayer.RelaySetUpdateMsg{}
-	rawEvent := &relayer.RelaySetConfirmEvent{}
+	network := l.client.bridgeInfo.RemoteNetwork
+	currentRelayerNonce := l.currentRelayer.Nonce.Load()
 
-	// 解析事件
-	for _, attr := range event.Attributes {
-		switch attr.Key {
-		case sdk.AttributeKeyModule:
-			rawEvent.Network = attr.Value
-		case sdk.AttributeKeySender:
-			rawEvent.Sender = attr.Value
-		}
+	// 获取最新中继器集合信息
+	newResp, err := l.client.gravity.CurrentRelayerSet(ctx, &gravitypes.QueryCurrentRelayerSetRequest{
+		ChainName: network,
+	})
+	if err != nil {
+		l.logger.Error("Failed to get current relayer set", map[string]any{
+			"network": network,
+			"error":   err.Error(),
+		})
+		return nil, fmt.Errorf("failed to get current relayer set: %w", err)
 	}
-	msg.RawEvent = rawEvent
 
-	// 获取NewRelayer信息
-	msg.NewRelayerNonce = l.currentRelayer.Nonce.Load()
-	newResp, err := l.client.gravity.RelayerSetConfirmsByNonce(ctx, &gravitypes.QueryRelayerSetConfirmsByNonceRequest{
-		ChainName: msg.RawEvent.Network,
+	// 判断是否需要更新中继器集合
+	if newResp.RelayerSet.Nonce <= currentRelayerNonce {
+		return nil, nil
+	}
+
+	// 更新本地中继器缓存
+	err = l.updateRelayerCache(newResp.RelayerSet.Nonce)
+	if err != nil {
+		l.logger.Error("Failed to update relayer cache", map[string]any{
+			"network": network,
+			"nonce":   newResp.RelayerSet.Nonce,
+			"error":   err.Error(),
+		})
+		return nil, fmt.Errorf("failed to update relayer cache: %w", err)
+	}
+
+	// 插入NewRelayer集合信息
+	msg.NewRelayerNonce = newResp.RelayerSet.Nonce
+	for _, member := range newResp.RelayerSet.Members {
+		msg.NewRelayers = append(msg.NewRelayers, member.ExternalAddress)
+		msg.NewPowers = append(msg.NewPowers, member.Power)
+	}
+
+	// 获取CurrentRelayer对NewRelayer的确认签名信息
+	confirmResp, err := l.client.gravity.RelayerSetConfirmsByNonce(ctx, &gravitypes.QueryRelayerSetConfirmsByNonceRequest{
+		ChainName: network,
 		Nonce:     msg.NewRelayerNonce,
 	})
 	if err != nil {
-		l.logger.Error("Failed to get relayer set confirm by nonce", map[string]any{
-			"network": msg.RawEvent.Network,
+		l.logger.Error("Failed to get relayer set confirms", map[string]any{
+			"network": network,
 			"nonce":   msg.NewRelayerNonce,
 			"error":   err.Error(),
 		})
-		return nil, fmt.Errorf("failed to get relayer set confirm by nonce: %w", err)
+		return nil, fmt.Errorf("failed to get relayer set confirms: %w", err)
 	}
 
-	// 解析签名信息
-	ConfirmPowerSum := big.NewInt(0)
-	for _, confirm := range newResp.Confirms {
+	// 插入CurrentRelayer集合信息
+	msg.CurrentRelayerNonce = currentRelayerNonce
 
-		// 确定验证人是否在当前验证人集合中
-		// 可用前提：中继器没有完成与它相关的所有交易的中继工作前，不会也不能被替换，所以中继器总是能从当前中继器记录中获取到权重信息
-		// TODO: 如果中继器在BFT容错范围内没有工作，是否会导致它在追块处理的时候，获取不到权重信息而无法恢复工作？
-		powerAny, ok := l.currentRelayer.Powers.Load(confirm.ExternalAddress)
+	// 严格按照中继器顺序获取确认信息（CurrentRelayer对NewRelayer的签名信息）
+	confirmPowerSum := big.NewInt(0)
+	for _, relayer := range l.currentRelayer.relayers {
+		// 获取中继器基本信息
+		powerAny, ok := l.currentRelayer.Powers.Load(relayer)
 		if !ok {
-			l.logger.Error("Can't get relayer power in relayer set confirm", map[string]any{
-				"network":     msg.RawEvent.Network,
+			l.logger.Error("Can not get relayer power in relayer cache", map[string]any{
+				"network":     network,
 				"relayrNonce": msg.NewRelayerNonce,
-				"relayer":     confirm.ExternalAddress,
+				"relayer":     relayer,
 			})
+			return nil, fmt.Errorf("can not get relayer power in relayer cache")
+		}
+		power := powerAny.(uint64)
+		msg.CurrentRelayers = append(msg.CurrentRelayers, relayer)
+		msg.CurrentPowers = append(msg.CurrentPowers, power)
 
-			// 验证人不在当前验证人集合中
-			// 可能原因：
-			// 1. 验证人集合被更新，可能是前一轮甚至前几轮的验证人
-			// 2. 监听器未正确刷新验证人缓存
-			// 3. 验证人的质押金额被扣至零（目前在链上禁用了处罚逻辑）
-			continue
+		// 获取中继器确认信息
+		var confirm *gravitypes.MsgRelayerSetConfirm
+		for _, cfm := range confirmResp.Confirms {
+			if cfm.ExternalAddress == relayer {
+				confirm = cfm
+				break
+			}
 		}
 
-		// 解析验证人
-		power := powerAny.(uint64)
-		ConfirmPowerSum.Add(ConfirmPowerSum, new(big.Int).SetUint64(power))
-		msg.NewPowers = append(msg.NewPowers, power)
-		msg.NewRelayers = append(msg.NewRelayers, confirm.ExternalAddress)
-
-		// 解析签名
-		v, r, s := common.SignatureToVRS(confirm.Signature)
+		// 解析中继器签名信息（未签名留空）
+		v := byte(0)
+		r := [32]byte{}
+		s := [32]byte{}
+		if confirm != nil {
+			v, r, s = common.SignatureToVRS(confirm.Signature)
+			confirmPowerSum.Add(confirmPowerSum, new(big.Int).SetUint64(power))
+		}
 		msg.Vs = append(msg.Vs, v)
 		msg.Rs = append(msg.Rs, r)
 		msg.Ss = append(msg.Ss, s)
 	}
 
 	// 判断确认权重阈值，权重不足则忽略该事件
-	// TODO: 目前验证人不全的情况下，合约checkpoint逻辑过不了？
-	if ConfirmPowerSum.Cmp(l.currentRelayer.Quorum.Load()) < 0 {
-		l.logger.Info("Ignore RelayerSetConfirmEvent, not enough power confirmations ", map[string]any{
-			"network":      msg.RawEvent.Network,
+	if confirmPowerSum.Cmp(l.currentRelayer.Quorum.Load()) < 0 {
+		l.logger.Info("Ignore RelayerSetUpdate, not enough power confirmations ", map[string]any{
+			"network":      network,
 			"relayerNonce": msg.NewRelayerNonce,
-			"confirmPower": ConfirmPowerSum.String(),
+			"confirmPower": confirmPowerSum.String(),
 			"threshold":    l.currentRelayer.Quorum.Load().String(),
 		})
 		return nil, nil
 	}
 
-	// 获取CurrentRelayer集合信息
-	msg.CurrentRelayerNonce = msg.NewRelayerNonce - 1
-	currentResp, err := l.client.gravity.RelayerSetConfirmsByNonce(ctx, &gravitypes.QueryRelayerSetConfirmsByNonceRequest{
-		ChainName: msg.RawEvent.Network,
-		Nonce:     msg.CurrentRelayerNonce,
-	})
-	if err != nil {
-		l.logger.Error("failed to get relayer set confirm by nonce", map[string]any{
-			"network": msg.RawEvent.Network,
-			"nonce":   msg.CurrentRelayerNonce,
-			"error":   err.Error(),
-		})
-		return nil, fmt.Errorf("failed to get relayer set confirm by nonce: %w", err)
-	}
-
-	// 从缓存中获取 power 信息
-	for _, confirm := range currentResp.Confirms {
-		msg.CurrentRelayers = append(msg.CurrentRelayers, confirm.ExternalAddress)
-
-		// 从缓存的 Powers map 中获取 power
-		powerAny, ok := l.currentRelayer.Powers.Load(confirm.ExternalAddress)
-		if ok {
-			power := powerAny.(uint64)
-			msg.CurrentPowers = append(msg.CurrentPowers, power)
-		} else {
-			// 如果缓存中没有，使用 0（可能需要刷新缓存）
-			l.logger.Warn("Power not found in cache for relayer", map[string]any{
-				"relayer": confirm.ExternalAddress,
-			})
-			msg.CurrentPowers = append(msg.CurrentPowers, 0)
-		}
-	}
-
 	if !msg.Verify() {
-		return msg, fmt.Errorf("invalid RelayerSetConfirmMsg data")
+		return msg, fmt.Errorf("invalid RelayerSetUpdateMsg data")
 	}
 
-	l.logger.Info("Parsed RelayerSetConfirmEvent", map[string]any{
-		"height":       height,
-		"txHash":       txHash,
-		"network":      msg.RawEvent.Network,
+	l.logger.Info("Parsed RelayerSetUpdateMsg", map[string]any{
+		"network":      network,
 		"relayerNonce": msg.NewRelayerNonce,
-		"len":          len(msg.NewRelayers),
 	})
+
+	// 更新缓存
+	l.updateRelayerCache(newResp.RelayerSet.Nonce)
 
 	return msg, nil
 }
 
-// parseRelayerSetConfirmEvent 解析批量转账事件
-func (l *EventListener) parseOutgoingBatchEvent(ctx context.Context, event abcitypes.Event, height int64, txHash string) (*relayer.BatchConfirmMsg, error) {
-	msg := &relayer.BatchConfirmMsg{}
-	for _, attr := range event.Attributes {
-		switch attr.Key {
-		case sdk.AttributeKeyModule:
-			msg.Network = attr.Value
-		case gravitypes.AttributeKeyTokenContract:
-			msg.TokenContract = attr.Value
-		case gravitypes.AttributeKeyOutgoingBatchNonce:
-			msg.BatchNonce = common.StringToUint64(attr.Value)
-		case gravitypes.AttributeKeyOutgoingTxIds:
-			msg.TxIds = attr.Value
-		case gravitypes.AttributeKeyOutgoingBatchTimeout:
-			msg.BatchTimeout = common.StringToUint64(attr.Value)
+func (l *EventListener) relaySetConfirmLoop(msgChan chan<- relayer.Message) {
+	ticker := time.NewTicker(BlockTime * 2)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-l.ctx.Done():
+			l.logger.Info("ParseRelaySetConfirmLoop stopped")
+			return
+		case <-ticker.C:
+			msgs, err := l.parseRelaySetConfirmMsg()
+			if err != nil {
+				l.logger.Error("Failed to parse RelaySetConfirmMsg", map[string]any{
+					"error": err.Error(),
+				})
+			}
+			if len(msgs) == 0 {
+				continue
+			}
+			for _, msg := range msgs {
+				l.logger.Info("Message sent", map[string]any{
+					"msgType":      fmt.Sprintf("%T", msg),
+					"relayerNonce": msg.RelayerNonce,
+				})
+				msgChan <- msg
+			}
 		}
 	}
-
-	if !msg.Verify() {
-		return nil, fmt.Errorf("invalid OutgoingBatchConfirmMsg data")
-	}
-
-	l.logger.Info("Parsed OutgoingBatchEvent", map[string]any{
-		"height":       height,
-		"txHash":       txHash,
-		"batchNonce":   msg.BatchNonce,
-		"txIds":        msg.TxIds,
-		"batchTimeout": msg.BatchTimeout,
-	})
-
-	return msg, nil
 }
 
-// parseOutgoingBatchConfirmEvent 解析批量转账确认事件
-func (l *EventListener) parseOutgoingBatchConfirmEvent(ctx context.Context, event abcitypes.Event, height int64, txHash string) (*relayer.OutgoingBatchMsg, error) {
-	ctx, cancel := context.WithTimeout(ctx, l.client.timeout)
+func (l *EventListener) parseRelaySetConfirmMsg() ([]*relayer.RelaySetConfirmMsg, error) {
+	ctx, cancel := context.WithTimeout(l.ctx, l.client.timeout)
 	defer cancel()
 
-	msg := &relayer.OutgoingBatchMsg{}
-	rawEvent := &relayer.OutgoingBatchConfirmEvent{}
+	msgs := []*relayer.RelaySetConfirmMsg{}
+	network := l.client.bridgeInfo.RemoteNetwork
 
-	// 解析事件
-	for _, attr := range event.Attributes {
-		switch attr.Key {
-		case sdk.AttributeKeyModule:
-			rawEvent.Network = attr.Value
-		case gravitypes.AttributeKeyTokenContract:
-			rawEvent.TokenContract = attr.Value
-		case gravitypes.AttributeKeyOutgoingBatchNonce:
-			rawEvent.BatchNonce = common.StringToUint64(attr.Value)
-		case sdk.AttributeKeySender:
-			rawEvent.Sender = attr.Value
-		}
-	}
-	msg.RawEvent = rawEvent
-
-	// 获取batch交易信息
-	batchResp, err := l.client.gravity.BatchRequestByNonce(ctx, &gravitypes.QueryBatchRequestByNonceRequest{
-		ChainName:     rawEvent.Network,
-		TokenContract: rawEvent.TokenContract,
-		Nonce:         rawEvent.BatchNonce,
+	// 获取待确认的中继器信息（每次仅处理一页）
+	resp, err := l.client.gravity.LastPendingRelayerSetRequestByAddr(ctx, &gravitypes.QueryLastPendingRelayerSetRequestByAddrRequest{
+		ChainName:      network,
+		RelayerAddress: l.client.bridgeInfo.RelayerAddress,
 	})
 	if err != nil {
-		l.logger.Error("failed to get batch info", map[string]any{
-			"network":       rawEvent.Network,
-			"tokenContract": rawEvent.TokenContract,
-			"nonce":         rawEvent.BatchNonce,
-			"error":         err.Error(),
-		})
-		return nil, fmt.Errorf("failed to get batch info: %w", err)
-	}
-
-	// 设置batch交易信息
-	msg.BatchTimeout = batchResp.Batch.BatchTimeout
-
-	for _, tx := range batchResp.Batch.Transactions {
-		msg.Receivers = append(msg.Receivers, tx.DestAddress)
-		msg.Amounts = append(msg.Amounts, tx.Token.Amount.String())
-		msg.Fees = append(msg.Fees, tx.Fee.Amount.String())
-	}
-
-	// 获取relay集合信息
-	relaysResp, err := l.client.gravity.CurrentRelayerSet(ctx, &gravitypes.QueryCurrentRelayerSetRequest{
-		ChainName: rawEvent.Network,
-	})
-	if err != nil {
-		l.logger.Error("failed to get relayer set request", map[string]any{
-			"network": rawEvent.Network,
-			"nonce":   rawEvent.BatchNonce,
+		l.logger.Error("Failed to get pending relayer set", map[string]any{
+			"network": network,
 			"error":   err.Error(),
 		})
-		return nil, fmt.Errorf("failed to get relayer set request: %w", err)
+		return nil, fmt.Errorf("failed to get pending relayer set: %w", err)
 	}
 
-	// 解析relay集合权重
-	relayPowers := make(map[string]uint64)
-	for _, member := range relaysResp.RelayerSet.Members {
-		relayPowers[member.ExternalAddress] = member.Power
+	// 没有待确认的中继器集合
+	if len(resp.RelayerSets) == 0 {
+		return nil, nil
 	}
 
-	// 获取batch确认信息
-	confirmResp, err := l.client.gravity.BatchConfirms(ctx, &gravitypes.QueryBatchConfirmsRequest{
-		ChainName:     rawEvent.Network,
-		TokenContract: rawEvent.TokenContract,
-		Nonce:         rawEvent.BatchNonce,
-	})
-	if err != nil {
-		l.logger.Error("failed to get batch confirms", map[string]any{
-			"network":       rawEvent.Network,
-			"tokenContract": rawEvent.TokenContract,
-			"nonce":         rawEvent.BatchNonce,
-			"error":         err.Error(),
-		})
-		return nil, fmt.Errorf("failed to get batch confirms: %w", err)
-	}
-
-	// 解析relay确认信息
-	confirmPowerSum := big.NewInt(0)
-	for _, confirm := range confirmResp.Confirms {
-		power := relayPowers[confirm.ExternalAddress]
-		if power == 0 {
-			l.logger.Error("can not get relayer power in batch confirm", map[string]any{
-				"network":       rawEvent.Network,
-				"tokenContract": rawEvent.TokenContract,
-				"batchNonce":    rawEvent.BatchNonce,
-
-				"relayNonce": rawEvent.BatchNonce,
-				"relayer":    confirm.ExternalAddress,
+	// 解析待确认的中继器集合
+	for _, relayerSet := range resp.RelayerSets {
+		msg := &relayer.RelaySetConfirmMsg{
+			Network:      network,
+			RelayerNonce: relayerSet.Nonce,
+			Len:          uint64(len(relayerSet.Members)),
+		}
+		if !msg.Verify() {
+			l.logger.Error("Invalid RelaySetConfirmMsg data", map[string]any{
+				"relayerNonce": msg.RelayerNonce,
+				"len":          msg.Len,
 			})
 			continue
 		}
 
-		confirmPowerSum.Add(confirmPowerSum, new(big.Int).SetUint64(power))
-		msg.Relayers = append(msg.Relayers, confirm.ExternalAddress)
-		msg.Powers = append(msg.Powers, power)
-
-		v, r, s := common.SignatureToVRS(confirm.Signature)
-		msg.Vs = append(msg.Vs, v)
-		msg.Rs = append(msg.Rs, r)
-		msg.Ss = append(msg.Ss, s)
-	}
-
-	// 判断确认权重阈值
-	quorum := l.currentRelayer.Quorum.Load()
-	if quorum != nil && confirmPowerSum.Cmp(quorum) < 0 {
-		l.logger.Info("Ignore OutgoingBatchConfirmEvent, not enough power confirmations", map[string]any{
-			"network":       rawEvent.Network,
-			"tokenContract": rawEvent.TokenContract,
-			"batchNonce":    rawEvent.BatchNonce,
-			"confirmPower":  confirmPowerSum.String(),
-			"threshold":     quorum.String(),
+		l.logger.Info("Parsed RelaySetConfirmMsg", map[string]any{
+			"relayerNonce": msg.RelayerNonce,
+			"len":          msg.Len,
 		})
-		return nil, nil
+		msgs = append(msgs, msg)
 	}
 
-	msg.CompositeNonce = [2]uint64{l.currentRelayer.Nonce.Load(), rawEvent.BatchNonce}
-
-	if !msg.Verify() {
-		return msg, fmt.Errorf("invalid OutgoingBatchMsg data")
-	}
-
-	l.logger.Info("Parsed OutgoingBatchConfirmEvent", map[string]any{
-		"height":        height,
-		"txHash":        txHash,
-		"network":       rawEvent.Network,
-		"tokenContract": rawEvent.TokenContract,
-		"batchNonce":    rawEvent.BatchNonce,
-		"relayerCount":  len(msg.Relayers),
-	})
-
-	return msg, nil
+	return msgs, nil
 }
 
-// updateRelayerCache 更新当前验证人缓存
-func (l *EventListener) updateRelayerCache() error {
+func (l *EventListener) BatchConfirmLoop(msgChan chan<- relayer.Message) {
+	ticker := time.NewTicker(BlockTime)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-l.ctx.Done():
+			l.logger.Info("ParseBatchConfirmLoop stopped")
+			return
+		case <-ticker.C:
+			msg, err := l.parseBatchConfirmMsg()
+			if err != nil {
+				l.logger.Error("Failed to parse BatchConfirmMsg", map[string]any{
+					"error": err.Error(),
+				})
+			}
+			if msg != nil {
+				l.logger.Info("Message sent", map[string]any{
+					"msgType":      fmt.Sprintf("%T", msg),
+					"relayerNonce": msg.BatchNonce,
+				})
+				msgChan <- msg
+			}
+		}
+	}
+}
+
+func (l *EventListener) parseBatchConfirmMsg() (*relayer.BatchConfirmMsg, error) {
 	ctx, cancel := context.WithTimeout(l.ctx, l.client.timeout)
 	defer cancel()
 
 	network := l.client.bridgeInfo.RemoteNetwork
-	resp, err := l.client.gravity.CurrentRelayerSet(ctx, &gravitypes.QueryCurrentRelayerSetRequest{
+
+	resp, err := l.client.gravity.LastPendingBatchRequestByAddr(ctx, &gravitypes.QueryLastPendingBatchRequestByAddrRequest{
+		ChainName:      network,
+		RelayerAddress: l.client.bridgeInfo.RelayerAddress,
+	})
+	if err != nil {
+		l.logger.Error("Failed to get last pending batch", map[string]any{
+			"network": network,
+			"error":   err.Error(),
+		})
+		return nil, fmt.Errorf("failed to get last pending batch: %w", err)
+	}
+
+	// 没有待确认的批次
+	if resp.Batch == nil {
+		return nil, nil
+	}
+
+	l.logger.Info("Parsed BatchConfirmMsg", map[string]any{
+		"batchNonce": resp.Batch.BatchNonce,
+	})
+
+	return &relayer.BatchConfirmMsg{
+		Network:       network,
+		TokenContract: resp.Batch.TokenContract,
+		BatchNonce:    resp.Batch.BatchNonce,
+	}, nil
+}
+
+func (l *EventListener) outgoingBatchLoop(msgChan chan<- relayer.Message) {
+	ticker := time.NewTicker(BlockTime)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-l.ctx.Done():
+			l.logger.Info("ParseOutgoingBatchLoop stopped")
+			return
+		case <-ticker.C:
+			msgs, err := l.parseOutgoingBatchMsg()
+			if err != nil {
+				l.logger.Error("Failed to parse OutgoingBatchMsg", map[string]any{
+					"error": err.Error(),
+				})
+			}
+			if len(msgs) == 0 {
+				continue
+			}
+			for _, msg := range msgs {
+
+				l.logger.Info("Message sent", map[string]any{
+					"msgType":      fmt.Sprintf("%T", msg),
+					"relayerNonce": msg.CompositeNonce[0],
+					"batchNonce":   msg.CompositeNonce[1],
+				})
+				msgChan <- msg
+			}
+		}
+	}
+}
+
+func (l *EventListener) parseOutgoingBatchMsg() ([]*relayer.OutgoingBatchMsg, error) {
+	ctx, cancel := context.WithTimeout(l.ctx, l.client.timeout)
+	defer cancel()
+
+	msgs := []*relayer.OutgoingBatchMsg{}
+	network := l.client.bridgeInfo.RemoteNetwork
+
+	// 获取最新的待处理批次（每次仅处理一页）
+	resp, err := l.client.gravity.OutgoingTxBatches(ctx, &gravitypes.QueryOutgoingTxBatchesRequest{
 		ChainName: network,
 	})
 	if err != nil {
-		l.logger.Error("failed to get relayer set request", map[string]any{
+		l.logger.Error("failed to get outgoing batch", map[string]any{
+			"network": network,
+			"error":   err.Error(),
+		})
+		return nil, fmt.Errorf("failed to get outgoing batch: %w", err)
+	}
+
+	// 没有待确认的批次集合
+	if len(resp.Batches) == 0 {
+		return nil, nil
+	}
+
+	for _, batch := range resp.Batches {
+		msg := &relayer.OutgoingBatchMsg{}
+
+		// 获取batch交易信息
+		batchResp, err := l.client.gravity.BatchRequestByNonce(ctx, &gravitypes.QueryBatchRequestByNonceRequest{
+			ChainName:     network,
+			TokenContract: batch.TokenContract,
+			Nonce:         batch.BatchNonce,
+		})
+		if err != nil {
+			l.logger.Error("Failed to get batch info", map[string]any{
+				"network":       network,
+				"tokenContract": batch.TokenContract,
+				"nonce":         batch.BatchNonce,
+				"error":         err.Error(),
+			})
+			return nil, fmt.Errorf("failed to get batch info: %w", err)
+		}
+
+		// 设置batch交易信息
+		msg.TokenContract = batch.TokenContract
+		msg.BatchTimeout = batchResp.Batch.BatchTimeout
+		msg.CompositeNonce = [2]uint64{l.currentRelayer.Nonce.Load(), batch.BatchNonce}
+		for _, tx := range batchResp.Batch.Transactions {
+			msg.Receivers = append(msg.Receivers, tx.DestAddress)
+			msg.Amounts = append(msg.Amounts, tx.Token.Amount.String())
+			msg.Fees = append(msg.Fees, tx.Fee.Amount.String())
+		}
+
+		// 获取batch确认信息
+		confirmResp, err := l.client.gravity.BatchConfirms(ctx, &gravitypes.QueryBatchConfirmsRequest{
+			ChainName:     network,
+			TokenContract: batch.TokenContract,
+			Nonce:         batch.BatchNonce,
+		})
+		if err != nil {
+			l.logger.Error("Failed to get batch confirms", map[string]any{
+				"network":       network,
+				"tokenContract": batch.TokenContract,
+				"nonce":         batch.BatchNonce,
+				"error":         err.Error(),
+			})
+			return nil, fmt.Errorf("failed to get batch confirms: %w", err)
+		}
+
+		// 严格按照中继器顺序获取确认信息（CurrentRelayer对NewRelayer的签名信息）
+		confirmPowerSum := big.NewInt(0)
+		for _, relayer := range l.currentRelayer.relayers {
+			// 获取中继器基本信息
+			powerAny, ok := l.currentRelayer.Powers.Load(relayer)
+			if !ok {
+				l.logger.Error("Can not get relayer power in relayer cache", map[string]any{
+					"network":     network,
+					"relayrNonce": msg.CompositeNonce[0],
+					"relayer":     relayer,
+				})
+				return nil, fmt.Errorf("can not get relayer power in relayer cache")
+			}
+			power := powerAny.(uint64)
+			msg.Relayers = append(msg.Relayers, relayer)
+			msg.Powers = append(msg.Powers, power)
+
+			// 获取中继器确认信息
+			var confirm *gravitypes.MsgConfirmBatch
+			for _, cfm := range confirmResp.Confirms {
+				if cfm.ExternalAddress == relayer {
+					confirm = cfm
+					break
+				}
+			}
+
+			// 解析中继器签名信息（未签名留空）
+			v := byte(0)
+			r := [32]byte{}
+			s := [32]byte{}
+			if confirm != nil {
+				v, r, s = common.SignatureToVRS(confirm.Signature)
+				confirmPowerSum.Add(confirmPowerSum, new(big.Int).SetUint64(power))
+			}
+			msg.Vs = append(msg.Vs, v)
+			msg.Rs = append(msg.Rs, r)
+			msg.Ss = append(msg.Ss, s)
+		}
+
+		// 判断确认权重阈值，权重不足则忽略该事件
+		quorum := l.currentRelayer.Quorum.Load()
+		if quorum != nil && confirmPowerSum.Cmp(quorum) < 0 {
+			l.logger.Info("Ignore OutgoingBatchMsg, not enough power confirmations", map[string]any{
+				"network":       network,
+				"tokenContract": batch.TokenContract,
+				"batchNonce":    batch.BatchNonce,
+				"confirmPower":  confirmPowerSum.String(),
+				"threshold":     quorum.String(),
+			})
+			return nil, nil
+		}
+
+		if !msg.Verify() {
+			return nil, fmt.Errorf("invalid OutgoingBatchMsg data")
+		}
+
+		l.logger.Info("Parsed OutgoingBatchMsg", map[string]any{
+			"network":       network,
+			"tokenContract": batch.TokenContract,
+			"batchNonce":    batch.BatchNonce,
+			"relayerCount":  len(msg.Relayers),
+		})
+
+		msgs = append(msgs, msg)
+	}
+
+	return msgs, nil
+}
+
+// updateRelayerCache 更新当前验证人缓存
+func (l *EventListener) updateRelayerCache(nonce uint64) error {
+	l.logger.Debug("Updating relayer cache", map[string]any{
+		"nonce": nonce,
+	})
+
+	ctx, cancel := context.WithTimeout(l.ctx, l.client.timeout)
+	defer cancel()
+
+	network := l.client.bridgeInfo.RemoteNetwork
+	resp, err := l.client.gravity.RelayerSetRequest(ctx, &gravitypes.QueryRelayerSetRequestRequest{
+		ChainName: network,
+		Nonce:     nonce,
+	})
+	if err != nil {
+		l.logger.Error("Failed to get relayer set request", map[string]any{
 			"network": network,
 			"error":   err.Error(),
 		})
@@ -682,6 +606,7 @@ func (l *EventListener) updateRelayerCache() error {
 
 	powerSum := big.NewInt(0)
 	for _, member := range resp.RelayerSet.Members {
+		l.currentRelayer.relayers = append(l.currentRelayer.relayers, member.ExternalAddress)
 		l.currentRelayer.Powers.Store(member.ExternalAddress, member.Power)
 		powerSum.Add(powerSum, new(big.Int).SetUint64(member.Power))
 	}
@@ -693,10 +618,15 @@ func (l *EventListener) updateRelayerCache() error {
 	l.currentRelayer.Quorum.Store(quorum)
 	l.currentRelayer.Nonce.Store(resp.RelayerSet.Nonce)
 
-	l.logger.Info("cache relayer nonce and quorum", map[string]any{
-		"network": network,
-		"nonce":   resp.RelayerSet.Nonce,
-		"quorum":  quorum,
+	checkpoint, err := resp.RelayerSet.GetCheckpoint(l.client.bridgeInfo.GravityId)
+	if err != nil {
+		return fmt.Errorf("failed to get relayer set checkpoint: %w", err)
+	}
+	l.logger.Debug("Relayer cache updated", map[string]any{
+		"network":    network,
+		"nonce":      resp.RelayerSet.Nonce,
+		"checkpoint": fmt.Sprintf("0x%x", checkpoint),
+		"quorum":     quorum,
 	})
 
 	return nil

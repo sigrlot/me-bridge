@@ -88,8 +88,8 @@ func (r *Relayer) Start() error {
 		return fmt.Errorf("failed to refresh target endpoint: %w", err)
 	}
 
-	// 获取跨链桥启动块高
-	targetHeight, sourceHeight, err := r.startPoints()
+	// 获取源端启动块高
+	sourceHeight, err := r.GetSourceStartHeight()
 	if err != nil {
 		return fmt.Errorf("failed to get observed height from target executor: %w", err)
 	}
@@ -99,8 +99,14 @@ func (r *Relayer) Start() error {
 		return fmt.Errorf("failed to subscribe source listener: %w", err)
 	}
 
+	// 获取源端当前nonce
+	sourceNonce, err := r.GetSourceCurrentNonce()
+	if err != nil {
+		return fmt.Errorf("failed to get source current nonce: %w", err)
+	}
+
 	// 创建目标端点订阅
-	if err := r.target.Listener().Subscribe(targetHeight, r.targetQueue); err != nil {
+	if err := r.target.Listener().Subscribe(sourceNonce, r.targetQueue); err != nil {
 		return fmt.Errorf("failed to subscribe target listener: %w", err)
 	}
 
@@ -131,7 +137,7 @@ func (r *Relayer) Start() error {
 	r.logger.Info("Relay started", map[string]any{
 		"name":         r.name,
 		"sourceHeight": fmt.Sprintf("%v", sourceHeight),
-		"targetHeight": fmt.Sprintf("%v", targetHeight),
+		"sourceNonce":  fmt.Sprintf("%v", sourceNonce),
 	})
 
 	return nil
@@ -202,21 +208,36 @@ func (r *Relayer) Status() (RelayStatus, error) {
 	}, nil
 }
 
-func (r *Relayer) startPoints() (uint64, uint64, error) {
-	ok, mrg := r.target.GetStateManager()
+// GetSourceCurrentNonce 获取源端当前跨链中继器的 nonce
+func (r *Relayer) GetSourceCurrentNonce() (uint64, error) {
+	ok, infoPrv := r.source.GetSourceInfoProvide()
 	if !ok {
-		return 0, 0, fmt.Errorf("target endpoint does not implement StartManager")
+		return 0, fmt.Errorf("source endpoint does not implement SourceInfoProvide")
 	}
 
-	targetHeight, sourceHeight, err := mrg.GetStartPoints()
+	nonce, err := infoPrv.GetRelayerNonce()
 	if err != nil {
-		return 0, 0, fmt.Errorf("failed to get start points: %w", err)
+		return 0, fmt.Errorf("failed to get relayer nonce: %w", err)
+	}
+
+	return nonce.Uint64(), nil
+}
+
+// GetSourceStartHeight 获取源端启动块高
+func (r *Relayer) GetSourceStartHeight() (uint64, error) {
+	ok, mrg := r.target.GetSourceStateManager()
+	if !ok {
+		return 0, fmt.Errorf("target endpoint does not implement StartManager")
+	}
+
+	sourceHeight, err := mrg.GetStartHeight()
+	if err != nil {
+		return 0, fmt.Errorf("failed to get start points: %w", err)
 	}
 
 	sourceHeight = max(sourceHeight, r.source.Config().InitHeight)
-	targetHeight = max(targetHeight, r.target.Config().InitHeight)
 
-	return targetHeight, sourceHeight, nil
+	return sourceHeight, nil
 }
 
 // processSourceLoop 处理源链消息（消息路由）

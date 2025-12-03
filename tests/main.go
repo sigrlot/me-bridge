@@ -58,13 +58,13 @@ func debug() {
 	}
 	defer client.Close()
 
-	// relayerCheckpoint, err := client.GetLastRelayerSetCheckpoint()
-	// if err != nil {
-	// 	panic(err)
-	// }
-	// fmt.Printf("relayerCheckpoint: %x\n", relayerCheckpoint)
+	relayerCheckpoint, err := client.GetRelayerCheckpoint()
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("relayerCheckpoint: %x\n", relayerCheckpoint)
 
-	relayerNonce, err := client.GetLastRelayerSetNonce()
+	relayerNonce, err := client.GetRelayerNonce()
 	if err != nil {
 		panic(err)
 	}

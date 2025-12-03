@@ -143,7 +143,7 @@ func (e *TransactionExecutor) Execute(msg relayer.Message) error {
 
 func (e *TransactionExecutor) executeRelaySetUpdateMsg(ctx context.Context, msg *relayer.RelaySetUpdateMsg) error {
 	e.logger.Debug("Executing confirm relay set message", map[string]any{
-		"chain":      msg.RawEvent.Network,
+		// "chain":      msg.RawEvent.Network,
 		"relayNonce": msg.NewRelayerNonce,
 	})
 
@@ -186,7 +186,7 @@ func (e *TransactionExecutor) executeRelaySetUpdateMsg(ctx context.Context, msg 
 		// }
 
 		// 预执行结果无法精确判断是否已经中继过该消息，只能在执行前查询relayerNonce判断
-		relayerSNonce, err := e.client.GetLastRelayerSetNonce()
+		relayerSNonce, err := e.client.GetRelayerNonce()
 		if err != nil {
 			return fmt.Errorf("failed to get last relayer set nonce: %w", err)
 		}
@@ -248,7 +248,7 @@ func (e *TransactionExecutor) executeOutgoingBatchMsg(ctx context.Context, msg *
 		common.SliceHexToEthAddress(msg.Receivers),
 		common.SliceStringToBigInt(msg.Fees),
 		compositeNonce,
-		ethcommon.HexToAddress(msg.RawEvent.TokenContract),
+		ethcommon.HexToAddress(msg.TokenContract),
 		new(big.Int).SetUint64(msg.BatchTimeout),
 		e.signer.EthAddress(),
 	)

@@ -80,9 +80,16 @@ func (e *Endpoint) Stop() error {
 	return nil
 }
 
-// GetStateManager 返回状态管理器
-func (e *Endpoint) GetStateManager() (bool, relayer.StateManager) {
-	stateMgr, ok := e.currentClient.(relayer.StateManager)
+// GetSourceInfoProvide 返回源链信息提供器
+func (e *Endpoint) GetSourceInfoProvide() (bool, relayer.SourceInfoProvide) {
+	infoPrv, ok := e.currentClient.(relayer.SourceInfoProvide)
+
+	return ok, infoPrv
+}
+
+// GetSourceStateManager 返回源链状态管理器
+func (e *Endpoint) GetSourceStateManager() (bool, relayer.SourceStateManager) {
+	stateMgr, ok := e.currentClient.(relayer.SourceStateManager)
 
 	return ok, stateMgr
 }

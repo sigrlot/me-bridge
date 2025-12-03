@@ -15,8 +15,11 @@ type Endpoint interface {
 	// Config 返回端点配置
 	Config() *config.EndpointConfig
 
-	// GetStateManager 返回状态管理器
-	GetStateManager() (bool, StateManager)
+	// GetSourceInfoProvide 返回源端跨链信息提供器
+	GetSourceInfoProvide() (bool, SourceInfoProvide)
+
+	// GetSourceStateManager 返回源端跨链状态管理器
+	GetSourceStateManager() (bool, SourceStateManager)
 
 	// Refresh 刷新当前 Listener 和 Executor
 	Refresh(errCh chan error) error
@@ -45,13 +48,25 @@ type EndpointStatus struct {
 	IsRunning bool           // 是否健康
 }
 
+// SourceStateManager 提供源端跨链最终状态
+type SourceStateManager interface {
+	// GetStartHeight 获取源端启动块高（源端最后一笔的跨入交易所属区块）
+	GetStartHeight() (remoteHeight uint64, err error)
+}
+
+// SourceInfoProvide 提供源端跨链信息
+type SourceInfoProvide interface {
+	// GetRelayerNonce 获取源端跨链中继器的 nonce
+	GetRelayerNonce() (nonce *big.Int, err error)
+}
+
 // Listener 负责监听源链上的跨链事件
 type Listener interface {
 	// Init 初始化监听器
 	Init(errCh chan error) error
 
 	// Subscribe 从指定高度开始监听，并将消息输出到消息通道
-	Subscribe(fromHeight uint64, msgChan chan<- Message) error
+	Subscribe(startPoint uint64, msgChan chan<- Message) error
 
 	// Status 返回监听器状态
 	Status() ListenerStatus
@@ -97,11 +112,3 @@ type ExecutorStatus struct {
 	BatchNonce   atomic.Uint64            // 当前处理到的跨出批次 nonce
 	IsRunning    atomic.Bool              // 是否健康
 }
-
-// StateManager 管理跨链状态
-type StateManager interface {
-	// GetStartPoints 获取当前链上已确认的跨链区块状态
-	GetStartPoints() (height uint64, remoteHeight uint64, err error)
-}
-
-

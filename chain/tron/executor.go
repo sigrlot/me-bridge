@@ -233,7 +233,7 @@ func (e *TransactionExecutor) executeOutgoingBatchMsg(ctx context.Context, msg *
 		common.SliceBase58ToEthAddress(msg.Receivers),
 		common.SliceStringToBigInt(msg.Fees),
 		compositeNonce,
-		common.Base58ToEthAddress(msg.RawEvent.TokenContract),
+		common.Base58ToEthAddress(msg.TokenContract),
 		new(big.Int).SetUint64(msg.BatchTimeout),
 		ethcommon.BytesToAddress(e.signer.TronAddress().Bytes()),
 	)
