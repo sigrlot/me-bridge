@@ -327,7 +327,7 @@ func (e *TransactionExecutor) executeRelayerSetUpdateClaimMsg(ctx context.Contex
 				"eventNonce":      msg.EventNonce,
 				"relayerSetNonce": msg.RelayerSetNonce,
 			})
-			os.Remove(CachePath) // 删除本地块高缓存
+			os.RemoveAll(".relayer") // 删除远端块高缓存
 		}
 
 		e.logger.Error("Failed to build RelayerSetUpdateClaimMsg transaction", map[string]any{
@@ -403,7 +403,7 @@ func (e *TransactionExecutor) executeAddBridgeTokenMsg(ctx context.Context, msg 
 				"eventNonce":    msg.EventNonce,
 				"tokenContract": msg.TokenContract,
 			})
-			os.Remove(CachePath) // 删除本地块高缓存
+			os.RemoveAll(".relayer") // 删除远端块高缓存
 		}
 
 		e.logger.Error("Failed to build AddBridgeTokenMsg transaction", map[string]any{
@@ -486,7 +486,7 @@ func (e *TransactionExecutor) executeSendToMeMsg(ctx context.Context, msg *relay
 				"eventNonce":    msg.EventNonce,
 				"tokenContract": msg.TokenContract,
 			})
-			os.Remove(CachePath) // 删除本地块高缓存
+			os.RemoveAll(".relayer") // 删除远端块高缓存
 		}
 
 		e.logger.Error("Failed to build SendToMeMsg transaction", map[string]any{
@@ -779,7 +779,7 @@ func (e *TransactionExecutor) executeOutgoingBatchClaimMsg(ctx context.Context, 
 				"batchNonce":    msg.BatchNonce,
 				"tokenContract": msg.TokenContract,
 			})
-			os.Remove(CachePath) // 删除本地块高缓存
+			os.RemoveAll(".relayer") // 删除远端块高缓存
 		}
 
 		e.logger.Error("Failed to build OutgoingBatchClaimMsg transaction", map[string]any{

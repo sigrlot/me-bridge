@@ -4,8 +4,6 @@ import (
 	"context"
 	"fmt"
 	"math/big"
-	"os"
-	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -17,9 +15,6 @@ import (
 	gravitypes "github.com/st-chain/me-hub/x/gravity/types"
 )
 
-// 本地状态缓存文件
-var CachePath = filepath.Join(".relayer", "meta-cache.json")
-
 // EventListener 实现 relayer.Listener 接口，监听 Meta 链上的跨链事件
 type EventListener struct {
 	client        *Client
@@ -27,7 +22,6 @@ type EventListener struct {
 	parseInterval time.Duration // 区块解析间隔（毫秒）
 	isIgnoreError bool          // 是否忽略事件解析过程中出现的错误，"true:忽略并继续运行", "false:失败并触发错误恢复机制"
 	status        *relayer.ListenerStatus
-	cachePath     string // 块高缓存文件路径
 
 	currentRelayer RelayerInfo
 	errCh          chan error
@@ -49,22 +43,11 @@ type RelayerInfo struct {
 func NewEventListener(client *Client, confirmBlocks uint64, parseInterval uint64, isIgnoreError bool) *EventListener {
 	logger := log.WithComponent(fmt.Sprintf("meta-listener(%s)", client.Name()))
 
-	// 创建缓存文件
-	dir := filepath.Dir(CachePath)
-	os.MkdirAll(dir, 0o755)
-	if _, err := os.Stat(CachePath); os.IsNotExist(err) {
-		os.WriteFile(CachePath, []byte{}, 0o644)
-		logger.Info("Created cache file", map[string]any{
-			"path": CachePath,
-		})
-	}
-
 	return &EventListener{
 		client:        client,
 		confirmBlocks: confirmBlocks,
 		parseInterval: time.Duration(parseInterval) * time.Millisecond,
 		isIgnoreError: isIgnoreError,
-		cachePath:     CachePath,
 		logger:        logger,
 	}
 }
